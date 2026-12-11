@@ -23,8 +23,11 @@ pub enum EngineError {
     IndexOutOfBounds { index: u32, vertex_count: usize },
     UniformNotFound { name: String },
     InvalidUniformName,
-    UniformTypeMismatch { name: String, expected: UniformType, received: UniformType         },
-    UniformNotWritable { name: String }
+    UniformTypeMismatch { name: String, expected: UniformType, received: UniformType },
+    UniformNotWritable { name: String },
+    UniformNotArray { name: String },
+    EmptyUniformArray,
+    UniformArrayOutOfBounds { name: String, offset: usize, count: usize, capacity: usize }
 }
 
 impl fmt::Display for EngineError {
@@ -112,6 +115,18 @@ impl fmt::Display for EngineError {
 
             Self::UniformNotWritable { name } => {
                 write!(f, "Uniform '{}' has no writable location", name)
+            }
+
+            Self::UniformNotArray { name } => {
+                write!(f, "Uniform '{}' is not a supported array", name)
+            }
+
+            Self::EmptyUniformArray => {
+                write!(f, "Uniform array cannot be empty")
+            }
+
+            Self::UniformArrayOutOfBounds { name, offset, count, capacity } => {
+                write!(f, "Uniform array '{}' is out of bounds: offset {}, count {}, capacity {}", name, offset, count, capacity)
             }
         }
     }

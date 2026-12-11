@@ -5,6 +5,7 @@ use crate::error::{EngineError, EngineResult};
 use crate::graphics::resource::ResourceId;
 use crate::graphics::shader_reflection::{ShaderReflection, UniformInfo};
 use crate::graphics::uniform::UniformValue;
+use crate::graphics::uniform_array::UniformArray;
 
 use std::collections::HashMap;
 use std::fs;
@@ -218,6 +219,43 @@ impl Shader {
 
     pub(crate) fn invalidate_uniform_values(&mut self) {
         self.uniform_values.clear();
+    }
+
+
+    pub(crate) fn prepare_uniform_array(&mut self, gl: &glow::Context, name: &str, values: &UniformArray<'_>) -> EngineResult<glow::NativeUniformLocation> {
+        Self::validate_uniform_name(name)?;
+
+        if values.is_empty() {
+            return Err(EngineError::EmptyUniformArray);
+        }
+
+        let (info, offset) = self.reflection.uniform_array(name).ok_or_else(|| {
+            if self.reflection.uniform(name).is_some() {
+                EngineError::UniformNotArray { name: name.to_owned() }
+            } else {
+                EngineError::UniformNotFound { name: name.to_owned() }
+            }
+        })?;
+
+        let expected = info.uniform_type;
+        let received = values.uniform_type();
+
+        if !expected.accepts(received) {
+            return Err(EngineError::UniformTypeMismatch { name: name.to_owned(), expected, received });
+        }
+
+        let capacity = info.array_size;
+        let count = values.len();
+
+        if offset >= capacity || count > capacity - offset || count > i32::MAX as usize {
+            return Err(EngineError::UniformArrayOutOfBounds { name: name.to_owned(), offset, count, capacity });
+        }
+
+        let uniform = self.cached_uniform(gl, name)?;
+
+        uniform.location.clone().ok_or_else(|| {
+            EngineError::UniformNotWritable { name: name.to_owned() }
+        })
     }
 }
 

@@ -10,6 +10,7 @@ mod mesh;
 mod render_state;
 mod uniform;
 mod shader_reflection;
+mod uniform_array;
 
 pub(crate) use renderer::Renderer;
 

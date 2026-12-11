@@ -201,6 +201,36 @@ impl ShaderReflection {
 
         index < uniform.array_size
     }
+
+
+    pub(crate) fn uniform_array(&self, name: &str) -> Option<(&UniformInfo, usize)> {
+        self.uniforms.iter().find_map(|uniform| {
+            let base_name = uniform.name.strip_suffix("[0]")?;
+
+            if base_name.contains('.') || base_name.contains('[') || base_name.contains(']') {
+                return None;
+            }
+
+            let offset = Self::array_offset(base_name, name)?;
+
+            Some((uniform, offset))
+        })
+    }
+
+
+    fn array_offset(base_name: &str, name: &str) -> Option<usize> {
+        if name == base_name {
+            return Some(0);
+        }
+
+        let index = name.strip_prefix(base_name)?.strip_prefix('[')?.strip_suffix(']')?;
+
+        if index.is_empty() || !index.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+
+        index.parse::<usize>().ok()
+    }
 }
 
 
@@ -310,5 +340,62 @@ mod tests {
         let reflection = ShaderReflection { uniforms: Vec::new() };
 
         assert!(reflection.uniform("uColor").is_none());
+    }
+
+
+    #[test]
+    fn array_base_offset() {
+        assert_eq!(ShaderReflection::array_offset("uColors", "uColors"), Some(0));
+    }
+
+
+    #[test]
+    fn array_indexed_offset() {
+        assert_eq!(ShaderReflection::array_offset("uColors", "uColors[3]"), Some(3));
+    }
+
+
+    #[test]
+    fn negative_array_offset() {
+        assert_eq!(ShaderReflection::array_offset("uColors", "uColors[-1]"), None);
+    }
+
+
+    #[test]
+    fn invalid_array_name() {
+        assert_eq!(ShaderReflection::array_offset("uColors", "uColorsOther[2]"), None);
+    }
+
+
+    #[test]
+    fn nested_array_offset() {
+        assert_eq!(ShaderReflection::array_offset("uColors", "uColors[1][2]"), None);
+    }
+
+
+    #[test]
+    fn single_element_array() {
+        let reflection = ShaderReflection {uniforms: vec![UniformInfo { name: "uWeights[0]".into(), uniform_type: UniformType::Float, array_size: 1 }]};
+
+        let (info, offset) = reflection.uniform_array("uWeights").unwrap();
+
+        assert_eq!(info.array_size, 1);
+        assert_eq!(offset, 0);
+    }
+
+
+    #[test]
+    fn scalar_is_not_an_array() {
+        let reflection = ShaderReflection { uniforms: vec![UniformInfo { name: "uTime".into(), uniform_type: UniformType::Float, array_size: 1 }]};
+
+        assert!(reflection.uniform_array("uTime").is_none());
+    }
+
+
+    #[test]
+    fn structured_array_is_not_supported() {
+        let reflection = ShaderReflection { uniforms: vec![UniformInfo { name: "uLights[0].position".into(), uniform_type: UniformType::Vec3, array_size: 4 }]};
+
+        assert!(reflection.uniform_array("uLights[0].position").is_none());
     }
 }

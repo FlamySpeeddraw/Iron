@@ -3,7 +3,7 @@ use std::path::Path;
 
 use glfw::{Context, PWindow};
 
-use crate::{error::EngineResult, graphics::{mesh::MeshId, render_state::RenderState, shader_reflection::UniformInfo, uniform::UniformValue}};
+use crate::{error::EngineResult, graphics::{mesh::MeshId, render_state::RenderState, shader_reflection::UniformInfo, uniform::UniformValue, uniform_array::UniformArray}};
 
 use super::{renderer::Renderer,shader::ShaderId,vertex_buffer::{VertexBufferId, BufferUsage},vertex_array::{VertexArrayId, VertexLayout}};
 
@@ -254,7 +254,65 @@ impl<'a> RenderContext<'a> {
         self.renderer.shader_uniforms(shader)
     }
 
+
     pub fn shader_uniform_info(&self, shader: ShaderId, name: &str) -> EngineResult<Option<UniformInfo>> {
         self.renderer.shader_uniform_info(shader, name)
+    }
+
+
+    fn set_uniform_array(&mut self, shader: ShaderId, name: &str, values: UniformArray<'_>) -> EngineResult<()> {
+        self.ensure_current();
+
+        self.renderer.set_uniform_array(shader, name, values)
+    }
+
+
+    pub fn set_uniform_bool_array(&mut self, shader: ShaderId, name: &str, values: &[bool]) -> EngineResult<()> {
+        self.set_uniform_array(shader, name, UniformArray::Bool(values))
+    }
+
+
+    pub fn set_uniform_int_array(&mut self, shader: ShaderId, name: &str, values: &[i32]) -> EngineResult<()> {
+        self.set_uniform_array(shader, name, UniformArray::Int(values))
+    }
+
+
+    pub fn set_uniform_uint_array(&mut self, shader: ShaderId, name: &str, values: &[u32]) -> EngineResult<()> {
+        self.set_uniform_array(shader, name, UniformArray::UInt(values))
+    }
+
+
+    pub fn set_uniform_float_array(&mut self, shader: ShaderId, name: &str, values: &[f32]) -> EngineResult<()> {
+        self.set_uniform_array(shader, name, UniformArray::Float(values))
+    }
+
+
+    pub fn set_uniform_vec2_array(&mut self, shader: ShaderId, name: &str, values: &[[f32; 2]]) -> EngineResult<()> {
+        self.set_uniform_array(shader, name, UniformArray::Vec2(values))
+    }
+
+
+    pub fn set_uniform_vec3_array(&mut self, shader: ShaderId, name: &str, values: &[[f32; 3]]) -> EngineResult<()> {
+        self.set_uniform_array(shader, name, UniformArray::Vec3(values))
+    }
+
+
+    pub fn set_uniform_vec4_array(&mut self, shader: ShaderId, name: &str, values: &[[f32; 4]]) -> EngineResult<()> {
+        self.set_uniform_array(shader, name, UniformArray::Vec4(values))
+    }
+
+
+    pub fn set_uniform_mat2_array(&mut self, shader: ShaderId, name: &str, values: &[[f32; 4]]) -> EngineResult<()> {
+        self.set_uniform_array(shader, name, UniformArray::Mat2(values))
+    }
+
+
+    pub fn set_uniform_mat3_array(&mut self, shader: ShaderId, name: &str, values: &[[f32; 9]]) -> EngineResult<()> {
+        self.set_uniform_array(shader, name, UniformArray::Mat3(values))
+    }
+
+
+    pub fn set_uniform_mat4_array(&mut self, shader: ShaderId, name: &str, values: &[[f32; 16]]) -> EngineResult<()> {
+        self.set_uniform_array(shader, name, UniformArray::Mat4(values))
     }
 }
