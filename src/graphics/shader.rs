@@ -3,7 +3,7 @@ use glow::HasContext;
 use crate::UniformType;
 use crate::error::{EngineError, EngineResult};
 use crate::graphics::resource::ResourceId;
-use crate::graphics::shader_reflection::{ShaderReflection, UniformInfo};
+use crate::graphics::shader_reflection::{ShaderReflection, UniformBlockInfo, UniformInfo};
 use crate::graphics::uniform::UniformValue;
 use crate::graphics::uniform_array::UniformArray;
 
@@ -29,7 +29,8 @@ pub(crate) struct Shader {
     program: glow::NativeProgram,
     reflection: ShaderReflection,
     uniform_cache: HashMap<String, CachedUniform>,
-    uniform_values: HashMap<glow::NativeUniformLocation, UniformValue>
+    uniform_values: HashMap<glow::NativeUniformLocation, UniformValue>,
+    uniform_block_bindings: HashMap<u32, u32>
 }
 
 
@@ -80,7 +81,7 @@ impl Shader {
 
             let reflection = ShaderReflection::new(gl, program);
 
-            Ok(Self { program, uniform_cache: HashMap::new(), reflection, uniform_values: HashMap::new() })
+            Ok(Self { program, uniform_cache: HashMap::new(), reflection, uniform_values: HashMap::new(), uniform_block_bindings: HashMap::new() })
         }
     }
 
@@ -256,6 +257,48 @@ impl Shader {
         uniform.location.clone().ok_or_else(|| {
             EngineError::UniformNotWritable { name: name.to_owned() }
         })
+    }
+
+
+    pub(crate) fn uniform_blocks(&self) -> &[UniformBlockInfo] {
+        self.reflection.uniform_blocks()
+    }
+
+
+    pub(crate) fn uniform_block(&self, name: &str) -> Option<&UniformBlockInfo> {
+        self.reflection.uniform_block(name)
+    }
+
+
+    pub(crate) fn uniform_block_binding(&self, index: u32) -> u32 {
+        self.uniform_block_bindings.get(&index).copied().unwrap_or(0)
+    }
+
+
+    pub(crate) fn bind_uniform_block(&mut self, gl: &glow::Context, name: &str, binding: u32) -> EngineResult<()> {
+        let block = self.reflection.uniform_block(name).ok_or_else(|| {
+            EngineError::UniformBlockNotFound { name: name.to_owned() }
+        })?;
+
+        let index = block.index;
+
+        if self.uniform_block_binding(index) == binding {
+            return Ok(());
+        }
+
+        unsafe {
+            gl.uniform_block_binding(self.program, index, binding);
+
+            let error = gl.get_error();
+
+            if error != glow::NO_ERROR {
+                return Err(EngineError::OpenGlError(error));
+            }
+        }
+
+        self.uniform_block_bindings.insert(index, binding);
+
+        Ok(())
     }
 }
 

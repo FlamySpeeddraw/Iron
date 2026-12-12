@@ -27,7 +27,13 @@ pub enum EngineError {
     UniformNotWritable { name: String },
     UniformNotArray { name: String },
     EmptyUniformArray,
-    UniformArrayOutOfBounds { name: String, offset: usize, count: usize, capacity: usize }
+    UniformArrayOutOfBounds { name: String, offset: usize, count: usize, capacity: usize },
+    InvalidUniformBufferSize { size: usize, maximum: usize },
+    UniformBufferOutOfBounds { offset: usize, size: usize, capacity: usize },
+    InvalidUniformBindingPoint { binding: u32, maximum: u32 },
+    UniformBlockNotFound { name: String },
+    UniformBufferTooSmall { required: usize, available: usize },
+    UniformBindingNotFound { binding: u32 }
 }
 
 impl fmt::Display for EngineError {
@@ -128,9 +134,34 @@ impl fmt::Display for EngineError {
             Self::UniformArrayOutOfBounds { name, offset, count, capacity } => {
                 write!(f, "Uniform array '{}' is out of bounds: offset {}, count {}, capacity {}", name, offset, count, capacity)
             }
+
+            Self::InvalidUniformBufferSize { size, maximum } => {
+                write!(f, "Invalid uniform buffer size: {}, maximum {}", size, maximum)
+            }
+
+            Self::UniformBufferOutOfBounds { offset, size, capacity } => {
+                write!(f, "Uniform buffer out of bounds: offset {}, size {}, capacity {}", offset, size, capacity)
+            }
+
+            Self::InvalidUniformBindingPoint { binding, maximum, } => {
+                write!(f, "Invalid uniform binding point: {}, available binding points: {}", binding, maximum)
+            }
+
+            Self::UniformBlockNotFound { name } => {
+                write!(f, "Uniform block '{}' was not found", name)
+            }
+
+            Self::UniformBufferTooSmall { required, available} => {
+                write!(f, "Uniform buffer is too small: required {}, available {}", required, available)
+            }
+
+            Self::UniformBindingNotFound { binding } => {
+                write!(f, "No uniform buffer bound to binding point {}", binding)
+            }
         }
     }
 }
+
 
 impl std::error::Error for EngineError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {

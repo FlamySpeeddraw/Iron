@@ -42,5 +42,8 @@ pub use graphics::{
     UniformValue,
 
     UniformType,
-    UniformInfo
+    UniformInfo,
+
+    UniformBufferId,
+    UniformBlockInfo
 };

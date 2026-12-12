@@ -1,8 +1,8 @@
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 use glow::HasContext;
 
-use crate::{error::{EngineError, EngineResult}, graphics::{debug::DebugOutput, index_buffer::IndexBuffer, mesh::{Mesh, MeshId, MeshResource}, render_state::RenderState, resource::{RendererId, ResourceStorage}, shader::ShaderResource, shader_reflection::UniformInfo, uniform::UniformValue, uniform_array::UniformArray, vertex_array::{VertexArray, VertexArrayId, VertexArrayResource, VertexLayout}, vertex_buffer::{BufferUsage, VertexBuffer, VertexBufferId, VertexBufferResource}}};
+use crate::{error::{EngineError, EngineResult}, graphics::{debug::DebugOutput, index_buffer::IndexBuffer, mesh::{Mesh, MeshId, MeshResource}, render_state::RenderState, resource::{RendererId, ResourceStorage}, shader::ShaderResource, shader_reflection::{UniformBlockInfo, UniformInfo}, uniform::UniformValue, uniform_array::UniformArray, uniform_buffer::{UniformBuffer, UniformBufferId, UniformBufferResource}, vertex_array::{VertexArray, VertexArrayId, VertexArrayResource, VertexLayout}, vertex_buffer::{BufferUsage, VertexBuffer, VertexBufferId, VertexBufferResource}}};
 
 use super::shader::{Shader, ShaderId};
 
@@ -15,7 +15,11 @@ pub(crate) struct Renderer {
     shaders: ResourceStorage<Shader, ShaderResource>,
     vertex_buffers: ResourceStorage<VertexBuffer, VertexBufferResource>,
     vertex_arrays: ResourceStorage<VertexArray, VertexArrayResource>,
-    meshes: ResourceStorage<Mesh, MeshResource>
+    meshes: ResourceStorage<Mesh, MeshResource>,
+    uniform_buffers: ResourceStorage<UniformBuffer, UniformBufferResource>,
+    uniform_buffer_bindings: HashMap<u32, UniformBufferId>,
+    max_uniform_block_size: usize,
+    max_uniform_buffer_bindings: u32
 }
 
 
@@ -26,8 +30,16 @@ impl Renderer {
         let render_state = RenderState::default();
 
         render_state.apply(&gl, None);
+
+        let max_uniform_block_size = unsafe {
+            gl.get_parameter_i32(glow::MAX_UNIFORM_BLOCK_SIZE) as usize
+        };
+
+        let max_uniform_buffer_bindings = unsafe {
+            gl.get_parameter_i32(glow::MAX_UNIFORM_BUFFER_BINDINGS) as u32
+        };
         
-        Self { gl, debug, clear_color, shaders: ResourceStorage::new(owner), vertex_buffers: ResourceStorage::new(owner), vertex_arrays: ResourceStorage::new(owner), meshes: ResourceStorage::new(owner), render_state, active_shader: None }
+        Self { gl, debug, clear_color, shaders: ResourceStorage::new(owner), vertex_buffers: ResourceStorage::new(owner), vertex_arrays: ResourceStorage::new(owner), meshes: ResourceStorage::new(owner), render_state, active_shader: None, uniform_buffers: ResourceStorage::new(owner), uniform_buffer_bindings: HashMap::new(), max_uniform_block_size, max_uniform_buffer_bindings }
     }
 
 
@@ -237,6 +249,16 @@ impl Renderer {
             self.gl.bind_buffer(glow::ARRAY_BUFFER, None);
         }
 
+        for (binding, _) in self.uniform_buffer_bindings.drain() {
+            unsafe { 
+                self.gl.bind_buffer_base(glow::UNIFORM_BUFFER, binding, None);
+            }
+        }
+
+        unsafe {
+            self.gl.bind_buffer(glow::UNIFORM_BUFFER, None);
+        }
+
         for array in self.vertex_arrays.drain() {
             array.destroy(&self.gl);
         }
@@ -251,6 +273,10 @@ impl Renderer {
             buffer.destroy(&self.gl);
         }
 
+        for buffer in self.uniform_buffers.drain() {
+            buffer.destroy(&self.gl);
+        }
+
         for shader in self.shaders.drain() {
             shader.destroy(&self.gl);
         }
@@ -261,6 +287,7 @@ impl Renderer {
 
 
     pub(crate) fn draw_triangles(&mut self, array_id: VertexArrayId, shader_id: ShaderId) -> EngineResult<()> {
+        self.validate_uniform_blocks(shader_id)?;
         self.bind_shader(shader_id)?;
 
         let array = self.vertex_arrays.get(array_id).ok_or(EngineError::InvalidGraphicsResource)?;
@@ -277,6 +304,7 @@ impl Renderer {
 
 
     pub(crate) fn draw_mesh(&mut self, mesh_id: MeshId, shader_id: ShaderId) -> EngineResult<()> {
+        self.validate_uniform_blocks(shader_id)?;
         self.bind_shader(shader_id)?;
 
         let mesh = self.meshes.get(mesh_id).ok_or(EngineError::InvalidGraphicsResource)?;
@@ -410,5 +438,147 @@ impl Renderer {
         shader.invalidate_uniform_values();
 
         result
+    }
+
+
+    pub(crate) fn max_uniform_block_size(&self) -> usize {
+        self.max_uniform_block_size
+    }
+
+
+    pub(crate) fn max_uniform_buffer_bindings(&self) -> u32 {
+        self.max_uniform_buffer_bindings
+    }
+
+
+    fn validate_uniform_binding(&self, binding: u32) -> EngineResult<()> {
+        if binding >= self.max_uniform_buffer_bindings {
+            return Err(EngineError::InvalidUniformBindingPoint { binding, maximum: self.max_uniform_buffer_bindings });
+        }
+
+        Ok(())
+    }
+
+
+    pub(crate) fn create_uniform_buffer(&mut self, size: usize, usage: BufferUsage) -> EngineResult<UniformBufferId> {
+        let maximum = self.max_uniform_block_size.min(i32::MAX as usize);
+
+        if size == 0 || size > maximum {
+            return Err(EngineError::InvalidUniformBufferSize { size, maximum });
+        }
+
+        self.check_gl_error()?;
+
+        let buffer = UniformBuffer::new(&self.gl, size, usage)?;
+
+        Ok(self.uniform_buffers.insert(buffer))
+    }
+
+
+    pub(crate) fn update_uniform_buffer(&self, id: UniformBufferId, offset: usize, data: &[u8]) -> EngineResult<()> {
+        let buffer = self.uniform_buffers.get(id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        self.check_gl_error()?;
+
+        buffer.update(&self.gl, offset, data)
+    }
+
+
+    pub(crate) fn bind_uniform_buffer(&mut self, id: UniformBufferId, binding: u32) -> EngineResult<()> {
+        self.validate_uniform_binding(binding)?;
+
+        let buffer = self.uniform_buffers.get(id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        if self.uniform_buffer_bindings.get(&binding) == Some(&id) {
+            return Ok(());
+        }
+
+        self.check_gl_error()?;
+
+        buffer.bind(&self.gl, binding);
+
+        self.check_gl_error()?;
+        self.uniform_buffer_bindings.insert(binding, id);
+
+        Ok(())
+    }
+
+    pub(crate) fn unbind_uniform_buffer(&mut self, binding: u32) -> EngineResult<()> {
+        self.validate_uniform_binding(binding)?;
+
+        if !self.uniform_buffer_bindings.contains_key(&binding) {
+            return Ok(());
+        }
+
+        self.check_gl_error()?;
+
+        unsafe {
+            self.gl.bind_buffer_base(glow::UNIFORM_BUFFER, binding, None);
+        }
+
+        self.check_gl_error()?;
+        self.uniform_buffer_bindings.remove(&binding);
+
+        Ok(())
+    }
+
+
+    pub(crate) fn delete_uniform_buffer(&mut self, id: UniformBufferId) -> EngineResult<()> {
+        if self.uniform_buffers.get(id).is_none() {
+            return Err(EngineError::InvalidGraphicsResource);
+        }
+
+        let bindings: Vec<u32> = self.uniform_buffer_bindings.iter().filter_map(|(&binding, &buffer)| {
+            if buffer == id {
+                Some(binding)
+            } else {
+                None
+            }
+        }).collect();
+
+        for binding in bindings {
+            self.unbind_uniform_buffer(binding)?;
+        }
+
+        let buffer = self.uniform_buffers.remove(id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        buffer.destroy(&self.gl);
+
+        Ok(())
+    }
+
+
+    pub(crate) fn shader_uniform_blocks(&self, id: ShaderId) -> EngineResult<&[UniformBlockInfo]> {
+        let shader = self.shaders.get(id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        Ok(shader.uniform_blocks())
+    }
+
+
+    pub(crate) fn bind_uniform_block(&mut self, shader_id: ShaderId, name: &str, binding: u32) -> EngineResult<()> {
+        self.validate_uniform_binding(binding)?;
+
+        self.check_gl_error()?;
+
+        let shader = self.shaders.get_mut(shader_id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        shader.bind_uniform_block(&self.gl, name, binding)
+    }
+
+
+    fn validate_uniform_blocks(&self, shader_id: ShaderId) -> EngineResult<()> {
+        let shader = self.shaders.get(shader_id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        for block in shader.uniform_blocks() {
+            let binding = shader.uniform_block_binding(block.index);
+            let buffer_id = self.uniform_buffer_bindings.get(&binding).ok_or(EngineError::UniformBindingNotFound { binding })?;
+            let buffer = self.uniform_buffers.get(*buffer_id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+            if buffer.size() < block.size {
+                return Err(EngineError::UniformBufferTooSmall { required: block.size, available: buffer.size() });
+            }
+        }
+
+        Ok(())
     }
 }

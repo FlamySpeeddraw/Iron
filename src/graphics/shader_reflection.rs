@@ -123,8 +123,17 @@ pub struct UniformInfo {
 }
 
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UniformBlockInfo {
+    pub name: String,
+    pub index: u32,
+    pub size: usize
+}
+
+
 pub(crate) struct ShaderReflection {
-    uniforms: Vec<UniformInfo>
+    uniforms: Vec<UniformInfo>,
+    uniform_blocks: Vec<UniformBlockInfo>
 }
 
 
@@ -146,7 +155,9 @@ impl ShaderReflection {
             a.name.cmp(&b.name)
         });
 
-        Self { uniforms }
+        let uniform_blocks = Self::reflect_uniform_blocks(gl, program);
+
+        Self { uniforms, uniform_blocks }
     }
 
 
@@ -231,6 +242,42 @@ impl ShaderReflection {
 
         index.parse::<usize>().ok()
     }
+
+
+    fn reflect_uniform_blocks(gl: &glow::Context, program: glow::NativeProgram) -> Vec<UniformBlockInfo> {
+        let mut blocks = Vec::new();
+
+        unsafe {
+            let count = gl.get_program_parameter_i32(program, glow::ACTIVE_UNIFORM_BLOCKS) as u32;
+
+            for index in 0..count {
+                let name = gl.get_active_uniform_block_name(program, index);
+                let size = gl.get_active_uniform_block_parameter_i32(program, index, glow::UNIFORM_BLOCK_DATA_SIZE);
+
+                blocks.push(UniformBlockInfo { name, index, size: size as usize });
+            }
+        }
+
+        blocks.sort_by(|a, b| {
+            a.name.cmp(&b.name)
+        });
+
+        blocks
+    }
+
+
+    pub(crate) fn uniform_blocks(&self) -> &[UniformBlockInfo] {
+        &self.uniform_blocks
+    }
+
+
+    pub(crate) fn uniform_block(&self, name: &str) -> Option<&UniformBlockInfo> {
+        let index = self.uniform_blocks.binary_search_by(|block| {
+            block.name.as_str().cmp(name)
+        }).ok()?;
+
+        Some(&self.uniform_blocks[index])
+    }
 }
 
 
@@ -289,7 +336,7 @@ mod tests {
 
     #[test]
     fn array_element_lookup() {
-        let reflection = ShaderReflection { uniforms: vec![UniformInfo { name: "uLights[0]".into(), uniform_type: UniformType::Vec3, array_size: 4 }]};
+        let reflection = ShaderReflection { uniforms: vec![UniformInfo { name: "uLights[0]".into(), uniform_type: UniformType::Vec3, array_size: 4 }], uniform_blocks: Vec::new() };
 
         assert!(reflection.uniform("uLights").is_some());
         assert!(reflection.uniform("uLights[0]").is_some());
@@ -303,7 +350,7 @@ mod tests {
 
     #[test]
     fn structured_array_lookup() {
-        let reflection = ShaderReflection { uniforms: vec![UniformInfo { name: "uLights[0].position".into(), uniform_type: UniformType::Vec3, array_size: 4 }]};
+        let reflection = ShaderReflection { uniforms: vec![UniformInfo { name: "uLights[0].position".into(), uniform_type: UniformType::Vec3, array_size: 4 }], uniform_blocks: Vec::new() };
 
         assert!(reflection.uniform("uLights[2].position").is_some());
         assert!(reflection.uniform("uLights[4].position").is_none());
@@ -313,7 +360,7 @@ mod tests {
 
     #[test]
     fn scalar_uniform_lookup() {
-        let reflection = ShaderReflection { uniforms: vec![UniformInfo { name: "uTime".into(), uniform_type: UniformType::Float, array_size: 1 }]};
+        let reflection = ShaderReflection { uniforms: vec![UniformInfo { name: "uTime".into(), uniform_type: UniformType::Float, array_size: 1 }], uniform_blocks: Vec::new() };
 
         assert!(reflection.uniform("uTime").is_some());
         assert!(reflection.uniform("uUnknown").is_none());
@@ -326,7 +373,7 @@ mod tests {
             UniformInfo { name: "uColor".into(), uniform_type: UniformType::Vec4, array_size: 1 },
             UniformInfo { name: "uModel".into(), uniform_type: UniformType::Mat4, array_size: 1 },
             UniformInfo { name: "uTime".into(), uniform_type: UniformType::Float, array_size: 1 }
-        ]};
+        ], uniform_blocks: Vec::new() };
 
         assert_eq!(reflection.uniform("uColor").unwrap().uniform_type, UniformType::Vec4);
         assert_eq!(reflection.uniform("uModel").unwrap().uniform_type, UniformType::Mat4);
@@ -337,7 +384,7 @@ mod tests {
 
     #[test]
     fn empty_reflection_lookup() {
-        let reflection = ShaderReflection { uniforms: Vec::new() };
+        let reflection = ShaderReflection { uniforms: Vec::new(), uniform_blocks: Vec::new() };
 
         assert!(reflection.uniform("uColor").is_none());
     }
@@ -375,7 +422,7 @@ mod tests {
 
     #[test]
     fn single_element_array() {
-        let reflection = ShaderReflection {uniforms: vec![UniformInfo { name: "uWeights[0]".into(), uniform_type: UniformType::Float, array_size: 1 }]};
+        let reflection = ShaderReflection {uniforms: vec![UniformInfo { name: "uWeights[0]".into(), uniform_type: UniformType::Float, array_size: 1 }], uniform_blocks: Vec::new() };
 
         let (info, offset) = reflection.uniform_array("uWeights").unwrap();
 
@@ -386,7 +433,7 @@ mod tests {
 
     #[test]
     fn scalar_is_not_an_array() {
-        let reflection = ShaderReflection { uniforms: vec![UniformInfo { name: "uTime".into(), uniform_type: UniformType::Float, array_size: 1 }]};
+        let reflection = ShaderReflection { uniforms: vec![UniformInfo { name: "uTime".into(), uniform_type: UniformType::Float, array_size: 1 }], uniform_blocks: Vec::new() };
 
         assert!(reflection.uniform_array("uTime").is_none());
     }
@@ -394,7 +441,7 @@ mod tests {
 
     #[test]
     fn structured_array_is_not_supported() {
-        let reflection = ShaderReflection { uniforms: vec![UniformInfo { name: "uLights[0].position".into(), uniform_type: UniformType::Vec3, array_size: 4 }]};
+        let reflection = ShaderReflection { uniforms: vec![UniformInfo { name: "uLights[0].position".into(), uniform_type: UniformType::Vec3, array_size: 4 }], uniform_blocks: Vec::new() };
 
         assert!(reflection.uniform_array("uLights[0].position").is_none());
     }

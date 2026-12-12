@@ -11,6 +11,7 @@ mod render_state;
 mod uniform;
 mod shader_reflection;
 mod uniform_array;
+mod uniform_buffer;
 
 pub(crate) use renderer::Renderer;
 
@@ -56,3 +57,10 @@ pub use shader_reflection::{
     UniformType,
     UniformInfo,
 };
+
+pub use uniform_buffer::{
+    UniformBufferId,
+    UniformBufferResource,
+};
+
+pub use shader_reflection::UniformBlockInfo;
