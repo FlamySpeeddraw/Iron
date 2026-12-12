@@ -381,4 +381,17 @@ impl<'a> RenderContext<'a> {
 
         self.renderer.bind_uniform_block(shader, name, binding)
     }
+
+
+    pub fn set_shader_hot_reload(&mut self, shader: ShaderId, enabled: bool) -> EngineResult<()> {
+        self.renderer.set_shader_hot_reload(shader, enabled)
+    }
+
+
+    pub fn reload_shader(&mut self, shader: ShaderId) -> EngineResult<()> {
+        self.ensure_current();
+        self.renderer.reload_shader(shader, true)?;
+
+        Ok(())
+    }
 }

@@ -12,6 +12,7 @@ mod uniform;
 mod shader_reflection;
 mod uniform_array;
 mod uniform_buffer;
+mod shader_source;
 
 pub(crate) use renderer::Renderer;
 

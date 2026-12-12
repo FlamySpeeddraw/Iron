@@ -132,7 +132,8 @@ impl Renderer {
     }
 
 
-    pub(crate) fn begin_frame(&self, width: i32, height: i32) {
+    pub(crate) fn begin_frame(&mut self, width: i32, height: i32) {
+        self.poll_shader_hot_reload();
         self.set_viewport(0, 0, width, height);
         self.clear();
     }
@@ -580,5 +581,76 @@ impl Renderer {
         }
 
         Ok(())
+    }
+
+
+    pub(crate) fn set_shader_hot_reload(&mut self, id: ShaderId, enabled: bool) -> EngineResult<()> {
+        let shader = self.shaders.get_mut(id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        shader.set_hot_reload(enabled)
+    }
+
+
+
+pub(crate) fn reload_shader(&mut self, id: ShaderId, force: bool) -> EngineResult<bool> {
+        let sources = {
+            let shader = self.shaders.get_mut(id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+            shader.reload_sources(force)?
+        };
+
+        let Some(sources) = sources else {
+            return Ok(false);
+        };
+
+        self.check_gl_error()?;
+
+        let mut replacement = Shader::new(&self.gl, &sources.vertex, &sources.fragment)?;
+        let restore_result = {
+            let previous = self.shaders.get(id).expect("Shader disappeared during reload");
+
+            replacement.restore_uniform_block_bindings(&self.gl, previous)
+        };
+
+        if let Err(error) = restore_result {
+            replacement.destroy(&self.gl);
+
+            return Err(error);
+        }
+
+        if self.active_shader == Some(id) {
+            self.unbind_shader();
+        }
+
+        let shader = self.shaders.get_mut(id).expect("Shader disappeared during reload");
+
+        shader.replace_program(replacement, &self.gl);
+
+        Ok(true)
+    }
+
+
+    pub(crate) fn poll_shader_hot_reload(&mut self) {
+        let pending: Vec<ShaderId> = self.shaders.iter_mut().filter_map(|(id, shader)| {
+            if shader.should_check_reload() {
+                Some(id)
+            } else {
+                None
+            }
+        }).collect();
+
+        for id in pending {
+            match self.reload_shader(id, false) {
+                Ok(true) => {
+                    println!("[Shader] Reloaded {:?}", id);
+                }
+
+                Ok(false) => {}
+
+                Err(error) => {
+                    eprintln!("[Shader] Reload failed for {:?}: {}", id, error);
+                }
+            }
+        }
     }
 }

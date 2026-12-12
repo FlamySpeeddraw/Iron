@@ -33,7 +33,8 @@ pub enum EngineError {
     InvalidUniformBindingPoint { binding: u32, maximum: u32 },
     UniformBlockNotFound { name: String },
     UniformBufferTooSmall { required: usize, available: usize },
-    UniformBindingNotFound { binding: u32 }
+    UniformBindingNotFound { binding: u32 },
+    ShaderNotFileBacked
 }
 
 impl fmt::Display for EngineError {
@@ -157,6 +158,10 @@ impl fmt::Display for EngineError {
 
             Self::UniformBindingNotFound { binding } => {
                 write!(f, "No uniform buffer bound to binding point {}", binding)
+            }
+
+            Self::ShaderNotFileBacked => {
+                write!(f, "Shader was not created from files")
             }
         }
     }

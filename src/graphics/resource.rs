@@ -125,6 +125,15 @@ impl<T, K> ResourceStorage<T, K> {
     pub(crate) fn drain(&mut self) -> impl Iterator<Item = T> + '_ {
         self.resources.drain().map(|(_, resource)| resource)
     }
+
+
+    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = (ResourceId<K>, &mut T)> + '_ {
+        let owner = self.owner;
+
+        self.resources.iter_mut().map(move |(&index, resource)| {
+            (ResourceId::new(owner, index), resource)
+        })
+    }
 }
 
 
