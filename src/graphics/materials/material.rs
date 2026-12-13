@@ -1,6 +1,14 @@
 use std::collections::BTreeMap;
 
-use crate::{RenderState, ResourceId, ShaderId, UniformValue};
+use crate::graphics::{
+    resources::ResourceId,
+    renderer::RenderState,
+
+    shaders::{
+        ShaderId,
+        UniformValue,
+    },
+};
 
 
 pub enum MaterialResource {}
@@ -60,12 +68,14 @@ mod tests {
     use super::*;
 
     use crate::graphics::{
-        resource::{
+        resources::{
             RendererId,
             ResourceStorage,
         },
-        shader::ShaderResource,
-        render_state::PolygonMode,
+
+        shaders::ShaderResource,
+
+        renderer::PolygonMode,
     };
 
 

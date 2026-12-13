@@ -1,15 +1,11 @@
-
 use glow::HasContext;
 
-use crate::error::{
-    EngineError,
-    EngineResult,
+use crate::{
+    error::{EngineError, EngineResult},
+    graphics::resources::ResourceId,
 };
 
-use super::{
-    resource::ResourceId,
-    vertex_buffer::BufferUsage,
-};
+use super::BufferUsage;
 
 
 pub enum ShaderStorageBufferResource {}

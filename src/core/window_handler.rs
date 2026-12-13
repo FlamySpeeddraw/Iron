@@ -1,4 +1,7 @@
-use crate::{error::EngineResult, window::Window};
+use crate::error::EngineResult;
+
+use super::Window;
+
 
 pub trait WindowHandler {
     fn on_init(&mut self, _window: &mut Window) -> EngineResult<()> {

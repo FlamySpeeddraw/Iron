@@ -1,7 +1,13 @@
+use glfw::{
+    Action, Context, Glfw, GlfwReceiver, Key, PWindow, WindowEvent
+};
 
-use glfw::{Action, Context, Glfw, GlfwReceiver, Key, PWindow, WindowEvent};
+use crate::{
+    error::{EngineError, EngineResult},
+    graphics::{Renderer, RenderContext},
+};
 
-use crate::{ error::{EngineError, EngineResult}, graphics::{Renderer, RenderContext}, window_handler::WindowHandler };
+use super::WindowHandler;
 
 
 pub type WindowId = u64;

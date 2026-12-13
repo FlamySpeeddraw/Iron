@@ -1,4 +1,4 @@
-use glow::{CCW, HasContext};
+use glow::{HasContext};
 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +52,7 @@ impl FrontFace {
     fn to_gl(self) -> u32 {
         match self {
             Self::Clockwise => glow::CW,
-            Self::CounterClockwise => CCW
+            Self::CounterClockwise => glow::CCW
         }
     }
 }

@@ -1,6 +1,13 @@
-use std::{fs,path::{Path, PathBuf},time::{Duration, Instant}};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
-use crate::error::{EngineError, EngineResult};
+use crate::error::{
+    EngineError,
+    EngineResult,
+};
 
 
 const CHECK_INTERVAL: Duration = Duration::from_millis(500);

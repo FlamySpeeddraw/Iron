@@ -1,6 +1,6 @@
 use glow::HasContext;
 
-use crate::UniformType;
+use super::UniformType;
 
 
 pub(crate) enum UniformArray<'a> {

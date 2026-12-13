@@ -1,0 +1,78 @@
+
+use glow::HasContext;
+
+use crate::{
+    error::{EngineError, EngineResult},
+
+    graphics::{
+        geometry::{
+            MeshId,
+            VertexArrayId,
+        },
+
+        shaders::ShaderId,
+
+        materials::MaterialId,
+    },
+};
+
+use super::super::Renderer;
+
+impl Renderer {
+    pub(crate) fn draw_triangles(&mut self, array_id: VertexArrayId, shader_id: ShaderId) -> EngineResult<()> {
+        self.validate_uniform_blocks(shader_id)?;
+
+        self.bind_shader(shader_id)?;
+
+        let array = self.vertex_arrays.get(array_id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        array.bind(&self.gl);
+
+        unsafe {
+            self.gl.draw_arrays(glow::TRIANGLES, 0, array.vertex_count());
+            self.gl.bind_vertex_array(None);
+        }
+
+        Ok(())
+    }
+
+
+    pub(crate) fn draw_mesh(&mut self, mesh_id: MeshId, shader_id: ShaderId) -> EngineResult<()> {
+        self.validate_uniform_blocks(shader_id)?;
+        self.bind_shader(shader_id)?;
+
+        let mesh = self.meshes.get(mesh_id).ok_or(EngineError::InvalidGraphicsResource)?;
+        let array = self.vertex_arrays.get(mesh.vertex_array()).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        array.bind(&self.gl);
+
+        unsafe {
+            self.gl.draw_elements(glow::TRIANGLES, mesh.index_count(), glow::UNSIGNED_INT, 0);
+            self.gl.bind_vertex_array(None);
+        }
+
+        Ok(())
+    }
+
+
+    pub(crate) fn draw_mesh_with_material(&mut self, mesh: MeshId, material: MaterialId) -> EngineResult<()> {
+        if self.meshes.get(mesh).is_none() {
+            return Err(EngineError::InvalidGraphicsResource);
+        }
+
+        let shader = self.apply_material(material)?;
+
+        self.draw_mesh(mesh, shader)
+    }
+
+
+    pub(crate) fn draw_triangles_with_material(&mut self, array: VertexArrayId, material: MaterialId) -> EngineResult<()> {
+        if self.vertex_arrays.get(array).is_none() {
+            return Err(EngineError::InvalidGraphicsResource);
+        }
+
+        let shader = self.apply_material(material)?;
+
+        self.draw_triangles(array, shader)
+    }
+}

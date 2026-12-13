@@ -1,7 +1,19 @@
+use glfw::{
+    Glfw
+};
 
-use glfw::Glfw;
+use crate::{
+    error::EngineResult,
+    graphics::OpenGlVersion
+};
 
-use crate::{error::EngineResult, graphics::OpenGlVersion, window::{Window, WindowConfig, WindowId}, window_handler::WindowHandler};
+use super::{
+    Window,
+    WindowConfig,
+    WindowId,
+    WindowHandler
+};
+
 
 
 pub struct Engine {

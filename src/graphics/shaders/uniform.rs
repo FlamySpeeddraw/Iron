@@ -1,6 +1,6 @@
 use glow::HasContext;
 
-use crate::graphics::shader_reflection::UniformType;
+use super::UniformType;
 
 
 #[derive(Debug, Clone, Copy, PartialEq)]

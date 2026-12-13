@@ -1,4 +1,21 @@
-use crate::{EngineError, EngineResult, ResourceId, VertexArrayId, VertexBufferId, VertexLayout, graphics::{index_buffer::{IndexBuffer}}};
+use crate::{
+    error::{EngineError, EngineResult},
+
+    graphics::{
+        resources::ResourceId,
+
+        buffers::{
+            VertexBufferId,
+            IndexBuffer,
+        },
+    },
+};
+
+use super::{
+    VertexArrayId,
+    VertexLayout,
+};
+
 
 pub enum MeshResource {}
 

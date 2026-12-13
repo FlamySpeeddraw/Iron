@@ -1,6 +1,12 @@
 use glow::HasContext;
 
-use crate::{BufferUsage, EngineError, EngineResult};
+use crate::error::{
+    EngineError,
+    EngineResult,
+};
+
+use super::BufferUsage;
+
 
 pub(crate) struct IndexBuffer {
     buffer: glow::NativeBuffer,

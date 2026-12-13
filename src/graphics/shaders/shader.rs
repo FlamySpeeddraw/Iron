@@ -1,15 +1,31 @@
+use std::{
+    collections::HashMap,
+    path::Path,
+};
+
 use glow::HasContext;
 
-use crate::UniformType;
-use crate::error::{EngineError, EngineResult};
-use crate::graphics::resource::ResourceId;
-use crate::graphics::shader_reflection::{ShaderReflection, UniformBlockInfo, UniformInfo};
-use crate::graphics::shader_source::{ShaderFiles, ShaderSources};
-use crate::graphics::uniform::UniformValue;
-use crate::graphics::uniform_array::UniformArray;
+use crate::{
+    error::{EngineError, EngineResult},
+    graphics::resources::ResourceId,
+};
 
-use std::collections::HashMap;
-use std::path::Path;
+use super::{
+    shader_reflection::{
+        ShaderReflection,
+        UniformType,
+        UniformInfo,
+        UniformBlockInfo,
+    },
+
+    shader_source::{
+        ShaderFiles,
+        ShaderSources,
+    },
+
+    uniform::UniformValue,
+    uniform_array::UniformArray,
+};
 
 
 pub enum ShaderResource {}

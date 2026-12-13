@@ -1,6 +1,6 @@
 use std::{fmt, path::PathBuf};
 
-use crate::UniformType;
+use crate::graphics::shaders::UniformType;
 
 #[derive(Debug)]
 pub enum EngineError {

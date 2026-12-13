@@ -1,6 +1,17 @@
 use glow::HasContext;
 
-use crate::{error::{EngineError, EngineResult}, graphics::{resource::ResourceId, vertex_buffer::{VertexBuffer, VertexBufferId}}};
+use crate::{
+    error::{EngineError, EngineResult},
+
+    graphics::{
+        resources::ResourceId,
+
+        buffers::{
+            VertexBuffer,
+            VertexBufferId,
+        },
+    },
+};
 
 
 pub enum VertexArrayResource {}

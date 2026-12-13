@@ -1,6 +1,11 @@
 use glow::HasContext;
 
-use crate::{BufferUsage, EngineError, EngineResult, ResourceId};
+use crate::{
+    error::{EngineError, EngineResult},
+    graphics::resources::ResourceId,
+};
+
+use super::BufferUsage;
 
 
 pub enum UniformBufferResource {}

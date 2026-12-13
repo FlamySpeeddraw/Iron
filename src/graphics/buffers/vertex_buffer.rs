@@ -1,6 +1,9 @@
 use glow::HasContext;
 
-use crate::{error::{EngineError, EngineResult}, graphics::resource::ResourceId};
+use crate::{
+    error::{EngineError, EngineResult},
+    graphics::resources::ResourceId,
+};
 
 
 pub enum VertexBufferResource {}

@@ -1,20 +1,16 @@
-mod engine;
-mod window;
-mod window_handler;
-mod error;
-
+pub mod core;
 pub mod graphics;
 
-pub use engine::Engine;
+mod error;
 
-pub use window::{
+pub use core::{
+    Engine,
     Window,
-    WindowId,
     WindowConfig,
+    WindowId,
+    WindowHandler,
     VSync,
 };
-
-pub use window_handler::WindowHandler;
 
 pub use error::{
     EngineError,
@@ -23,33 +19,40 @@ pub use error::{
 
 pub use graphics::{
     RenderContext,
-    ResourceId,
-    ShaderId,
-    VertexBufferId,
-    VertexArrayId,
-    VertexAttribute,
-    VertexLayout,
-    BufferUsage,
-    MeshId,
-
     RenderState,
+
     PolygonMode,
     CullMode,
     FrontFace,
     DepthFunction,
     BlendMode,
 
-    UniformValue,
-
-    UniformType,
-    UniformInfo,
-
-    UniformBufferId,
-    UniformBlockInfo,
-
     GraphicsCapabilities,
     OpenGlVersion,
-    ShaderStorageBufferId,
-
-    MaterialId
 };
+
+pub use graphics::ResourceId;
+
+pub use graphics::{
+    BufferUsage,
+    VertexBufferId,
+    UniformBufferId,
+    ShaderStorageBufferId,
+};
+
+pub use graphics::{
+    VertexArrayId,
+    VertexAttribute,
+    VertexLayout,
+    MeshId,
+};
+
+pub use graphics::{
+    ShaderId,
+    UniformValue,
+    UniformType,
+    UniformInfo,
+    UniformBlockInfo,
+};
+
+pub use graphics::MaterialId;

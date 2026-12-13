@@ -1,11 +1,45 @@
 
 use std::path::Path;
 
-use glfw::{Context, PWindow};
+use glfw::{
+    Context,
+    PWindow,
+};
 
-use crate::{error::EngineResult, graphics::{capabilities::GraphicsCapabilities, material::MaterialId, mesh::MeshId, render_state::RenderState, shader_reflection::{UniformBlockInfo, UniformInfo}, shader_storage_buffer::ShaderStorageBufferId, uniform::UniformValue, uniform_array::UniformArray, uniform_buffer::UniformBufferId}};
+use crate::{
+    error::EngineResult,
 
-use super::{renderer::Renderer,shader::ShaderId,vertex_buffer::{VertexBufferId, BufferUsage},vertex_array::{VertexArrayId, VertexLayout}};
+    graphics::{
+        buffers::{
+            BufferUsage,
+            VertexBufferId,
+            UniformBufferId,
+            ShaderStorageBufferId,
+        },
+
+        geometry::{
+            VertexArrayId,
+            VertexLayout,
+            MeshId,
+        },
+
+        shaders::{
+            ShaderId,
+            UniformValue,
+            UniformArray,
+            UniformInfo,
+            UniformBlockInfo,
+        },
+
+        materials::MaterialId,
+    },
+};
+
+use super::{
+    renderer::Renderer,
+    capabilities::GraphicsCapabilities,
+    render_state::RenderState,
+};
 
 
 pub struct RenderContext<'a> {
