@@ -348,6 +348,13 @@ impl Shader {
 
         previous.destroy(gl);
     }
+
+
+    pub(crate) fn validate_uniform_value(&mut self, gl: &glow::Context, name: &str, value: &UniformValue) -> EngineResult<()> {
+        self.prepare_uniform(gl, name, value)?;
+
+        Ok(())
+    }
 }
 
 

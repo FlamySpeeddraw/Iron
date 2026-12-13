@@ -15,6 +15,7 @@ mod uniform_buffer;
 mod shader_source;
 mod capabilities;
 mod shader_storage_buffer;
+mod material;
 
 pub(crate) use renderer::Renderer;
 
@@ -76,4 +77,9 @@ pub use capabilities::{
 pub use shader_storage_buffer::{
     ShaderStorageBufferId,
     ShaderStorageBufferResource,
+};
+
+pub use material::{
+    MaterialId,
+    MaterialResource,
 };

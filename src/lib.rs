@@ -49,5 +49,7 @@ pub use graphics::{
 
     GraphicsCapabilities,
     OpenGlVersion,
-    ShaderStorageBufferId
+    ShaderStorageBufferId,
+
+    MaterialId
 };

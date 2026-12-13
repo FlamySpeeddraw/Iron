@@ -2,7 +2,7 @@ use std::{collections::HashMap, path::Path};
 
 use glow::HasContext;
 
-use crate::{error::{EngineError, EngineResult}, graphics::{capabilities::{GraphicsCapabilities}, debug::DebugOutput, index_buffer::IndexBuffer, mesh::{Mesh, MeshId, MeshResource}, render_state::RenderState, resource::{RendererId, ResourceStorage}, shader::ShaderResource, shader_reflection::{UniformBlockInfo, UniformInfo}, shader_storage_buffer::{ShaderStorageBuffer, ShaderStorageBufferId, ShaderStorageBufferResource}, uniform::UniformValue, uniform_array::UniformArray, uniform_buffer::{UniformBuffer, UniformBufferId, UniformBufferResource}, vertex_array::{VertexArray, VertexArrayId, VertexArrayResource, VertexLayout}, vertex_buffer::{BufferUsage, VertexBuffer, VertexBufferId, VertexBufferResource}}};
+use crate::{error::{EngineError, EngineResult}, graphics::{capabilities::GraphicsCapabilities, debug::DebugOutput, index_buffer::IndexBuffer, material::{Material, MaterialId, MaterialResource}, mesh::{Mesh, MeshId, MeshResource}, render_state::RenderState, resource::{RendererId, ResourceStorage}, shader::ShaderResource, shader_reflection::{UniformBlockInfo, UniformInfo}, shader_storage_buffer::{ShaderStorageBuffer, ShaderStorageBufferId, ShaderStorageBufferResource}, uniform::UniformValue, uniform_array::UniformArray, uniform_buffer::{UniformBuffer, UniformBufferId, UniformBufferResource}, vertex_array::{VertexArray, VertexArrayId, VertexArrayResource, VertexLayout}, vertex_buffer::{BufferUsage, VertexBuffer, VertexBufferId, VertexBufferResource}}};
 
 use super::shader::{Shader, ShaderId};
 
@@ -20,7 +20,8 @@ pub(crate) struct Renderer {
     uniform_buffer_bindings: HashMap<u32, UniformBufferId>,
     capabilities: GraphicsCapabilities,
     shader_storage_buffers: ResourceStorage<ShaderStorageBuffer, ShaderStorageBufferResource>,
-    shader_storage_buffer_bindings: HashMap<u32, ShaderStorageBufferId>
+    shader_storage_buffer_bindings: HashMap<u32, ShaderStorageBufferId>,
+    materials: ResourceStorage<Material, MaterialResource>
 }
 
 
@@ -34,7 +35,7 @@ impl Renderer {
 
         let capabilities = GraphicsCapabilities::detect(&gl);
         
-        Self { gl, debug, clear_color, shaders: ResourceStorage::new(owner), vertex_buffers: ResourceStorage::new(owner), vertex_arrays: ResourceStorage::new(owner), meshes: ResourceStorage::new(owner), render_state, active_shader: None, uniform_buffers: ResourceStorage::new(owner), uniform_buffer_bindings: HashMap::new(), capabilities, shader_storage_buffers: ResourceStorage::new(owner), shader_storage_buffer_bindings: HashMap::new() }
+        Self { gl, debug, clear_color, shaders: ResourceStorage::new(owner), vertex_buffers: ResourceStorage::new(owner), vertex_arrays: ResourceStorage::new(owner), meshes: ResourceStorage::new(owner), render_state, active_shader: None, uniform_buffers: ResourceStorage::new(owner), uniform_buffer_bindings: HashMap::new(), capabilities, shader_storage_buffers: ResourceStorage::new(owner), shader_storage_buffer_bindings: HashMap::new(), materials: ResourceStorage::new(owner) }
     }
 
 
@@ -186,6 +187,10 @@ impl Renderer {
 
 
     pub(crate) fn delete_shader(&mut self, id: ShaderId) -> EngineResult<()> {
+        if self.materials.values().any(|material| material.shader() == id) {
+            return Err(EngineError::ResourceInUse);
+        }
+
         let shader = self.shaders.remove(id).ok_or(EngineError::InvalidGraphicsResource)?;
 
         if self.active_shader == Some(id) {
@@ -244,6 +249,8 @@ impl Renderer {
             self.gl.bind_vertex_array(None);
             self.gl.bind_buffer(glow::ARRAY_BUFFER, None);
         }
+
+        self.materials.drain().for_each(drop);
 
         for (binding, _) in self.uniform_buffer_bindings.drain() {
             unsafe { 
@@ -828,5 +835,118 @@ impl Renderer {
         }
 
         self.check_gl_error()
+    }
+
+
+    pub(crate) fn create_material(&mut self, shader: ShaderId) -> EngineResult<MaterialId> {
+        if self.shaders.get(shader).is_none() {
+            return Err(EngineError::InvalidGraphicsResource);
+        }
+
+        let material = Material::new(shader);
+
+        Ok(self.materials.insert(material))
+    }
+
+
+    pub(crate) fn clone_material(&mut self, id: MaterialId) -> EngineResult<MaterialId> {
+        let material = self.materials.get(id).ok_or(EngineError::InvalidGraphicsResource)?.clone();
+
+        Ok(self.materials.insert(material))
+    }
+
+
+    pub(crate) fn delete_material(&mut self, id: MaterialId) -> EngineResult<()> {
+        self.materials.remove(id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        Ok(())
+    }
+
+
+    pub(crate) fn set_material_uniform(&mut self, id: MaterialId, name: &str, value: UniformValue) -> EngineResult<()> {
+        let shader_id = self.materials.get(id).ok_or(EngineError::InvalidGraphicsResource)?.shader();
+
+        let shader = self.shaders.get_mut(shader_id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        shader.validate_uniform_value(&self.gl, name, &value)?;
+
+        let material = self.materials.get_mut(id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        material.set_uniform(name, value);
+
+        Ok(())
+    }
+    
+
+    pub(crate) fn material_uniform(&self, id: MaterialId, name: &str) -> EngineResult<Option<UniformValue>> {
+        let material = self.materials.get(id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        Ok(material.uniform(name).copied())
+    }
+
+
+    pub(crate) fn set_material_render_state(&mut self, id: MaterialId, state: RenderState) -> EngineResult<()> {
+        let material = self.materials.get_mut(id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        material.set_render_state(state);
+
+        Ok(())
+    }
+
+
+    pub(crate) fn material_render_state(&self, id: MaterialId) -> EngineResult<RenderState> {
+        let material = self.materials.get(id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        Ok(material.render_state())
+    }
+
+
+    pub(crate) fn apply_material(&mut self, id: MaterialId) -> EngineResult<ShaderId> {
+        let material = self.materials.get(id).ok_or(EngineError::InvalidGraphicsResource)?;
+        let shader_id = material.shader();
+        let state = material.render_state();
+
+        let uniforms: Vec<(String, UniformValue)> = material.uniforms().iter().map(|(name, value)| {
+            (name.clone(), *value)
+        }).collect();
+
+        {
+            let shader = self.shaders.get_mut(shader_id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+            for (name, value) in &uniforms {
+                shader.validate_uniform_value(&self.gl, name, value)?;
+            }
+        }
+
+        self.bind_shader(shader_id)?;
+        self.set_render_state(state);
+
+        for (name, value) in uniforms {
+            self.set_uniform(shader_id, &name, value)?;
+        }
+
+        Ok(shader_id)
+    }
+
+
+    pub(crate) fn draw_mesh_with_material(&mut self, mesh: MeshId, material: MaterialId) -> EngineResult<()> {
+        if self.meshes.get(mesh).is_none() {
+            return Err(EngineError::InvalidGraphicsResource);
+        }
+
+        let shader = self.apply_material(material)?;
+
+        self.draw_mesh(mesh, shader)
+    }
+
+
+    pub(crate) fn draw_triangles_with_material(&mut self, array: VertexArrayId, material: MaterialId) -> EngineResult<()> {
+        if self.vertex_arrays.get(array).is_none() {
+            return Err(EngineError::InvalidGraphicsResource);
+        }
+
+        let shader = self.apply_material(material)?;
+
+        self.draw_triangles(array, shader)
     }
 }
