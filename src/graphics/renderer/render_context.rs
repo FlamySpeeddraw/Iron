@@ -34,6 +34,8 @@ impl<'a> RenderContext<'a> {
         if !self.window.is_current() {
             self.window.make_current();
         }
+
+        assert!(self.window.is_current(), "Failed to activate the OpenGL context");
     }
 
 

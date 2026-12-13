@@ -79,6 +79,10 @@ impl Window {
 
         window.make_current();
 
+        if !window.is_current() {
+            return Err(EngineError::OpenGlContextCreation);
+        }
+
         window.set_key_polling(true);
         window.set_framebuffer_size_polling(true);
 
@@ -138,6 +142,8 @@ impl Window {
         if !self.window.is_current() {
             self.window.make_current();
         }
+
+        assert!(self.window.is_current(), "Failed to activate the window OpenGL context");
     }
 
 
