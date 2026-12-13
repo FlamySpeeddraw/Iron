@@ -2,7 +2,7 @@ use std::{collections::HashMap, path::Path};
 
 use glow::HasContext;
 
-use crate::{error::{EngineError, EngineResult}, graphics::{debug::DebugOutput, index_buffer::IndexBuffer, mesh::{Mesh, MeshId, MeshResource}, render_state::RenderState, resource::{RendererId, ResourceStorage}, shader::ShaderResource, shader_reflection::{UniformBlockInfo, UniformInfo}, uniform::UniformValue, uniform_array::UniformArray, uniform_buffer::{UniformBuffer, UniformBufferId, UniformBufferResource}, vertex_array::{VertexArray, VertexArrayId, VertexArrayResource, VertexLayout}, vertex_buffer::{BufferUsage, VertexBuffer, VertexBufferId, VertexBufferResource}}};
+use crate::{error::{EngineError, EngineResult}, graphics::{capabilities::{GraphicsCapabilities}, debug::DebugOutput, index_buffer::IndexBuffer, mesh::{Mesh, MeshId, MeshResource}, render_state::RenderState, resource::{RendererId, ResourceStorage}, shader::ShaderResource, shader_reflection::{UniformBlockInfo, UniformInfo}, shader_storage_buffer::{ShaderStorageBuffer, ShaderStorageBufferId, ShaderStorageBufferResource}, uniform::UniformValue, uniform_array::UniformArray, uniform_buffer::{UniformBuffer, UniformBufferId, UniformBufferResource}, vertex_array::{VertexArray, VertexArrayId, VertexArrayResource, VertexLayout}, vertex_buffer::{BufferUsage, VertexBuffer, VertexBufferId, VertexBufferResource}}};
 
 use super::shader::{Shader, ShaderId};
 
@@ -18,8 +18,9 @@ pub(crate) struct Renderer {
     meshes: ResourceStorage<Mesh, MeshResource>,
     uniform_buffers: ResourceStorage<UniformBuffer, UniformBufferResource>,
     uniform_buffer_bindings: HashMap<u32, UniformBufferId>,
-    max_uniform_block_size: usize,
-    max_uniform_buffer_bindings: u32
+    capabilities: GraphicsCapabilities,
+    shader_storage_buffers: ResourceStorage<ShaderStorageBuffer, ShaderStorageBufferResource>,
+    shader_storage_buffer_bindings: HashMap<u32, ShaderStorageBufferId>
 }
 
 
@@ -31,15 +32,9 @@ impl Renderer {
 
         render_state.apply(&gl, None);
 
-        let max_uniform_block_size = unsafe {
-            gl.get_parameter_i32(glow::MAX_UNIFORM_BLOCK_SIZE) as usize
-        };
-
-        let max_uniform_buffer_bindings = unsafe {
-            gl.get_parameter_i32(glow::MAX_UNIFORM_BUFFER_BINDINGS) as u32
-        };
+        let capabilities = GraphicsCapabilities::detect(&gl);
         
-        Self { gl, debug, clear_color, shaders: ResourceStorage::new(owner), vertex_buffers: ResourceStorage::new(owner), vertex_arrays: ResourceStorage::new(owner), meshes: ResourceStorage::new(owner), render_state, active_shader: None, uniform_buffers: ResourceStorage::new(owner), uniform_buffer_bindings: HashMap::new(), max_uniform_block_size, max_uniform_buffer_bindings }
+        Self { gl, debug, clear_color, shaders: ResourceStorage::new(owner), vertex_buffers: ResourceStorage::new(owner), vertex_arrays: ResourceStorage::new(owner), meshes: ResourceStorage::new(owner), render_state, active_shader: None, uniform_buffers: ResourceStorage::new(owner), uniform_buffer_bindings: HashMap::new(), capabilities, shader_storage_buffers: ResourceStorage::new(owner), shader_storage_buffer_bindings: HashMap::new() }
     }
 
 
@@ -260,6 +255,18 @@ impl Renderer {
             self.gl.bind_buffer(glow::UNIFORM_BUFFER, None);
         }
 
+        if self.capabilities.supports_ssbo {
+            for (binding, _) in self.shader_storage_buffer_bindings.drain() {
+                unsafe {
+                    self.gl.bind_buffer_base(glow::SHADER_STORAGE_BUFFER, binding, None);
+                }
+            }
+
+            unsafe {
+                self.gl.bind_buffer(glow::SHADER_STORAGE_BUFFER, None);
+            }
+        }
+
         for array in self.vertex_arrays.drain() {
             array.destroy(&self.gl);
         }
@@ -443,18 +450,18 @@ impl Renderer {
 
 
     pub(crate) fn max_uniform_block_size(&self) -> usize {
-        self.max_uniform_block_size
+        self.capabilities.max_uniform_block_size
     }
 
 
     pub(crate) fn max_uniform_buffer_bindings(&self) -> u32 {
-        self.max_uniform_buffer_bindings
+        self.capabilities.max_uniform_buffer_bindings
     }
 
 
     fn validate_uniform_binding(&self, binding: u32) -> EngineResult<()> {
-        if binding >= self.max_uniform_buffer_bindings {
-            return Err(EngineError::InvalidUniformBindingPoint { binding, maximum: self.max_uniform_buffer_bindings });
+        if binding >= self.capabilities.max_uniform_buffer_bindings {
+            return Err(EngineError::InvalidUniformBindingPoint { binding, maximum: self.capabilities.max_uniform_buffer_bindings });
         }
 
         Ok(())
@@ -462,7 +469,7 @@ impl Renderer {
 
 
     pub(crate) fn create_uniform_buffer(&mut self, size: usize, usage: BufferUsage) -> EngineResult<UniformBufferId> {
-        let maximum = self.max_uniform_block_size.min(i32::MAX as usize);
+        let maximum = self.capabilities.max_uniform_block_size.min(i32::MAX as usize);
 
         if size == 0 || size > maximum {
             return Err(EngineError::InvalidUniformBufferSize { size, maximum });
@@ -592,7 +599,7 @@ impl Renderer {
 
 
 
-pub(crate) fn reload_shader(&mut self, id: ShaderId, force: bool) -> EngineResult<bool> {
+    pub(crate) fn reload_shader(&mut self, id: ShaderId, force: bool) -> EngineResult<bool> {
         let sources = {
             let shader = self.shaders.get_mut(id).ok_or(EngineError::InvalidGraphicsResource)?;
 
@@ -652,5 +659,174 @@ pub(crate) fn reload_shader(&mut self, id: ShaderId, force: bool) -> EngineResul
                 }
             }
         }
+    }
+
+
+    pub(crate) fn capabilities(&self) -> &GraphicsCapabilities {
+        &self.capabilities
+    }
+
+
+    fn require_ssbo(&self) -> EngineResult<()> {
+        if !self.capabilities.supports_ssbo {
+            return Err(EngineError::UnsupportedGraphicsFeature { feature: "Shader Storage Buffer Objects" });
+        }
+
+        Ok(())
+    }
+
+
+    fn validate_shader_storage_binding(&self, binding: u32) -> EngineResult<()> {
+        self.require_ssbo()?;
+
+        let maximum = self.capabilities.max_shader_storage_buffer_bindings;
+
+        if binding >= maximum {
+            return Err(EngineError::InvalidShaderStorageBindingPoint { binding, maximum });
+        }
+
+        Ok(())
+    }
+
+
+    pub(crate) fn create_shader_storage_buffer(&mut self, size: usize, usage: BufferUsage) -> EngineResult<ShaderStorageBufferId> {
+        self.require_ssbo()?;
+
+        let maximum = self.capabilities.max_shader_storage_block_size.min(i32::MAX as usize);
+
+        if size == 0 || size > maximum {
+            return Err(EngineError::InvalidShaderStorageBufferSize { size, maximum });
+        }
+
+        self.check_gl_error()?;
+
+        let buffer = ShaderStorageBuffer::new(&self.gl, size, usage)?;
+
+        Ok(self.shader_storage_buffers.insert(buffer))
+    }
+
+
+    pub(crate) fn update_shader_storage_buffer(&self, id: ShaderStorageBufferId, offset: usize, data: &[u8]) -> EngineResult<()> {
+        self.require_ssbo()?;
+
+        let buffer = self.shader_storage_buffers.get(id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        self.check_gl_error()?;
+
+        buffer.update(&self.gl, offset, data)
+    }
+
+
+    pub(crate) fn read_shader_storage_buffer(&self, id: ShaderStorageBufferId, offset: usize, data: &mut [u8]) -> EngineResult<()> {
+        self.require_ssbo()?;
+
+        let buffer = self.shader_storage_buffers.get(id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        self.check_gl_error()?;
+
+        buffer.read(&self.gl, offset, data)
+    }
+
+
+    pub(crate) fn bind_shader_storage_buffer(&mut self, id: ShaderStorageBufferId, binding: u32) -> EngineResult<()> {
+        self.validate_shader_storage_binding(binding)?;
+
+        let buffer = self.shader_storage_buffers.get(id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        if self.shader_storage_buffer_bindings.get(&binding) == Some(&id) {
+            return Ok(());
+        }
+
+        self.check_gl_error()?;
+
+        buffer.bind(&self.gl, binding);
+
+        self.check_gl_error()?;
+        self.shader_storage_buffer_bindings.insert(binding, id);
+
+        Ok(())
+    }
+
+
+    pub(crate) fn unbind_shader_storage_buffer(&mut self, binding: u32) -> EngineResult<()> {
+        self.validate_shader_storage_binding(binding)?;
+
+        if !self.shader_storage_buffer_bindings.contains_key(&binding) {
+            return Ok(());
+        }
+
+        self.check_gl_error()?;
+
+        unsafe {
+            self.gl.bind_buffer_base(glow::SHADER_STORAGE_BUFFER, binding, None);
+        }
+
+        self.check_gl_error()?;
+        self.shader_storage_buffer_bindings.remove(&binding);
+
+        Ok(())
+    }
+
+
+    pub(crate) fn delete_shader_storage_buffer(&mut self, id: ShaderStorageBufferId) -> EngineResult<()> {
+        self.require_ssbo()?;
+
+        if self.shader_storage_buffers.get(id).is_none() {
+            return Err(EngineError::InvalidGraphicsResource);
+        }
+
+        let bindings: Vec<u32> = self.shader_storage_buffer_bindings.iter().filter_map(|(&binding, &buffer)| {
+            if buffer == id {
+                Some(binding)
+            } else {
+                None
+            }
+        }).collect();
+
+        for binding in bindings {
+            self.unbind_shader_storage_buffer(binding)?;
+        }
+
+        let buffer = self.shader_storage_buffers.remove(id).ok_or(EngineError::InvalidGraphicsResource)?;
+
+        buffer.destroy(&self.gl);
+
+        Ok(())
+    }
+
+
+    pub(crate) fn shader_storage_barrier(&self) -> EngineResult<()> {
+        self.require_ssbo()?;
+        self.check_gl_error()?;
+
+        unsafe {
+            self.gl.memory_barrier(glow::SHADER_STORAGE_BARRIER_BIT);
+        }
+
+        self.check_gl_error()
+    }
+
+
+    pub(crate) fn buffer_update_barrier(&self) -> EngineResult<()> {
+        self.require_ssbo()?;
+        self.check_gl_error()?;
+
+        unsafe {
+            self.gl.memory_barrier(glow::BUFFER_UPDATE_BARRIER_BIT);
+        }
+
+        self.check_gl_error()
+    }
+
+
+    pub(crate) fn all_memory_barriers(&self) -> EngineResult<()> {
+        self.require_ssbo()?;
+        self.check_gl_error()?;
+
+        unsafe {
+            self.gl.memory_barrier(glow::ALL_BARRIER_BITS);
+        }
+
+        self.check_gl_error()
     }
 }

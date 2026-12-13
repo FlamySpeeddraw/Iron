@@ -34,7 +34,11 @@ pub enum EngineError {
     UniformBlockNotFound { name: String },
     UniformBufferTooSmall { required: usize, available: usize },
     UniformBindingNotFound { binding: u32 },
-    ShaderNotFileBacked
+    ShaderNotFileBacked,
+    UnsupportedGraphicsFeature { feature: &'static str },
+    InvalidShaderStorageBufferSize { size: usize, maximum: usize },
+    ShaderStorageBufferOutOfBounds { offset: usize, size: usize, capacity: usize },
+    InvalidShaderStorageBindingPoint { binding: u32, maximum: u32 }
 }
 
 impl fmt::Display for EngineError {
@@ -162,6 +166,22 @@ impl fmt::Display for EngineError {
 
             Self::ShaderNotFileBacked => {
                 write!(f, "Shader was not created from files")
+            }
+
+            Self::UnsupportedGraphicsFeature { feature } => {
+                write!(f, "Unsupported graphics feature: {}", feature)
+            }
+
+            Self::InvalidShaderStorageBufferSize { size, maximum } => {
+                write!(f, "Invalid shader storage buffer size: {}, maximum {}", size, maximum)
+            }
+
+            Self::ShaderStorageBufferOutOfBounds { offset, size, capacity } => {
+                write!(f, "Shader storage buffer out of bounds: offset {}, size {}, capacity {}", offset, size, capacity)
+            }
+
+            Self::InvalidShaderStorageBindingPoint { binding, maximum } => {
+                write!(f, "Invalid shader storage binding point: {}, available binding points: {}", binding, maximum)
             }
         }
     }

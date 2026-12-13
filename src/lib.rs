@@ -45,5 +45,9 @@ pub use graphics::{
     UniformInfo,
 
     UniformBufferId,
-    UniformBlockInfo
+    UniformBlockInfo,
+
+    GraphicsCapabilities,
+    OpenGlVersion,
+    ShaderStorageBufferId
 };

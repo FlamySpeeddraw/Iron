@@ -1,7 +1,7 @@
 
 use glfw::Glfw;
 
-use crate::{error::EngineResult, window::{Window,WindowId,WindowConfig},window_handler::WindowHandler};
+use crate::{error::EngineResult, graphics::OpenGlVersion, window::{Window, WindowConfig, WindowId}, window_handler::WindowHandler};
 
 
 pub struct Engine {
@@ -14,11 +14,16 @@ pub struct Engine {
 
 impl Engine {
     pub fn new() -> EngineResult<Self> {
+        Self::with_opengl_version(OpenGlVersion::V3_3)
+    }
+
+
+    pub fn with_opengl_version(version: OpenGlVersion) -> EngineResult<Self> {
         let mut glfw = glfw::init(|error, description| {
             eprintln!("[GLFW] {:?}: {}", error, description);
         })?;
 
-        glfw.window_hint(glfw::WindowHint::ContextVersion(3, 3));
+        glfw.window_hint(glfw::WindowHint::ContextVersion(version.major, version.minor));
         glfw.window_hint(glfw::WindowHint::OpenGlProfile(glfw::OpenGlProfileHint::Core));
 
         #[cfg(target_os = "macos")]

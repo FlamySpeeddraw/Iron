@@ -13,6 +13,8 @@ mod shader_reflection;
 mod uniform_array;
 mod uniform_buffer;
 mod shader_source;
+mod capabilities;
+mod shader_storage_buffer;
 
 pub(crate) use renderer::Renderer;
 
@@ -65,3 +67,13 @@ pub use uniform_buffer::{
 };
 
 pub use shader_reflection::UniformBlockInfo;
+
+pub use capabilities::{
+    GraphicsCapabilities,
+    OpenGlVersion,
+};
+
+pub use shader_storage_buffer::{
+    ShaderStorageBufferId,
+    ShaderStorageBufferResource,
+};
