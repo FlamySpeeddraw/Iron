@@ -1,4 +1,3 @@
-
 use glow::HasContext;
 
 use crate::{

@@ -60,8 +60,8 @@ use super::{
 };
 
 
-#[path = "operations/mod.rs"]
-mod operations;
+#[path = "renderer_operations/mod.rs"]
+mod renderer_operations;
 
 pub(crate) struct Renderer {
     gl: glow::Context,
