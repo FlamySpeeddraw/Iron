@@ -14,7 +14,7 @@ pub struct Engine {
 
 impl Engine {
     pub fn new() -> EngineResult<Self> {
-        Self::with_opengl_version(OpenGlVersion::V3_3)
+        Self::with_opengl_version(OpenGlVersion::DEFAULT)
     }
 
 

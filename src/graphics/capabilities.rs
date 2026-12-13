@@ -11,9 +11,18 @@ pub struct OpenGlVersion {
 
 impl OpenGlVersion {
     pub const V3_3: Self = Self::new(3, 3);
+
+    pub const V4_0: Self = Self::new(4, 0);
+    pub const V4_1: Self = Self::new(4, 1);
+    pub const V4_2: Self = Self::new(4, 2);
     pub const V4_3: Self = Self::new(4, 3);
+    pub const V4_4: Self = Self::new(4, 4);
+    pub const V4_5: Self = Self::new(4, 5);
     pub const V4_6: Self = Self::new(4, 6);
 
+    pub const MINIMUM: Self = Self::V3_3;
+    pub const DEFAULT: Self = Self::V4_3;
+    pub const LATEST: Self = Self::V4_6;
 
     pub const fn new(major: u32, minor: u32) -> Self {
         Self { major, minor }
