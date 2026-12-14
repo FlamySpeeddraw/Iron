@@ -1,124 +1,78 @@
 use engine::{
-    BufferUsage, CullMode, DepthFunction, Engine, EngineError, EngineResult, FrontFace, MaterialId,
-    Matrix4, MeshId, PolygonMode, RenderState, Transform, Vector3, VertexAttribute, VertexLayout,
-    Window, WindowConfig, WindowHandler,
+    CursorMode, Engine, EngineResult, Key, MouseButton, Window, WindowConfig, WindowHandler,
 };
 
-const VERTICES: [f32; 144] = [
-    -0.5, -0.5, 0.5, 1.0, 0.2, 0.2, 0.5, -0.5, 0.5, 1.0, 0.2, 0.2, 0.5, 0.5, 0.5, 1.0, 0.2, 0.2,
-    -0.5, 0.5, 0.5, 1.0, 0.2, 0.2, 0.5, -0.5, -0.5, 0.2, 1.0, 0.2, -0.5, -0.5, -0.5, 0.2, 1.0, 0.2,
-    -0.5, 0.5, -0.5, 0.2, 1.0, 0.2, 0.5, 0.5, -0.5, 0.2, 1.0, 0.2, -0.5, -0.5, -0.5, 0.2, 0.4, 1.0,
-    -0.5, -0.5, 0.5, 0.2, 0.4, 1.0, -0.5, 0.5, 0.5, 0.2, 0.4, 1.0, -0.5, 0.5, -0.5, 0.2, 0.4, 1.0,
-    0.5, -0.5, 0.5, 1.0, 1.0, 0.2, 0.5, -0.5, -0.5, 1.0, 1.0, 0.2, 0.5, 0.5, -0.5, 1.0, 1.0, 0.2,
-    0.5, 0.5, 0.5, 1.0, 1.0, 0.2, -0.5, 0.5, 0.5, 0.8, 0.2, 1.0, 0.5, 0.5, 0.5, 0.8, 0.2, 1.0, 0.5,
-    0.5, -0.5, 0.8, 0.2, 1.0, -0.5, 0.5, -0.5, 0.8, 0.2, 1.0, -0.5, -0.5, -0.5, 0.2, 1.0, 1.0, 0.5,
-    -0.5, -0.5, 0.2, 1.0, 1.0, 0.5, -0.5, 0.5, 0.2, 1.0, 1.0, -0.5, -0.5, 0.5, 0.2, 1.0, 1.0,
-];
+#[derive(Default)]
+struct InputWindow;
 
-const INDICES: [u32; 36] = [
-    0, 1, 2, 2, 3, 0, 4, 5, 6, 6, 7, 4, 8, 9, 10, 10, 11, 8, 12, 13, 14, 14, 15, 12, 16, 17, 18,
-    18, 19, 16, 20, 21, 22, 22, 23, 20,
-];
+impl WindowHandler for InputWindow {
+    fn on_render(&mut self, window: &mut Window, _delta_time: f32) -> EngineResult<()> {
+        let input = window.input();
 
-const VERTEX_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/shaders/cube.vert.glsl");
-
-const FRAGMENT_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/shaders/cube.frag.glsl");
-
-struct CubeWindow {
-    mesh: Option<MeshId>,
-    material: Option<MaterialId>,
-    transform: Transform,
-    camera: Transform,
-}
-
-impl Default for CubeWindow {
-    fn default() -> Self {
-        Self {
-            mesh: None,
-            material: None,
-            transform: Transform::IDENTITY,
-            camera: Transform::from_position(Vector3::new(0.0, 0.0, 3.0)),
+        if input.is_key_pressed(Key::Space) {
+            println!("Space pressed");
         }
-    }
-}
 
-impl WindowHandler for CubeWindow {
-    fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
-        let mut ctx = window.render_context();
-        let shader = ctx.create_shader_from_files(VERTEX_PATH, FRAGMENT_PATH)?;
+        if input.is_key_released(Key::Space) {
+            println!("Space released");
+        }
 
-        ctx.set_shader_hot_reload(shader, true)?;
+        if input.is_mouse_button_pressed(MouseButton::Left) {
+            println!("Left mouse button pressed");
+        }
 
-        let layout = VertexLayout::new(
-            24,
-            vec![
-                VertexAttribute {
-                    location: 0,
-                    components: 3,
-                    offset: 0,
-                },
-                VertexAttribute {
-                    location: 1,
-                    components: 3,
-                    offset: 12,
-                },
-            ],
-        );
+        if input.is_mouse_button_released(MouseButton::Left) {
+            println!("Left mouse button released");
+        }
 
-        let mesh = ctx.create_mesh_with_usage(&VERTICES, &INDICES, &layout, BufferUsage::Static)?;
-        let material = ctx.create_material(shader)?;
-        let state = RenderState {
-            polygon_mode: PolygonMode::Line,
-            depth_test: true,
-            depth_write: true,
-            depth_function: DepthFunction::Less,
-            cull_mode: CullMode::Back,
-            front_face: FrontFace::CounterClockwise,
-            ..RenderState::default()
+        if input.is_mouse_button_pressed(MouseButton::Right) {
+            println!("Mouse position: {}", input.mouse_position(),);
+        }
+
+        let mouse_delta = input.mouse_delta();
+
+        if mouse_delta.length_squared() > 0.0 {
+            println!("Mouse delta: {}", mouse_delta);
+        }
+
+        let scroll_delta = input.scroll_delta();
+
+        if scroll_delta.length_squared() > 0.0 {
+            println!("Scroll delta: {}", scroll_delta);
+        }
+
+        let escape = input.is_key_pressed(Key::Escape);
+        let capture = input.is_key_pressed(Key::F1);
+        let hide = input.is_key_pressed(Key::F2);
+        let normal = input.is_key_pressed(Key::F3);
+        let space_down = input.is_key_down(Key::Space);
+
+        if escape {
+            window.close();
+            return Ok(());
+        }
+
+        if capture {
+            window.set_cursor_mode(CursorMode::Disabled);
+        }
+
+        if hide {
+            window.set_cursor_mode(CursorMode::Hidden);
+        }
+
+        if normal {
+            window.set_cursor_mode(CursorMode::Normal);
+        }
+
+        let color = if space_down {
+            [0.1, 0.5, 0.2, 1.0]
+        } else {
+            [0.08, 0.08, 0.1, 1.0]
         };
 
-        ctx.set_material_render_state(material, state)?;
-        ctx.set_material_mat4(material, "uModel", Matrix4::IDENTITY.to_array())?;
-        ctx.set_material_mat4(material, "uView", Matrix4::IDENTITY.to_array())?;
-        ctx.set_material_mat4(material, "uProjection", Matrix4::IDENTITY.to_array())?;
-
-        self.mesh = Some(mesh);
-        self.material = Some(material);
+        window.set_clear_color(color[0], color[1], color[2], color[3]);
 
         Ok(())
-    }
-
-    fn on_render(&mut self, window: &mut Window, delta_time: f32) -> EngineResult<()> {
-        let mesh = self.mesh.ok_or(EngineError::InvalidGraphicsResource)?;
-        let material = self.material.ok_or(EngineError::InvalidGraphicsResource)?;
-
-        self.transform.rotate_x(30.0_f32.to_radians() * delta_time);
-        self.transform.rotate_y(45.0_f32.to_radians() * delta_time);
-
-        let model = self.transform.to_matrix();
-
-        let Some(view) = self.camera.try_inverse_matrix() else {
-            return Ok(());
-        };
-
-        let mut ctx = window.render_context();
-
-        let Some(projection) =
-            Matrix4::perspective(60.0_f32.to_radians(), ctx.aspect_ratio(), 0.1, 100.0)
-        else {
-            return Ok(());
-        };
-
-        ctx.set_material_mat4(material, "uModel", model.to_array())?;
-        ctx.set_material_mat4(material, "uView", view.to_array())?;
-        ctx.set_material_mat4(material, "uProjection", projection.to_array())?;
-        ctx.draw_mesh_with_material(mesh, material)?;
-
-        Ok(())
-    }
-
-    fn on_destroy(&mut self, window: &mut Window) {
-        println!("Window {} destroyed", window.id());
     }
 }
 
@@ -127,11 +81,11 @@ fn main() -> EngineResult<()> {
 
     engine.create_window(
         WindowConfig {
-            title: "Iron Engine - Cube".into(),
+            title: "Iron Engine - Input".into(),
             clear_color: [0.08, 0.08, 0.1, 1.0],
             ..Default::default()
         },
-        CubeWindow::default(),
+        InputWindow::default(),
     )?;
     engine.run(|_dt| {})?;
 

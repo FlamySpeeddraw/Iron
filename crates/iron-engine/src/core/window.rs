@@ -1,4 +1,4 @@
-use glfw::{Action, Context, Glfw, GlfwReceiver, Key, PWindow, WindowEvent};
+use glfw::{Context, Glfw, GlfwReceiver, PWindow, WindowEvent};
 
 use crate::{
     error::{EngineError, EngineResult},
@@ -6,6 +6,9 @@ use crate::{
 };
 
 use super::WindowHandler;
+
+use crate::input::{CursorMode, InputManager};
+use iron_math::Vector2;
 
 pub type WindowId = u64;
 
@@ -45,6 +48,8 @@ pub struct Window {
     events: GlfwReceiver<(f64, WindowEvent)>,
     shutdown_complete: bool,
     window: PWindow,
+    input: InputManager,
+    cursor_mode: CursorMode,
 }
 
 impl Window {
@@ -59,6 +64,13 @@ impl Window {
     {
         let (window, events, gl) = Self::init_window(glfw, &config)?;
         let renderer = Renderer::new(gl, config.clear_color, config.debug_context);
+
+        let mut input = InputManager::new();
+        input.process_focus(window.is_focused());
+
+        let (x, y) = window.get_cursor_pos();
+        input.process_cursor_position(Vector2::new(x as f32, y as f32));
+
         let mut window = Self {
             id,
             handler: Some(Box::new(handler)),
@@ -66,6 +78,8 @@ impl Window {
             events,
             shutdown_complete: false,
             window,
+            input,
+            cursor_mode: CursorMode::Normal,
         };
 
         if let Err(error) = window.initialize() {
@@ -104,6 +118,10 @@ impl Window {
 
         window.set_key_polling(true);
         window.set_framebuffer_size_polling(true);
+        window.set_mouse_button_polling(true);
+        window.set_cursor_pos_polling(true);
+        window.set_scroll_polling(true);
+        window.set_focus_polling(true);
 
         if window.get_proc_address("glGetString").is_none() {
             return Err(EngineError::OpenGlContextCreation);
@@ -142,13 +160,75 @@ impl Window {
     pub(crate) fn process_events(&mut self) {
         for (_, event) in glfw::flush_messages(&self.events) {
             match event {
-                WindowEvent::Key(Key::Escape, _, Action::Press, _) => {
-                    self.window.set_should_close(true);
+                glfw::WindowEvent::Key(key, _, action, _) => match action {
+                    glfw::Action::Press => {
+                        self.input.process_key(key as i32, true);
+                    }
+
+                    glfw::Action::Release => {
+                        self.input.process_key(key as i32, false);
+                    }
+
+                    glfw::Action::Repeat => {}
+                },
+
+                glfw::WindowEvent::MouseButton(button, action, _) => match action {
+                    glfw::Action::Press => {
+                        self.input.process_mouse_button(button as i32, true);
+                    }
+
+                    glfw::Action::Release => {
+                        self.input.process_mouse_button(button as i32, false);
+                    }
+
+                    glfw::Action::Repeat => {}
+                },
+
+                glfw::WindowEvent::CursorPos(x, y) => {
+                    self.input
+                        .process_cursor_position(Vector2::new(x as f32, y as f32));
+                }
+
+                glfw::WindowEvent::Scroll(x, y) => {
+                    self.input.process_scroll(Vector2::new(x as f32, y as f32));
+                }
+
+                glfw::WindowEvent::Focus(focused) => {
+                    self.input.process_focus(focused);
                 }
 
                 _ => {}
             }
         }
+    }
+
+    pub(crate) fn begin_input_frame(&mut self) {
+        self.input.begin_frame();
+    }
+
+    pub fn input(&self) -> &InputManager {
+        &self.input
+    }
+
+    pub fn cursor_mode(&self) -> CursorMode {
+        self.cursor_mode
+    }
+
+    pub fn set_cursor_mode(&mut self, mode: CursorMode) {
+        if self.cursor_mode == mode {
+            return;
+        }
+
+        let glfw_mode = match mode {
+            CursorMode::Normal => glfw::CursorMode::Normal,
+            CursorMode::Hidden => glfw::CursorMode::Hidden,
+            CursorMode::Disabled => glfw::CursorMode::Disabled,
+        };
+
+        self.window.set_cursor_mode(glfw_mode);
+
+        self.cursor_mode = mode;
+        self.input.reset_cursor_tracking();
     }
 
     pub(crate) fn make_current(&mut self) {

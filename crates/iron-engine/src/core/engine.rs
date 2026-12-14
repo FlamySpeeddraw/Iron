@@ -102,6 +102,10 @@ impl Engine {
 
             last_time = current_time;
 
+            for window in &mut self.windows {
+                window.begin_input_frame();
+            }
+
             self.glfw.poll_events();
 
             for window in &mut self.windows {
