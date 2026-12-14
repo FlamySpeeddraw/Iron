@@ -25,4 +25,4 @@ pub use graphics::{ShaderId, UniformBlockInfo, UniformInfo, UniformType, Uniform
 pub use graphics::MaterialId;
 
 pub use iron_math as math;
-pub use iron_math::{Matrix3, Matrix4, Quaternion, Vector2, Vector3, Vector4};
+pub use iron_math::{Matrix3, Matrix4, Quaternion, Transform, Vector2, Vector3, Vector4};
