@@ -5,57 +5,22 @@ pub mod graphics;
 
 mod error;
 
-pub use core::{
-    Engine,
-    Window,
-    WindowConfig,
-    WindowId,
-    WindowHandler,
-    VSync,
-};
+pub use core::{Engine, VSync, Window, WindowConfig, WindowHandler, WindowId};
 
-pub use error::{
-    EngineError,
-    EngineResult,
-};
+pub use error::{EngineError, EngineResult};
 
 pub use graphics::{
-    RenderContext,
-    RenderState,
-
-    PolygonMode,
-    CullMode,
-    FrontFace,
-    DepthFunction,
-    BlendMode,
-
-    GraphicsCapabilities,
-    OpenGlVersion,
+    BlendMode, CullMode, DepthFunction, FrontFace, GraphicsCapabilities, OpenGlVersion,
+    PolygonMode, RenderContext, RenderState,
 };
 
 pub use graphics::ResourceId;
 
-pub use graphics::{
-    BufferUsage,
-    VertexBufferId,
-    UniformBufferId,
-    ShaderStorageBufferId,
-};
+pub use graphics::{BufferUsage, ShaderStorageBufferId, UniformBufferId, VertexBufferId};
 
-pub use graphics::{
-    VertexArrayId,
-    VertexAttribute,
-    VertexLayout,
-    MeshId,
-};
+pub use graphics::{MeshId, VertexArrayId, VertexAttribute, VertexLayout};
 
-pub use graphics::{
-    ShaderId,
-    UniformValue,
-    UniformType,
-    UniformInfo,
-    UniformBlockInfo,
-};
+pub use graphics::{ShaderId, UniformBlockInfo, UniformInfo, UniformType, UniformValue};
 
 pub use graphics::MaterialId;
 

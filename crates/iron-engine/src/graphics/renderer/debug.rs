@@ -1,15 +1,16 @@
 use glow::HasContext;
 
-
 pub(crate) struct DebugOutput {
     enabled: bool,
-    callback_available: bool
+    callback_available: bool,
 }
-
 
 impl DebugOutput {
     pub(crate) fn new(gl: &mut glow::Context, enabled: bool) -> Self {
-        let mut debug = Self { enabled, callback_available: false };
+        let mut debug = Self {
+            enabled,
+            callback_available: false,
+        };
 
         if !enabled {
             return debug;
@@ -22,8 +23,14 @@ impl DebugOutput {
             let core_support = major > 4 || (major == 4 && minor >= 3);
             let extension_support = gl.supported_extensions().contains("GL_KHR_debug");
 
-            println!("[OpenGL] Version: {}", gl.get_parameter_string(glow::VERSION));
-            println!("[OpenGL] Renderer: {}", gl.get_parameter_string(glow::RENDERER));
+            println!(
+                "[OpenGL] Version: {}",
+                gl.get_parameter_string(glow::VERSION)
+            );
+            println!(
+                "[OpenGL] Renderer: {}",
+                gl.get_parameter_string(glow::RENDERER)
+            );
             println!("[OpenGL] Vendor: {}", gl.get_parameter_string(glow::VENDOR));
 
             if core_support || extension_support {
@@ -34,7 +41,14 @@ impl DebugOutput {
                         return;
                     }
 
-                    eprintln!("[OpenGL][{}][{}][{}][{}] {}", Self::severity_name(severity), Self::source_name(source), Self::type_name(message_type), id, message);
+                    eprintln!(
+                        "[OpenGL][{}][{}][{}][{}] {}",
+                        Self::severity_name(severity),
+                        Self::source_name(source),
+                        Self::type_name(message_type),
+                        id,
+                        message
+                    );
                 });
 
                 debug.callback_available = true;
@@ -47,7 +61,6 @@ impl DebugOutput {
 
         debug
     }
-
 
     pub(crate) fn check_errors(&self, gl: &glow::Context, operation: &str) {
         if !self.enabled || self.callback_available {

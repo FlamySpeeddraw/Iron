@@ -1,64 +1,22 @@
-
-use std::
-    collections::HashMap
-;
+use std::collections::HashMap;
 
 use glow::HasContext;
 
 use crate::{
-    error::{
-        EngineError,
-        EngineResult,
-    },
-
+    error::{EngineError, EngineResult},
     graphics::{
-        resources::{
-            RendererId,
-            ResourceStorage,
-        },
-
         buffers::{
-            VertexBuffer,
-            VertexBufferResource,
-
-            UniformBuffer,
-            UniformBufferId,
-            UniformBufferResource,
-
-            ShaderStorageBuffer,
-            ShaderStorageBufferId,
-            ShaderStorageBufferResource,
+            ShaderStorageBuffer, ShaderStorageBufferId, ShaderStorageBufferResource, UniformBuffer,
+            UniformBufferId, UniformBufferResource, VertexBuffer, VertexBufferResource,
         },
-
-        geometry::{
-            VertexArray,
-            VertexArrayResource,
-            Mesh,
-            MeshResource,
-        },
-
-        shaders::{
-            Shader,
-            ShaderId,
-            ShaderResource,
-
-            UniformValue,
-        },
-
-        materials::{
-            Material,
-            MaterialId,
-            MaterialResource,
-        },
+        geometry::{Mesh, MeshResource, VertexArray, VertexArrayResource},
+        materials::{Material, MaterialId, MaterialResource},
+        resources::{RendererId, ResourceStorage},
+        shaders::{Shader, ShaderId, ShaderResource, UniformValue},
     },
 };
 
-use super::{
-    capabilities::GraphicsCapabilities,
-    debug::DebugOutput,
-    render_state::RenderState,
-};
-
+use super::{capabilities::GraphicsCapabilities, debug::DebugOutput, render_state::RenderState};
 
 #[path = "renderer_operations/mod.rs"]
 mod renderer_operations;
@@ -78,9 +36,8 @@ pub(crate) struct Renderer {
     capabilities: GraphicsCapabilities,
     shader_storage_buffers: ResourceStorage<ShaderStorageBuffer, ShaderStorageBufferResource>,
     shader_storage_buffer_bindings: HashMap<u32, ShaderStorageBufferId>,
-    materials: ResourceStorage<Material, MaterialResource>
+    materials: ResourceStorage<Material, MaterialResource>,
 }
-
 
 impl Renderer {
     pub(crate) fn new(mut gl: glow::Context, clear_color: [f32; 4], debug_enabled: bool) -> Self {
@@ -91,10 +48,25 @@ impl Renderer {
         render_state.apply(&gl, None);
 
         let capabilities = GraphicsCapabilities::detect(&gl);
-        
-        Self { gl, debug, clear_color, shaders: ResourceStorage::new(owner), vertex_buffers: ResourceStorage::new(owner), vertex_arrays: ResourceStorage::new(owner), meshes: ResourceStorage::new(owner), render_state, active_shader: None, uniform_buffers: ResourceStorage::new(owner), uniform_buffer_bindings: HashMap::new(), capabilities, shader_storage_buffers: ResourceStorage::new(owner), shader_storage_buffer_bindings: HashMap::new(), materials: ResourceStorage::new(owner) }
-    }
 
+        Self {
+            gl,
+            debug,
+            clear_color,
+            shaders: ResourceStorage::new(owner),
+            vertex_buffers: ResourceStorage::new(owner),
+            vertex_arrays: ResourceStorage::new(owner),
+            meshes: ResourceStorage::new(owner),
+            render_state,
+            active_shader: None,
+            uniform_buffers: ResourceStorage::new(owner),
+            uniform_buffer_bindings: HashMap::new(),
+            capabilities,
+            shader_storage_buffers: ResourceStorage::new(owner),
+            shader_storage_buffer_bindings: HashMap::new(),
+            materials: ResourceStorage::new(owner),
+        }
+    }
 
     pub(crate) fn set_viewport(&self, x: i32, y: i32, width: i32, height: i32) {
         unsafe {
@@ -102,16 +74,13 @@ impl Renderer {
         }
     }
 
-
     pub fn set_clear_color(&mut self, r: f32, g: f32, b: f32, a: f32) {
         self.clear_color = [r, g, b, a];
     }
 
-
     pub fn clear_color(&self) -> [f32; 4] {
         self.clear_color
     }
-
 
     pub(crate) fn clear(&self) {
         let [r, g, b, a] = self.clear_color;
@@ -122,7 +91,8 @@ impl Renderer {
             }
 
             self.gl.clear_color(r, g, b, a);
-            self.gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
+            self.gl
+                .clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
 
             if !self.render_state.depth_write {
                 self.gl.depth_mask(false);
@@ -130,18 +100,15 @@ impl Renderer {
         }
     }
 
-
     pub(crate) fn begin_frame(&mut self, width: i32, height: i32) {
         self.poll_shader_hot_reload();
         self.set_viewport(0, 0, width, height);
         self.clear();
     }
 
-
     pub(crate) fn end_frame(&self) {
         self.debug.check_errors(&self.gl, "End frame");
     }
-
 
     pub(crate) fn shutdown(&mut self) {
         self.unbind_shader();
@@ -154,8 +121,9 @@ impl Renderer {
         self.materials.drain().for_each(drop);
 
         for (binding, _) in self.uniform_buffer_bindings.drain() {
-            unsafe { 
-                self.gl.bind_buffer_base(glow::UNIFORM_BUFFER, binding, None);
+            unsafe {
+                self.gl
+                    .bind_buffer_base(glow::UNIFORM_BUFFER, binding, None);
             }
         }
 
@@ -166,7 +134,8 @@ impl Renderer {
         if self.capabilities.supports_ssbo {
             for (binding, _) in self.shader_storage_buffer_bindings.drain() {
                 unsafe {
-                    self.gl.bind_buffer_base(glow::SHADER_STORAGE_BUFFER, binding, None);
+                    self.gl
+                        .bind_buffer_base(glow::SHADER_STORAGE_BUFFER, binding, None);
                 }
             }
 
@@ -201,11 +170,9 @@ impl Renderer {
         self.debug.shutdown(&self.gl);
     }
 
-    
     pub(crate) fn render_state(&self) -> RenderState {
         self.render_state
     }
-
 
     pub(crate) fn set_render_state(&mut self, state: RenderState) {
         if self.render_state == state {
@@ -216,16 +183,12 @@ impl Renderer {
         self.render_state = state;
     }
 
-
     pub(crate) fn reset_render_state(&mut self) {
         self.set_render_state(RenderState::default());
     }
 
-
     fn check_gl_error(&self) -> EngineResult<()> {
-        let error = unsafe {
-            self.gl.get_error()
-        };
+        let error = unsafe { self.gl.get_error() };
 
         if error != glow::NO_ERROR {
             return Err(EngineError::OpenGlError(error));
@@ -234,23 +197,29 @@ impl Renderer {
         Ok(())
     }
 
-
     pub(crate) fn capabilities(&self) -> &GraphicsCapabilities {
         &self.capabilities
     }
 
-
     pub(crate) fn apply_material(&mut self, id: MaterialId) -> EngineResult<ShaderId> {
-        let material = self.materials.get(id).ok_or(EngineError::InvalidGraphicsResource)?;
+        let material = self
+            .materials
+            .get(id)
+            .ok_or(EngineError::InvalidGraphicsResource)?;
         let shader_id = material.shader();
         let state = material.render_state();
 
-        let uniforms: Vec<(String, UniformValue)> = material.uniforms().iter().map(|(name, value)| {
-            (name.clone(), *value)
-        }).collect();
+        let uniforms: Vec<(String, UniformValue)> = material
+            .uniforms()
+            .iter()
+            .map(|(name, value)| (name.clone(), *value))
+            .collect();
 
         {
-            let shader = self.shaders.get_mut(shader_id).ok_or(EngineError::InvalidGraphicsResource)?;
+            let shader = self
+                .shaders
+                .get_mut(shader_id)
+                .ok_or(EngineError::InvalidGraphicsResource)?;
 
             for (name, value) in &uniforms {
                 shader.validate_uniform_value(&self.gl, name, value)?;
@@ -265,5 +234,5 @@ impl Renderer {
         }
 
         Ok(shader_id)
-    }    
+    }
 }

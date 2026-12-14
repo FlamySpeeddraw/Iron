@@ -1,33 +1,29 @@
-use glow::{HasContext};
-
+use glow::HasContext;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolygonMode {
     Fill,
     Line,
-    Point
+    Point,
 }
-
 
 impl PolygonMode {
     fn to_gl(self) -> u32 {
         match self {
             Self::Fill => glow::FILL,
             Self::Line => glow::LINE,
-            Self::Point => glow::POINT
+            Self::Point => glow::POINT,
         }
     }
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CullMode {
     None,
     Front,
     Back,
-    FrontAndBack
+    FrontAndBack,
 }
-
 
 impl CullMode {
     fn to_gl(self) -> Option<u32> {
@@ -35,28 +31,25 @@ impl CullMode {
             Self::None => None,
             Self::Front => Some(glow::FRONT),
             Self::Back => Some(glow::BACK),
-            Self::FrontAndBack => Some(glow::FRONT_AND_BACK)
+            Self::FrontAndBack => Some(glow::FRONT_AND_BACK),
         }
     }
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrontFace {
     Clockwise,
-    CounterClockwise
+    CounterClockwise,
 }
-
 
 impl FrontFace {
     fn to_gl(self) -> u32 {
         match self {
             Self::Clockwise => glow::CW,
-            Self::CounterClockwise => glow::CCW
+            Self::CounterClockwise => glow::CCW,
         }
     }
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DepthFunction {
@@ -67,9 +60,8 @@ pub enum DepthFunction {
     Greater,
     NotEqual,
     GreaterOrEqual,
-    Always
+    Always,
 }
-
 
 impl DepthFunction {
     fn to_gl(self) -> u32 {
@@ -81,20 +73,18 @@ impl DepthFunction {
             Self::Greater => glow::GREATER,
             Self::NotEqual => glow::NOTEQUAL,
             Self::GreaterOrEqual => glow::GEQUAL,
-            Self::Always => glow::ALWAYS
+            Self::Always => glow::ALWAYS,
         }
     }
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlendMode {
     Disabled,
     Alpha,
     Additive,
-    Multiply
+    Multiply,
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RenderState {
@@ -104,9 +94,8 @@ pub struct RenderState {
     pub depth_test: bool,
     pub depth_write: bool,
     pub depth_function: DepthFunction,
-    pub blend_mode: BlendMode
+    pub blend_mode: BlendMode,
 }
-
 
 impl Default for RenderState {
     fn default() -> Self {
@@ -117,11 +106,10 @@ impl Default for RenderState {
             depth_test: true,
             depth_write: true,
             depth_function: DepthFunction::Less,
-            blend_mode: BlendMode::Disabled 
+            blend_mode: BlendMode::Disabled,
         }
     }
 }
-
 
 impl RenderState {
     pub(crate) fn apply(&self, gl: &glow::Context, previous: Option<&Self>) {
@@ -137,7 +125,7 @@ impl RenderState {
                         gl.cull_face(mode);
                     }
 
-                    None => gl.disable(glow::CULL_FACE)
+                    None => gl.disable(glow::CULL_FACE),
                 }
             }
 
@@ -167,7 +155,6 @@ impl RenderState {
         }
     }
 
-
     fn apply_blending(&self, gl: &glow::Context) {
         unsafe {
             if self.blend_mode == BlendMode::Disabled {
@@ -180,17 +167,22 @@ impl RenderState {
             gl.blend_equation(glow::FUNC_ADD);
 
             match self.blend_mode {
-                BlendMode::Disabled => {},
+                BlendMode::Disabled => {}
 
                 BlendMode::Alpha => {
-                    gl.blend_func_separate(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA, glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
-                },
+                    gl.blend_func_separate(
+                        glow::SRC_ALPHA,
+                        glow::ONE_MINUS_SRC_ALPHA,
+                        glow::ONE,
+                        glow::ONE_MINUS_SRC_ALPHA,
+                    );
+                }
 
                 BlendMode::Additive => {
                     gl.blend_func_separate(glow::SRC_ALPHA, glow::ONE, glow::ZERO, glow::ONE);
-                },
+                }
 
-                BlendMode::Multiply => {                    
+                BlendMode::Multiply => {
                     gl.blend_func_separate(glow::DST_COLOR, glow::ZERO, glow::ZERO, glow::ONE);
                 }
             }
@@ -198,11 +190,9 @@ impl RenderState {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn default_render_state() {
@@ -222,28 +212,27 @@ mod tests {
         assert_eq!(state.blend_mode, BlendMode::Disabled);
     }
 
-
     #[test]
     fn identical_states_are_equal() {
         assert_eq!(RenderState::default(), RenderState::default());
     }
 
-
     #[test]
     fn modified_state_is_different() {
         let first = RenderState::default();
 
-        let second = RenderState { polygon_mode: PolygonMode::Line, ..first };
+        let second = RenderState {
+            polygon_mode: PolygonMode::Line,
+            ..first
+        };
 
         assert_ne!(first, second);
     }
-
 
     #[test]
     fn culling_disabled_has_no_gl_mode() {
         assert_eq!(CullMode::None.to_gl(), None);
     }
-
 
     #[test]
     fn polygon_mode_conversion() {

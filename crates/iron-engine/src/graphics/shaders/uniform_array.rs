@@ -2,7 +2,6 @@ use glow::HasContext;
 
 use super::UniformType;
 
-
 pub(crate) enum UniformArray<'a> {
     Bool(&'a [bool]),
     Int(&'a [i32]),
@@ -13,9 +12,8 @@ pub(crate) enum UniformArray<'a> {
     Vec4(&'a [[f32; 4]]),
     Mat2(&'a [[f32; 4]]),
     Mat3(&'a [[f32; 9]]),
-    Mat4(&'a [[f32; 16]])
+    Mat4(&'a [[f32; 16]]),
 }
-
 
 impl UniformArray<'_> {
     pub(crate) fn uniform_type(&self) -> UniformType {
@@ -32,10 +30,9 @@ impl UniformArray<'_> {
 
             Self::Mat2(_) => UniformType::Mat2,
             Self::Mat3(_) => UniformType::Mat3,
-            Self::Mat4(_) => UniformType::Mat4
+            Self::Mat4(_) => UniformType::Mat4,
         }
     }
-
 
     pub(crate) fn len(&self) -> usize {
         match self {
@@ -51,15 +48,13 @@ impl UniformArray<'_> {
 
             Self::Mat2(values) => values.len(),
             Self::Mat3(values) => values.len(),
-            Self::Mat4(values) => values.len()
+            Self::Mat4(values) => values.len(),
         }
     }
-
 
     pub(crate) fn is_empty(&self) -> bool {
         self.len() == 0
     }
-
 
     pub(crate) fn upload(&self, gl: &glow::Context, location: &glow::NativeUniformLocation) {
         let location = Some(location);
@@ -112,7 +107,6 @@ impl UniformArray<'_> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,20 +120,14 @@ mod tests {
 
     #[test]
     fn vector_array_length() {
-        let array = UniformArray::Vec3(&[
-            [1.0, 2.0, 3.0],
-            [4.0, 5.0, 6.0],
-        ]);
+        let array = UniformArray::Vec3(&[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]);
 
         assert_eq!(array.len(), 2);
     }
 
     #[test]
     fn matrix_array_length() {
-        let array = UniformArray::Mat4(&[
-            [0.0; 16],
-            [1.0; 16],
-        ]);
+        let array = UniformArray::Mat4(&[[0.0; 16], [1.0; 16]]);
 
         assert_eq!(array.len(), 2);
     }

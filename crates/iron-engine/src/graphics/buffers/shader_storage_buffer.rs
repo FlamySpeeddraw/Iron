@@ -7,18 +7,14 @@ use crate::{
 
 use super::BufferUsage;
 
-
 pub enum ShaderStorageBufferResource {}
-
 
 pub type ShaderStorageBufferId = ResourceId<ShaderStorageBufferResource>;
 
-
 pub(crate) struct ShaderStorageBuffer {
     buffer: glow::NativeBuffer,
-    size: usize
+    size: usize,
 }
-
 
 impl ShaderStorageBuffer {
     pub(crate) fn new(gl: &glow::Context, size: usize, usage: BufferUsage) -> EngineResult<Self> {
@@ -41,17 +37,24 @@ impl ShaderStorageBuffer {
         }
     }
 
-
     pub(crate) fn validate_range(capacity: usize, offset: usize, size: usize) -> EngineResult<()> {
         if offset > capacity || size > capacity - offset {
-            return Err(EngineError::ShaderStorageBufferOutOfBounds { offset, size, capacity });
+            return Err(EngineError::ShaderStorageBufferOutOfBounds {
+                offset,
+                size,
+                capacity,
+            });
         }
 
         Ok(())
     }
 
-
-    pub(crate) fn update(&self, gl: &glow::Context, offset: usize, data: &[u8]) -> EngineResult<()> {
+    pub(crate) fn update(
+        &self,
+        gl: &glow::Context,
+        offset: usize,
+        data: &[u8],
+    ) -> EngineResult<()> {
         Self::validate_range(self.size, offset, data.len())?;
 
         if data.is_empty() {
@@ -73,8 +76,12 @@ impl ShaderStorageBuffer {
         Ok(())
     }
 
-
-    pub(crate) fn read(&self, gl: &glow::Context, offset: usize, data: &mut [u8]) -> EngineResult<()> {
+    pub(crate) fn read(
+        &self,
+        gl: &glow::Context,
+        offset: usize,
+        data: &mut [u8],
+    ) -> EngineResult<()> {
         Self::validate_range(self.size, offset, data.len())?;
 
         if data.is_empty() {
@@ -96,13 +103,11 @@ impl ShaderStorageBuffer {
         Ok(())
     }
 
-
     pub(crate) fn bind(&self, gl: &glow::Context, binding: u32) {
         unsafe {
             gl.bind_buffer_base(glow::SHADER_STORAGE_BUFFER, binding, Some(self.buffer));
         }
     }
-
 
     pub(crate) fn destroy(self, gl: &glow::Context) {
         unsafe {
@@ -111,35 +116,29 @@ impl ShaderStorageBuffer {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn full_buffer_range() {
         assert!(ShaderStorageBuffer::validate_range(1024, 0, 1024).is_ok());
     }
 
-
     #[test]
     fn partial_buffer_range() {
         assert!(ShaderStorageBuffer::validate_range(1024, 256, 512).is_ok());
     }
-
 
     #[test]
     fn invalid_buffer_range() {
         assert!(ShaderStorageBuffer::validate_range(1024, 512, 513).is_err());
     }
 
-
     #[test]
     fn invalid_offset() {
         assert!(ShaderStorageBuffer::validate_range(1024, 1025, 0).is_err());
     }
-
 
     #[test]
     fn prevent_integer_overflow() {

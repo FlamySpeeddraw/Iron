@@ -5,37 +5,31 @@ use crate::{
     graphics::resources::ResourceId,
 };
 
-
 pub enum VertexBufferResource {}
 
-
 pub type VertexBufferId = ResourceId<VertexBufferResource>;
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BufferUsage {
     Static,
     Dynamic,
-    Stream
+    Stream,
 }
-
 
 impl BufferUsage {
     pub(crate) fn to_gl(self) -> u32 {
         match self {
             Self::Static => glow::STATIC_DRAW,
             Self::Dynamic => glow::DYNAMIC_DRAW,
-            Self::Stream => glow::STREAM_DRAW
+            Self::Stream => glow::STREAM_DRAW,
         }
     }
 }
 
-
 pub(crate) struct VertexBuffer {
     buffer: glow::NativeBuffer,
-    size: usize
+    size: usize,
 }
-
 
 impl VertexBuffer {
     pub(crate) fn new(gl: &glow::Context, data: &[f32], usage: BufferUsage) -> EngineResult<Self> {
@@ -66,18 +60,15 @@ impl VertexBuffer {
         }
     }
 
-
     pub(crate) fn bind(&self, gl: &glow::Context) {
         unsafe {
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.buffer));
         }
     }
 
-
     pub(crate) fn size(&self) -> usize {
         self.size
     }
-
 
     pub(crate) fn destroy(self, gl: &glow::Context) {
         unsafe {

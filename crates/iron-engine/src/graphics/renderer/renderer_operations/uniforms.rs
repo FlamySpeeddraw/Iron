@@ -2,18 +2,27 @@ use crate::{EngineError, EngineResult, ShaderId, UniformValue, graphics::shaders
 
 use super::super::Renderer;
 
-
 impl Renderer {
     pub(crate) fn has_uniform(&mut self, shader_id: ShaderId, name: &str) -> EngineResult<bool> {
-        let shader = self.shaders.get_mut(shader_id).ok_or(EngineError::InvalidGraphicsResource)?;
+        let shader = self
+            .shaders
+            .get_mut(shader_id)
+            .ok_or(EngineError::InvalidGraphicsResource)?;
 
         shader.has_uniform(&self.gl, name)
     }
 
-
-    pub(crate) fn set_uniform(&mut self, shader_id: ShaderId, name: &str, value: UniformValue) -> EngineResult<()> {
+    pub(crate) fn set_uniform(
+        &mut self,
+        shader_id: ShaderId,
+        name: &str,
+        value: UniformValue,
+    ) -> EngineResult<()> {
         let location = {
-            let shader = self.shaders.get_mut(shader_id).ok_or(EngineError::InvalidGraphicsResource)?;
+            let shader = self
+                .shaders
+                .get_mut(shader_id)
+                .ok_or(EngineError::InvalidGraphicsResource)?;
             let location = shader.prepare_uniform(&self.gl, name, &value)?;
 
             if shader.is_uniform_value_cached(&location, &value) {
@@ -25,12 +34,15 @@ impl Renderer {
 
         self.check_gl_error()?;
         self.bind_shader(shader_id)?;
-        
+
         value.upload(&self.gl, &location);
 
         let result = self.check_gl_error();
 
-        let shader = self.shaders.get_mut(shader_id).ok_or(EngineError::InvalidGraphicsResource)?;
+        let shader = self
+            .shaders
+            .get_mut(shader_id)
+            .ok_or(EngineError::InvalidGraphicsResource)?;
 
         if let Err(error) = result {
             shader.invalidate_uniform_values();
@@ -43,10 +55,17 @@ impl Renderer {
         Ok(())
     }
 
-
-    pub(crate) fn set_uniform_array(&mut self, shader_id: ShaderId, name: &str, values: UniformArray<'_>) -> EngineResult<()> {
+    pub(crate) fn set_uniform_array(
+        &mut self,
+        shader_id: ShaderId,
+        name: &str,
+        values: UniformArray<'_>,
+    ) -> EngineResult<()> {
         let location = {
-            let shader = self.shaders.get_mut(shader_id).ok_or(EngineError::InvalidGraphicsResource)?;
+            let shader = self
+                .shaders
+                .get_mut(shader_id)
+                .ok_or(EngineError::InvalidGraphicsResource)?;
 
             shader.prepare_uniform_array(&self.gl, name, &values)?
         };
@@ -57,7 +76,10 @@ impl Renderer {
         values.upload(&self.gl, &location);
 
         let result = self.check_gl_error();
-        let shader = self.shaders.get_mut(shader_id).ok_or(EngineError::InvalidGraphicsResource)?;
+        let shader = self
+            .shaders
+            .get_mut(shader_id)
+            .ok_or(EngineError::InvalidGraphicsResource)?;
 
         shader.invalidate_uniform_values();
 

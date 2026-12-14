@@ -1,21 +1,20 @@
 use glow::HasContext;
 
-use crate::error::{
-    EngineError,
-    EngineResult,
-};
+use crate::error::{EngineError, EngineResult};
 
 use super::BufferUsage;
 
-
 pub(crate) struct IndexBuffer {
     buffer: glow::NativeBuffer,
-    index_count: i32
+    index_count: i32,
 }
 
-
 impl IndexBuffer {
-    pub(crate) fn new(gl: &glow::Context, indices: &[u32], usage: BufferUsage) -> EngineResult<Self> {
+    pub(crate) fn new(
+        gl: &glow::Context,
+        indices: &[u32],
+        usage: BufferUsage,
+    ) -> EngineResult<Self> {
         let size = std::mem::size_of_val(indices);
 
         if indices.is_empty() || size > i32::MAX as usize {
@@ -39,10 +38,12 @@ impl IndexBuffer {
                 return Err(EngineError::OpenGlError(error));
             }
 
-            Ok(Self { buffer, index_count: indices.len() as i32 })
+            Ok(Self {
+                buffer,
+                index_count: indices.len() as i32,
+            })
         }
     }
-
 
     pub(crate) fn bind(&self, gl: &glow::Context) {
         unsafe {
@@ -50,11 +51,9 @@ impl IndexBuffer {
         }
     }
 
-
     pub(crate) fn index_count(&self) -> i32 {
         self.index_count
     }
-
 
     pub(crate) fn destroy(self, gl: &glow::Context) {
         unsafe {

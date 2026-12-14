@@ -1,62 +1,57 @@
 use crate::{
     error::{EngineError, EngineResult},
-
     graphics::{
+        buffers::{IndexBuffer, VertexBufferId},
         resources::ResourceId,
-
-        buffers::{
-            VertexBufferId,
-            IndexBuffer,
-        },
     },
 };
 
-use super::{
-    VertexArrayId,
-    VertexLayout,
-};
-
+use super::{VertexArrayId, VertexLayout};
 
 pub enum MeshResource {}
 
-
 pub type MeshId = ResourceId<MeshResource>;
-
 
 pub(crate) struct Mesh {
     vertex_buffer: VertexBufferId,
     vertex_array: VertexArrayId,
-    index_buffer: IndexBuffer
+    index_buffer: IndexBuffer,
 }
 
-
 impl Mesh {
-    pub(crate) fn new(vertex_buffer: VertexBufferId, vertex_array: VertexArrayId, index_buffer: IndexBuffer) -> Self {
-        Self { vertex_buffer, vertex_array, index_buffer }
+    pub(crate) fn new(
+        vertex_buffer: VertexBufferId,
+        vertex_array: VertexArrayId,
+        index_buffer: IndexBuffer,
+    ) -> Self {
+        Self {
+            vertex_buffer,
+            vertex_array,
+            index_buffer,
+        }
     }
-
 
     pub(crate) fn vertex_buffer(&self) -> VertexBufferId {
         self.vertex_buffer
     }
 
-
     pub(crate) fn vertex_array(&self) -> VertexArrayId {
         self.vertex_array
     }
-
 
     pub(crate) fn index_count(&self) -> i32 {
         self.index_buffer.index_count()
     }
 
-
     pub(crate) fn into_parts(self) -> (VertexBufferId, VertexArrayId, IndexBuffer) {
         (self.vertex_buffer, self.vertex_array, self.index_buffer)
     }
 
-
-    pub(crate) fn validate(vertices: &[f32], indices: &[u32], layout: &VertexLayout) -> EngineResult<()> {
+    pub(crate) fn validate(
+        vertices: &[f32],
+        indices: &[u32],
+        layout: &VertexLayout,
+    ) -> EngineResult<()> {
         if !layout.is_valid() {
             return Err(EngineError::InvalidVertexLayout);
         }
@@ -80,15 +75,16 @@ impl Mesh {
 
         for &index in indices {
             if index as usize >= vertex_count {
-                return Err(EngineError::IndexOutOfBounds { index, vertex_count });
+                return Err(EngineError::IndexOutOfBounds {
+                    index,
+                    vertex_count,
+                });
             }
         }
 
         Ok(())
     }
 }
-
-
 
 #[cfg(test)]
 mod tests {
@@ -97,17 +93,19 @@ mod tests {
     use crate::graphics::VertexAttribute;
 
     const VERTICES: [f32; 12] = [
-        -0.5,  0.5, 0.0,
-         0.5,  0.5, 0.0,
-         0.5, -0.5, 0.0,
-        -0.5, -0.5, 0.0,
+        -0.5, 0.5, 0.0, 0.5, 0.5, 0.0, 0.5, -0.5, 0.0, -0.5, -0.5, 0.0,
     ];
 
-
-    fn layout() -> VertexLayout { VertexLayout::new(12, vec![
-        VertexAttribute { location: 0, components: 3, offset: 0 }
-    ])}
-
+    fn layout() -> VertexLayout {
+        VertexLayout::new(
+            12,
+            vec![VertexAttribute {
+                location: 0,
+                components: 3,
+                offset: 0,
+            }],
+        )
+    }
 
     #[test]
     fn valid_quad() {
@@ -116,41 +114,56 @@ mod tests {
         assert!(Mesh::validate(&VERTICES, &indices, &layout()).is_ok());
     }
 
-
     #[test]
     fn empty_vertices() {
-        assert!(matches!(Mesh::validate(&[], &[0, 1, 2], &layout()), Err(EngineError::InvalidVertexBuffer)));
+        assert!(matches!(
+            Mesh::validate(&[], &[0, 1, 2], &layout()),
+            Err(EngineError::InvalidVertexBuffer)
+        ));
     }
-
 
     #[test]
     fn empty_indices() {
-        assert!(matches!(Mesh::validate(&VERTICES, &[], &layout()), Err(EngineError::InvalidIndexBuffer)));
+        assert!(matches!(
+            Mesh::validate(&VERTICES, &[], &layout()),
+            Err(EngineError::InvalidIndexBuffer)
+        ));
     }
-
 
     #[test]
     fn invalid_index_count() {
-        assert!(matches!(Mesh::validate(&VERTICES, &[0, 1, 2, 3], &layout()), Err(EngineError::InvalidIndexCount)));
+        assert!(matches!(
+            Mesh::validate(&VERTICES, &[0, 1, 2, 3], &layout()),
+            Err(EngineError::InvalidIndexCount)
+        ));
     }
-
 
     #[test]
     fn index_out_of_bounds() {
-        assert!(matches!(Mesh::validate(&VERTICES, &[0, 1, 8], &layout()), Err(EngineError::IndexOutOfBounds { index: 8, vertex_count: 4 })));
+        assert!(matches!(
+            Mesh::validate(&VERTICES, &[0, 1, 8], &layout()),
+            Err(EngineError::IndexOutOfBounds {
+                index: 8,
+                vertex_count: 4
+            })
+        ));
     }
-
 
     #[test]
     fn invalid_vertex_data_size() {
-        assert!(matches!(Mesh::validate( &[0.0, 1.0], &[0, 1, 2], &layout()), Err(EngineError::InvalidVertexBuffer)));
+        assert!(matches!(
+            Mesh::validate(&[0.0, 1.0], &[0, 1, 2], &layout()),
+            Err(EngineError::InvalidVertexBuffer)
+        ));
     }
-
 
     #[test]
     fn invalid_layout() {
         let layout = VertexLayout::new(0, vec![]);
 
-        assert!(matches!(Mesh::validate(&VERTICES, &[0, 1, 2], &layout), Err(EngineError::InvalidVertexLayout)));
+        assert!(matches!(
+            Mesh::validate(&VERTICES, &[0, 1, 2], &layout),
+            Err(EngineError::InvalidVertexLayout)
+        ));
     }
 }

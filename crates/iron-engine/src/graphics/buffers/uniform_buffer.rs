@@ -7,18 +7,14 @@ use crate::{
 
 use super::BufferUsage;
 
-
 pub enum UniformBufferResource {}
-
 
 pub type UniformBufferId = ResourceId<UniformBufferResource>;
 
-
 pub(crate) struct UniformBuffer {
     buffer: glow::NativeBuffer,
-    size: usize
+    size: usize,
 }
-
 
 impl UniformBuffer {
     pub(crate) fn new(gl: &glow::Context, size: usize, usage: BufferUsage) -> EngineResult<Self> {
@@ -42,22 +38,28 @@ impl UniformBuffer {
         }
     }
 
-
     pub(crate) fn size(&self) -> usize {
         self.size
     }
 
-
     pub(crate) fn validate_range(capacity: usize, offset: usize, size: usize) -> EngineResult<()> {
         if offset > capacity || size > capacity - offset {
-            return Err(EngineError::UniformBufferOutOfBounds { offset, size, capacity });
+            return Err(EngineError::UniformBufferOutOfBounds {
+                offset,
+                size,
+                capacity,
+            });
         }
 
         Ok(())
     }
 
-
-    pub(crate) fn update(&self, gl: &glow::Context, offset: usize, data: &[u8]) -> EngineResult<()> {
+    pub(crate) fn update(
+        &self,
+        gl: &glow::Context,
+        offset: usize,
+        data: &[u8],
+    ) -> EngineResult<()> {
         Self::validate_range(self.size, offset, data.len())?;
 
         if data.is_empty() {
@@ -80,13 +82,11 @@ impl UniformBuffer {
         Ok(())
     }
 
-
     pub(crate) fn bind(&self, gl: &glow::Context, binding: u32) {
         unsafe {
             gl.bind_buffer_base(glow::UNIFORM_BUFFER, binding, Some(self.buffer));
         }
     }
-
 
     pub(crate) fn destroy(self, gl: &glow::Context) {
         unsafe {
@@ -94,7 +94,6 @@ impl UniformBuffer {
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -105,30 +104,25 @@ mod tests {
         assert!(UniformBuffer::validate_range(128, 0, 128).is_ok());
     }
 
-    
     #[test]
     fn partial_buffer_update() {
         assert!(UniformBuffer::validate_range(128, 64, 32).is_ok());
     }
-
 
     #[test]
     fn invalid_offset() {
         assert!(UniformBuffer::validate_range(128, 129, 1).is_err());
     }
 
-
     #[test]
     fn invalid_update_size() {
         assert!(UniformBuffer::validate_range(128, 64, 65).is_err());
     }
 
-
     #[test]
     fn empty_update_at_end() {
         assert!(UniformBuffer::validate_range(128, 128, 0).is_ok());
     }
-
 
     #[test]
     fn prevent_integer_overflow() {

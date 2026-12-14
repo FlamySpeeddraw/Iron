@@ -1,63 +1,30 @@
-pub mod renderer;
-pub mod resources;
 pub mod buffers;
 pub mod geometry;
-pub mod shaders;
 pub mod materials;
+pub mod renderer;
+pub mod resources;
+pub mod shaders;
 
 pub(crate) use renderer::Renderer;
 
 pub use renderer::{
-    RenderContext,
-    RenderState,
-
-    PolygonMode,
-    CullMode,
-    FrontFace,
-    DepthFunction,
-    BlendMode,
-
-    GraphicsCapabilities,
-    OpenGlVersion,
+    BlendMode, CullMode, DepthFunction, FrontFace, GraphicsCapabilities, OpenGlVersion,
+    PolygonMode, RenderContext, RenderState,
 };
 
 pub use resources::ResourceId;
 
 pub use buffers::{
-    BufferUsage,
-
-    VertexBufferId,
-    VertexBufferResource,
-
-    UniformBufferId,
-    UniformBufferResource,
-
-    ShaderStorageBufferId,
-    ShaderStorageBufferResource,
+    BufferUsage, ShaderStorageBufferId, ShaderStorageBufferResource, UniformBufferId,
+    UniformBufferResource, VertexBufferId, VertexBufferResource,
 };
 
 pub use geometry::{
-    VertexArrayId,
-    VertexArrayResource,
-
-    VertexAttribute,
-    VertexLayout,
-
-    MeshId,
-    MeshResource,
+    MeshId, MeshResource, VertexArrayId, VertexArrayResource, VertexAttribute, VertexLayout,
 };
 
 pub use shaders::{
-    ShaderId,
-    ShaderResource,
-
-    UniformValue,
-    UniformType,
-    UniformInfo,
-    UniformBlockInfo,
+    ShaderId, ShaderResource, UniformBlockInfo, UniformInfo, UniformType, UniformValue,
 };
 
-pub use materials::{
-    MaterialId,
-    MaterialResource,
-};
+pub use materials::{MaterialId, MaterialResource};

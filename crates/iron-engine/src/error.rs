@@ -5,40 +5,97 @@ use crate::graphics::shaders::UniformType;
 #[derive(Debug)]
 pub enum EngineError {
     GlfwInit(glfw::InitError),
-    WindowCreation { title: String, width: u32, height: u32 },
+    WindowCreation {
+        title: String,
+        width: u32,
+        height: u32,
+    },
     OpenGlContextCreation,
     ShaderCreation(String),
-    ShaderCompilation { stage: &'static str, log: String },
+    ShaderCompilation {
+        stage: &'static str,
+        log: String,
+    },
     ShaderLinking(String),
     BufferCreation(String),
     VertexArrayCreation(String),
     InvalidVertexBuffer,
     InvalidVertexLayout,
     InvalidGraphicsResource,
-    ShaderFileRead { path: PathBuf, source: std::io::Error },
+    ShaderFileRead {
+        path: PathBuf,
+        source: std::io::Error,
+    },
     ResourceInUse,
     OpenGlError(u32),
     InvalidIndexBuffer,
     InvalidIndexCount,
-    IndexOutOfBounds { index: u32, vertex_count: usize },
-    UniformNotFound { name: String },
+    IndexOutOfBounds {
+        index: u32,
+        vertex_count: usize,
+    },
+    UniformNotFound {
+        name: String,
+    },
     InvalidUniformName,
-    UniformTypeMismatch { name: String, expected: UniformType, received: UniformType },
-    UniformNotWritable { name: String },
-    UniformNotArray { name: String },
+    UniformTypeMismatch {
+        name: String,
+        expected: UniformType,
+        received: UniformType,
+    },
+    UniformNotWritable {
+        name: String,
+    },
+    UniformNotArray {
+        name: String,
+    },
     EmptyUniformArray,
-    UniformArrayOutOfBounds { name: String, offset: usize, count: usize, capacity: usize },
-    InvalidUniformBufferSize { size: usize, maximum: usize },
-    UniformBufferOutOfBounds { offset: usize, size: usize, capacity: usize },
-    InvalidUniformBindingPoint { binding: u32, maximum: u32 },
-    UniformBlockNotFound { name: String },
-    UniformBufferTooSmall { required: usize, available: usize },
-    UniformBindingNotFound { binding: u32 },
+    UniformArrayOutOfBounds {
+        name: String,
+        offset: usize,
+        count: usize,
+        capacity: usize,
+    },
+    InvalidUniformBufferSize {
+        size: usize,
+        maximum: usize,
+    },
+    UniformBufferOutOfBounds {
+        offset: usize,
+        size: usize,
+        capacity: usize,
+    },
+    InvalidUniformBindingPoint {
+        binding: u32,
+        maximum: u32,
+    },
+    UniformBlockNotFound {
+        name: String,
+    },
+    UniformBufferTooSmall {
+        required: usize,
+        available: usize,
+    },
+    UniformBindingNotFound {
+        binding: u32,
+    },
     ShaderNotFileBacked,
-    UnsupportedGraphicsFeature { feature: &'static str },
-    InvalidShaderStorageBufferSize { size: usize, maximum: usize },
-    ShaderStorageBufferOutOfBounds { offset: usize, size: usize, capacity: usize },
-    InvalidShaderStorageBindingPoint { binding: u32, maximum: u32 }
+    UnsupportedGraphicsFeature {
+        feature: &'static str,
+    },
+    InvalidShaderStorageBufferSize {
+        size: usize,
+        maximum: usize,
+    },
+    ShaderStorageBufferOutOfBounds {
+        offset: usize,
+        size: usize,
+        capacity: usize,
+    },
+    InvalidShaderStorageBindingPoint {
+        binding: u32,
+        maximum: u32,
+    },
 }
 
 impl fmt::Display for EngineError {
@@ -48,8 +105,16 @@ impl fmt::Display for EngineError {
                 write!(f, "Unable to initialize GLFW: {:?}", error)
             }
 
-            Self::WindowCreation { title, width, height } => {
-                write!(f, "Unable to create window '{}' ({}x{})", title, width, height)
+            Self::WindowCreation {
+                title,
+                width,
+                height,
+            } => {
+                write!(
+                    f,
+                    "Unable to create window '{}' ({}x{})",
+                    title, width, height
+                )
             }
 
             Self::OpenGlContextCreation => {
@@ -89,7 +154,12 @@ impl fmt::Display for EngineError {
             }
 
             Self::ShaderFileRead { path, source } => {
-                write!(f, "Unable to read shader file '{}': {}", path.display(), source)
+                write!(
+                    f,
+                    "Unable to read shader file '{}': {}",
+                    path.display(),
+                    source
+                )
             }
 
             Self::ResourceInUse => {
@@ -108,8 +178,15 @@ impl fmt::Display for EngineError {
                 write!(f, "Triangle index count must be a multiple of 3")
             }
 
-            Self::IndexOutOfBounds { index, vertex_count } => {
-                write!(f, "Index {} is out of bounds for {} vertices", index, vertex_count)
+            Self::IndexOutOfBounds {
+                index,
+                vertex_count,
+            } => {
+                write!(
+                    f,
+                    "Index {} is out of bounds for {} vertices",
+                    index, vertex_count
+                )
             }
 
             Self::UniformNotFound { name } => {
@@ -120,8 +197,16 @@ impl fmt::Display for EngineError {
                 write!(f, "Invalid uniform name")
             }
 
-            Self::UniformTypeMismatch { name, expected, received } => {
-                write!(f, "Uniform type mismatch for '{}': expected {:?}, received {:?}", name, expected, received)
+            Self::UniformTypeMismatch {
+                name,
+                expected,
+                received,
+            } => {
+                write!(
+                    f,
+                    "Uniform type mismatch for '{}': expected {:?}, received {:?}",
+                    name, expected, received
+                )
             }
 
             Self::UniformNotWritable { name } => {
@@ -136,28 +221,60 @@ impl fmt::Display for EngineError {
                 write!(f, "Uniform array cannot be empty")
             }
 
-            Self::UniformArrayOutOfBounds { name, offset, count, capacity } => {
-                write!(f, "Uniform array '{}' is out of bounds: offset {}, count {}, capacity {}", name, offset, count, capacity)
+            Self::UniformArrayOutOfBounds {
+                name,
+                offset,
+                count,
+                capacity,
+            } => {
+                write!(
+                    f,
+                    "Uniform array '{}' is out of bounds: offset {}, count {}, capacity {}",
+                    name, offset, count, capacity
+                )
             }
 
             Self::InvalidUniformBufferSize { size, maximum } => {
-                write!(f, "Invalid uniform buffer size: {}, maximum {}", size, maximum)
+                write!(
+                    f,
+                    "Invalid uniform buffer size: {}, maximum {}",
+                    size, maximum
+                )
             }
 
-            Self::UniformBufferOutOfBounds { offset, size, capacity } => {
-                write!(f, "Uniform buffer out of bounds: offset {}, size {}, capacity {}", offset, size, capacity)
+            Self::UniformBufferOutOfBounds {
+                offset,
+                size,
+                capacity,
+            } => {
+                write!(
+                    f,
+                    "Uniform buffer out of bounds: offset {}, size {}, capacity {}",
+                    offset, size, capacity
+                )
             }
 
-            Self::InvalidUniformBindingPoint { binding, maximum, } => {
-                write!(f, "Invalid uniform binding point: {}, available binding points: {}", binding, maximum)
+            Self::InvalidUniformBindingPoint { binding, maximum } => {
+                write!(
+                    f,
+                    "Invalid uniform binding point: {}, available binding points: {}",
+                    binding, maximum
+                )
             }
 
             Self::UniformBlockNotFound { name } => {
                 write!(f, "Uniform block '{}' was not found", name)
             }
 
-            Self::UniformBufferTooSmall { required, available} => {
-                write!(f, "Uniform buffer is too small: required {}, available {}", required, available)
+            Self::UniformBufferTooSmall {
+                required,
+                available,
+            } => {
+                write!(
+                    f,
+                    "Uniform buffer is too small: required {}, available {}",
+                    required, available
+                )
             }
 
             Self::UniformBindingNotFound { binding } => {
@@ -173,20 +290,35 @@ impl fmt::Display for EngineError {
             }
 
             Self::InvalidShaderStorageBufferSize { size, maximum } => {
-                write!(f, "Invalid shader storage buffer size: {}, maximum {}", size, maximum)
+                write!(
+                    f,
+                    "Invalid shader storage buffer size: {}, maximum {}",
+                    size, maximum
+                )
             }
 
-            Self::ShaderStorageBufferOutOfBounds { offset, size, capacity } => {
-                write!(f, "Shader storage buffer out of bounds: offset {}, size {}, capacity {}", offset, size, capacity)
+            Self::ShaderStorageBufferOutOfBounds {
+                offset,
+                size,
+                capacity,
+            } => {
+                write!(
+                    f,
+                    "Shader storage buffer out of bounds: offset {}, size {}, capacity {}",
+                    offset, size, capacity
+                )
             }
 
             Self::InvalidShaderStorageBindingPoint { binding, maximum } => {
-                write!(f, "Invalid shader storage binding point: {}, available binding points: {}", binding, maximum)
+                write!(
+                    f,
+                    "Invalid shader storage binding point: {}, available binding points: {}",
+                    binding, maximum
+                )
             }
         }
     }
 }
-
 
 impl std::error::Error for EngineError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {

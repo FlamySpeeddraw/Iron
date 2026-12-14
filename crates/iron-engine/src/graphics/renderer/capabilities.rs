@@ -1,13 +1,10 @@
-
 use glow::HasContext;
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct OpenGlVersion {
     pub major: u32,
-    pub minor: u32
+    pub minor: u32,
 }
-
 
 impl OpenGlVersion {
     pub const V3_3: Self = Self::new(3, 3);
@@ -29,7 +26,6 @@ impl OpenGlVersion {
     }
 }
 
-
 #[derive(Debug, Clone)]
 pub struct GraphicsCapabilities {
     pub version: OpenGlVersion,
@@ -41,17 +37,22 @@ pub struct GraphicsCapabilities {
     pub max_uniform_block_size: usize,
     pub max_uniform_buffer_bindings: u32,
     pub max_shader_storage_block_size: usize,
-    pub max_shader_storage_buffer_bindings: u32
+    pub max_shader_storage_buffer_bindings: u32,
 }
 
 impl GraphicsCapabilities {
     pub(crate) fn detect(gl: &glow::Context) -> Self {
         unsafe {
-            let version = OpenGlVersion::new(gl.get_parameter_i32(glow::MAJOR_VERSION) as u32, gl.get_parameter_i32(glow::MINOR_VERSION) as u32);
+            let version = OpenGlVersion::new(
+                gl.get_parameter_i32(glow::MAJOR_VERSION) as u32,
+                gl.get_parameter_i32(glow::MINOR_VERSION) as u32,
+            );
             let extensions = gl.supported_extensions();
-            let supports_ubo = version >= OpenGlVersion::new(3, 1) || extensions.contains("GL_ARB_uniform_buffer_object");
-            let supports_ssbo = version >= OpenGlVersion::V4_3 || extensions.contains("GL_ARB_shader_storage_buffer_object");
-            
+            let supports_ubo = version >= OpenGlVersion::new(3, 1)
+                || extensions.contains("GL_ARB_uniform_buffer_object");
+            let supports_ssbo = version >= OpenGlVersion::V4_3
+                || extensions.contains("GL_ARB_shader_storage_buffer_object");
+
             let max_uniform_block_size = if supports_ubo {
                 gl.get_parameter_i32(glow::MAX_UNIFORM_BLOCK_SIZE).max(0) as usize
             } else {
@@ -59,45 +60,55 @@ impl GraphicsCapabilities {
             };
 
             let max_uniform_buffer_bindings = if supports_ubo {
-                gl.get_parameter_i32(glow::MAX_UNIFORM_BUFFER_BINDINGS).max(0) as u32
+                gl.get_parameter_i32(glow::MAX_UNIFORM_BUFFER_BINDINGS)
+                    .max(0) as u32
             } else {
                 0
             };
 
             let max_shader_storage_block_size = if supports_ssbo {
-                gl.get_parameter_i64(glow::MAX_SHADER_STORAGE_BLOCK_SIZE).max(0) as usize
+                gl.get_parameter_i64(glow::MAX_SHADER_STORAGE_BLOCK_SIZE)
+                    .max(0) as usize
             } else {
                 0
             };
 
             let max_shader_storage_buffer_bindings = if supports_ssbo {
-                gl.get_parameter_i32(glow::MAX_SHADER_STORAGE_BUFFER_BINDINGS).max(0) as u32
+                gl.get_parameter_i32(glow::MAX_SHADER_STORAGE_BUFFER_BINDINGS)
+                    .max(0) as u32
             } else {
                 0
             };
 
-            Self { version, vendor: gl.get_parameter_string(glow::VENDOR), renderer: gl.get_parameter_string(glow::RENDERER), shading_language_version: gl.get_parameter_string(glow::SHADING_LANGUAGE_VERSION), supports_ubo, supports_ssbo, max_uniform_block_size, max_uniform_buffer_bindings, max_shader_storage_block_size, max_shader_storage_buffer_bindings }
+            Self {
+                version,
+                vendor: gl.get_parameter_string(glow::VENDOR),
+                renderer: gl.get_parameter_string(glow::RENDERER),
+                shading_language_version: gl.get_parameter_string(glow::SHADING_LANGUAGE_VERSION),
+                supports_ubo,
+                supports_ssbo,
+                max_uniform_block_size,
+                max_uniform_buffer_bindings,
+                max_shader_storage_block_size,
+                max_shader_storage_buffer_bindings,
+            }
         }
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn compare_major_versions() {
         assert!(OpenGlVersion::V4_3 > OpenGlVersion::V3_3);
     }
 
-
     #[test]
     fn compare_minor_versions() {
-        assert!(OpenGlVersion::V4_6> OpenGlVersion::V4_3);
+        assert!(OpenGlVersion::V4_6 > OpenGlVersion::V4_3);
     }
-
 
     #[test]
     fn equal_versions() {

@@ -1,24 +1,35 @@
 use crate::{
-    BufferUsage, VertexBufferId, error::{EngineError, EngineResult}, graphics::buffers::VertexBuffer,
+    BufferUsage, VertexBufferId,
+    error::{EngineError, EngineResult},
+    graphics::buffers::VertexBuffer,
 };
 
 use super::super::Renderer;
 
-
 impl Renderer {
-    pub(crate) fn create_vertex_buffer(&mut self, data: &[f32], usage: BufferUsage) -> EngineResult<VertexBufferId> {
+    pub(crate) fn create_vertex_buffer(
+        &mut self,
+        data: &[f32],
+        usage: BufferUsage,
+    ) -> EngineResult<VertexBufferId> {
         let buffer = VertexBuffer::new(&self.gl, data, usage)?;
 
         Ok(self.vertex_buffers.insert(buffer))
     }
 
-
-    pub(crate) fn delete_vertex_buffer(&mut self, id: VertexBufferId, ) -> EngineResult<()> {
-        if self.vertex_arrays.values().any(|array| array.vertex_buffer() == id) {
+    pub(crate) fn delete_vertex_buffer(&mut self, id: VertexBufferId) -> EngineResult<()> {
+        if self
+            .vertex_arrays
+            .values()
+            .any(|array| array.vertex_buffer() == id)
+        {
             return Err(EngineError::ResourceInUse);
         }
 
-        let buffer = self.vertex_buffers.remove(id).ok_or(EngineError::InvalidGraphicsResource)?;
+        let buffer = self
+            .vertex_buffers
+            .remove(id)
+            .ok_or(EngineError::InvalidGraphicsResource)?;
 
         buffer.destroy(&self.gl);
 

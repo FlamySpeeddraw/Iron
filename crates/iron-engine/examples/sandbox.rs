@@ -1,20 +1,22 @@
-use engine::{Engine, EngineError, EngineResult, MaterialId, MeshId, PolygonMode, RenderState, ShaderId, VertexAttribute, VertexLayout, Window, WindowConfig, WindowHandler};
+use engine::{
+    Engine, EngineError, EngineResult, MaterialId, MeshId, PolygonMode, RenderState, ShaderId,
+    VertexAttribute, VertexLayout, Window, WindowConfig, WindowHandler,
+};
 
 const VERTICES: [f32; 12] = [
-    -0.5,  0.5, 0.0,
-     0.5,  0.5, 0.0,
-     0.5, -0.5, 0.0,
-    -0.5, -0.5, 0.0,
+    -0.5, 0.5, 0.0, 0.5, 0.5, 0.0, 0.5, -0.5, 0.0, -0.5, -0.5, 0.0,
 ];
 
-const INDICES: [u32; 6] = [
-    0, 2, 1,
-    0, 3, 2,
-];
+const INDICES: [u32; 6] = [0, 2, 1, 0, 3, 2];
 
-const VERTEX_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/shaders/material.vert.glsl");
-const FRAGMENT_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/shaders/material.frag.glsl");
-
+const VERTEX_PATH: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/assets/shaders/material.vert.glsl"
+);
+const FRAGMENT_PATH: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/assets/shaders/material.frag.glsl"
+);
 
 #[derive(Default)]
 struct MaterialWindow {
@@ -23,7 +25,7 @@ struct MaterialWindow {
     red_material: Option<MaterialId>,
     green_material: Option<MaterialId>,
     blue_material: Option<MaterialId>,
-    elapsed_time: f32
+    elapsed_time: f32,
 }
 
 impl WindowHandler for MaterialWindow {
@@ -33,9 +35,14 @@ impl WindowHandler for MaterialWindow {
 
         ctx.set_shader_hot_reload(shader, true)?;
 
-        let layout = VertexLayout::new(12, vec![
-            VertexAttribute { location: 0, components: 3, offset: 0 }
-        ]);
+        let layout = VertexLayout::new(
+            12,
+            vec![VertexAttribute {
+                location: 0,
+                components: 3,
+                offset: 0,
+            }],
+        );
         let mesh = ctx.create_mesh(&VERTICES, &INDICES, &layout)?;
         let red = ctx.create_material(shader)?;
 
@@ -53,7 +60,13 @@ impl WindowHandler for MaterialWindow {
         ctx.set_material_vec4(blue, "uColor", [0.2, 0.4, 1.0, 1.0])?;
         ctx.set_material_vec2(blue, "uOffset", [0.75, 0.0])?;
 
-        ctx.set_material_render_state(blue, RenderState { polygon_mode: PolygonMode::Line, ..Default::default() })?;
+        ctx.set_material_render_state(
+            blue,
+            RenderState {
+                polygon_mode: PolygonMode::Line,
+                ..Default::default()
+            },
+        )?;
 
         self.shader = Some(shader);
         self.mesh = Some(mesh);
@@ -64,15 +77,20 @@ impl WindowHandler for MaterialWindow {
         Ok(())
     }
 
-
     fn on_render(&mut self, window: &mut Window, delta_time: f32) -> EngineResult<()> {
         self.elapsed_time += delta_time;
 
         let shader = self.shader.ok_or(EngineError::InvalidGraphicsResource)?;
         let mesh = self.mesh.ok_or(EngineError::InvalidGraphicsResource)?;
-        let red = self.red_material.ok_or(EngineError::InvalidGraphicsResource)?;
-        let green = self.green_material.ok_or(EngineError::InvalidGraphicsResource)?;
-        let blue = self.blue_material.ok_or(EngineError::InvalidGraphicsResource)?;
+        let red = self
+            .red_material
+            .ok_or(EngineError::InvalidGraphicsResource)?;
+        let green = self
+            .green_material
+            .ok_or(EngineError::InvalidGraphicsResource)?;
+        let blue = self
+            .blue_material
+            .ok_or(EngineError::InvalidGraphicsResource)?;
 
         let mut ctx = window.render_context();
         let aspect_ratio = ctx.aspect_ratio();
@@ -95,11 +113,17 @@ impl WindowHandler for MaterialWindow {
     }
 }
 
-
 fn main() -> EngineResult<()> {
     let mut engine = Engine::new()?;
 
-    engine.create_window(WindowConfig { title: "Iron Engine - Materials".into(), clear_color: [0.08, 0.08, 0.1, 1.0], ..Default::default() }, MaterialWindow::default())?;
+    engine.create_window(
+        WindowConfig {
+            title: "Iron Engine - Materials".into(),
+            clear_color: [0.08, 0.08, 0.1, 1.0],
+            ..Default::default()
+        },
+        MaterialWindow::default(),
+    )?;
     engine.run(|_dt| {})?;
 
     Ok(())
