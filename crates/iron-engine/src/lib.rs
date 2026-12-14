@@ -58,3 +58,6 @@ pub use graphics::{
 };
 
 pub use graphics::MaterialId;
+
+pub use iron_math as math;
+pub use iron_math::Vector2;

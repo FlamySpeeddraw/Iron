@@ -1,8 +1,6 @@
-[package]
-name = "iron"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-glfw = "0.63.0"
-glow = "0.18.0"
+[workspace]
+members = [
+    "crates/iron-engine",
+    "crates/iron-math",
+]
+resolver = "3"
