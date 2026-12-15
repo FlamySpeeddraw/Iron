@@ -1,4 +1,5 @@
 pub mod buffers;
+pub mod camera;
 pub mod geometry;
 pub mod materials;
 pub mod renderer;
@@ -28,3 +29,7 @@ pub use shaders::{
 };
 
 pub use materials::{MaterialId, MaterialResource};
+
+pub use camera::{
+    Camera, CameraController, FpsCameraBindings, FpsCameraConfig, FpsCameraController, Projection,
+};

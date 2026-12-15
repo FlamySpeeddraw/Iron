@@ -29,3 +29,7 @@ pub use iron_math as math;
 pub use iron_math::{Matrix3, Matrix4, Quaternion, Transform, Vector2, Vector3, Vector4};
 
 pub use input::{ButtonState, CursorMode, InputManager, Key, MouseButton};
+
+pub use graphics::{
+    Camera, CameraController, FpsCameraBindings, FpsCameraConfig, FpsCameraController, Projection,
+};
