@@ -5,6 +5,7 @@ pub mod materials;
 pub mod renderer;
 pub mod resources;
 pub mod shaders;
+pub mod textures;
 
 pub(crate) use renderer::Renderer;
 
@@ -32,4 +33,9 @@ pub use materials::{MaterialId, MaterialResource};
 
 pub use camera::{
     Camera, CameraController, FpsCameraBindings, FpsCameraConfig, FpsCameraController, Projection,
+};
+
+pub use textures::{
+    TextureConfig, TextureFormat, TextureId, TextureMagFilter, TextureMinFilter, TextureResource,
+    TextureWrap,
 };

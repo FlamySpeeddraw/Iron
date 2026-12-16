@@ -33,3 +33,7 @@ pub use input::{ButtonState, CursorMode, InputManager, Key, MouseButton};
 pub use graphics::{
     Camera, CameraController, FpsCameraBindings, FpsCameraConfig, FpsCameraController, Projection,
 };
+
+pub use graphics::{
+    TextureConfig, TextureFormat, TextureId, TextureMagFilter, TextureMinFilter, TextureWrap,
+};

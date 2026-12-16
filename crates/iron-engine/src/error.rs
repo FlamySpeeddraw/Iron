@@ -96,6 +96,25 @@ pub enum EngineError {
         binding: u32,
         maximum: u32,
     },
+    TextureCreation(String),
+    TextureImageLoad {
+        path: std::path::PathBuf,
+        source: image::ImageError,
+    },
+    InvalidTextureDimensions {
+        width: u32,
+        height: u32,
+    },
+    InvalidTextureDataSize {
+        expected: usize,
+        received: usize,
+    },
+    InvalidTextureConfig,
+    InvalidTextureUnit {
+        unit: u32,
+        maximum: u32,
+    },
+    TextureSizeOverflow,
 }
 
 impl fmt::Display for EngineError {
@@ -316,6 +335,40 @@ impl fmt::Display for EngineError {
                     binding, maximum
                 )
             }
+
+            Self::TextureCreation(message) => {
+                write!(f, "Texture creation failed: {message}")
+            }
+
+            Self::TextureImageLoad { path, source } => {
+                write!(f, "Failed to load texture '{}': {source}", path.display(),)
+            }
+
+            Self::InvalidTextureDimensions { width, height } => {
+                write!(f, "Invalid texture dimensions: {width}x{height}",)
+            }
+
+            Self::InvalidTextureDataSize { expected, received } => {
+                write!(
+                    f,
+                    "Invalid texture data size: expected {expected} bytes, received {received}",
+                )
+            }
+
+            Self::InvalidTextureConfig => {
+                write!(f, "Invalid texture configuration")
+            }
+
+            Self::InvalidTextureUnit { unit, maximum } => {
+                write!(
+                    f,
+                    "Invalid texture unit {unit}: available unit count is {maximum}",
+                )
+            }
+
+            Self::TextureSizeOverflow => {
+                write!(f, "Texture data size overflow")
+            }
         }
     }
 }
@@ -324,6 +377,7 @@ impl std::error::Error for EngineError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::ShaderFileRead { source, .. } => Some(source),
+            Self::TextureImageLoad { source, .. } => Some(source),
             _ => None,
         }
     }

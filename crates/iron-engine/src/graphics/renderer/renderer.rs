@@ -13,6 +13,7 @@ use crate::{
         materials::{Material, MaterialId, MaterialResource},
         resources::{RendererId, ResourceStorage},
         shaders::{Shader, ShaderId, ShaderResource, UniformValue},
+        textures::{Texture2D, TextureId, TextureResource},
     },
 };
 
@@ -37,6 +38,9 @@ pub(crate) struct Renderer {
     shader_storage_buffers: ResourceStorage<ShaderStorageBuffer, ShaderStorageBufferResource>,
     shader_storage_buffer_bindings: HashMap<u32, ShaderStorageBufferId>,
     materials: ResourceStorage<Material, MaterialResource>,
+    textures: ResourceStorage<Texture2D, TextureResource>,
+    texture_bindings: Vec<Option<TextureId>>,
+    active_texture_unit: u32,
 }
 
 impl Renderer {
@@ -48,6 +52,12 @@ impl Renderer {
         render_state.apply(&gl, None);
 
         let capabilities = GraphicsCapabilities::detect(&gl);
+
+        let texture_bindings = vec![None; capabilities.max_combined_texture_image_units as usize];
+
+        unsafe {
+            gl.active_texture(glow::TEXTURE0);
+        }
 
         Self {
             gl,
@@ -65,6 +75,9 @@ impl Renderer {
             shader_storage_buffers: ResourceStorage::new(owner),
             shader_storage_buffer_bindings: HashMap::new(),
             materials: ResourceStorage::new(owner),
+            textures: ResourceStorage::new(owner),
+            texture_bindings,
+            active_texture_unit: 0,
         }
     }
 
@@ -162,6 +175,22 @@ impl Renderer {
             buffer.destroy(&self.gl);
         }
 
+        for buffer in self.shader_storage_buffers.drain() {
+            buffer.destroy(&self.gl);
+        }
+
+        for texture in self.textures.drain() {
+            texture.destroy(&self.gl);
+        }
+
+        self.texture_bindings.fill(None);
+
+        unsafe {
+            self.gl.active_texture(glow::TEXTURE0);
+        }
+
+        self.active_texture_unit = 0;
+
         for shader in self.shaders.drain() {
             shader.destroy(&self.gl);
         }
@@ -206,6 +235,7 @@ impl Renderer {
             .materials
             .get(id)
             .ok_or(EngineError::InvalidGraphicsResource)?;
+
         let shader_id = material.shader();
         let state = material.render_state();
 
