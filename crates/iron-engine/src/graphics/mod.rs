@@ -4,6 +4,7 @@ pub mod geometry;
 pub mod materials;
 pub mod renderer;
 pub mod resources;
+pub mod samplers;
 pub mod shaders;
 pub mod textures;
 
@@ -39,3 +40,5 @@ pub use textures::{
     TextureConfig, TextureFormat, TextureId, TextureMagFilter, TextureMinFilter, TextureResource,
     TextureWrap,
 };
+
+pub use samplers::{SamplerConfig, SamplerId, SamplerResource};

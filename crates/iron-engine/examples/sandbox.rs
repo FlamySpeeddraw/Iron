@@ -1,5 +1,6 @@
 use engine::{
-    Camera, CullMode, Engine, EngineError, EngineResult, MeshId, RenderState, ShaderId,
+    Camera, CameraController, CullMode, CursorMode, Engine, EngineError, EngineResult,
+    FpsCameraController, Key, MeshId, RenderState, SamplerConfig, SamplerId, ShaderId,
     TextureConfig, TextureFormat, TextureId, Transform, Vector3, VertexAttribute, VertexLayout,
     Window, WindowConfig, WindowHandler,
 };
@@ -55,7 +56,6 @@ fn cube_geometry() -> (Vec<f32>, Vec<u32>) {
     for (face_index, face) in faces.iter().enumerate() {
         for (corner, uv) in face.iter().zip(uvs.iter()) {
             vertices.extend_from_slice(&positions[*corner]);
-
             vertices.extend_from_slice(uv);
         }
 
@@ -67,32 +67,49 @@ fn cube_geometry() -> (Vec<f32>, Vec<u32>) {
     (vertices, indices)
 }
 
-struct TextureWindow {
+struct SamplerWindow {
     shader: Option<ShaderId>,
     mesh: Option<MeshId>,
     texture: Option<TextureId>,
+    samplers: Option<[SamplerId; 3]>,
     camera: Camera,
-    transform: Transform,
+    controller: FpsCameraController,
+    transforms: [Transform; 3],
+    rotating: bool,
 }
 
-impl Default for TextureWindow {
+impl Default for SamplerWindow {
     fn default() -> Self {
         let mut camera = Camera::default();
 
-        assert!(camera.set_position(Vector3::new(0.0, 0.0, 3.0),));
+        camera.set_position(Vector3::new(0.0, 1.5, 5.0));
+        camera.look_at(Vector3::ZERO, Vector3::UP);
+
+        let mut controller = FpsCameraController::default();
+
+        controller.sync_from_camera(&camera);
 
         Self {
             shader: None,
             mesh: None,
             texture: None,
+            samplers: None,
             camera,
-            transform: Transform::IDENTITY,
+            controller,
+            transforms: [
+                Transform::from_position(Vector3::new(-1.5, 0.0, 0.0)),
+                Transform::IDENTITY,
+                Transform::from_position(Vector3::new(1.5, 0.0, 0.0)),
+            ],
+            rotating: true,
         }
     }
 }
 
-impl WindowHandler for TextureWindow {
+impl WindowHandler for SamplerWindow {
     fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
+        window.set_cursor_mode(CursorMode::Disabled);
+
         let mut ctx = window.render_context();
 
         let shader = ctx.create_shader(VERTEX_SHADER, FRAGMENT_SHADER)?;
@@ -117,7 +134,7 @@ impl WindowHandler for TextureWindow {
 
         let mesh = ctx.create_mesh(&vertices, &indices, &layout)?;
 
-        let pixels = checkerboard(256, 256, 32);
+        let pixels = checkerboard(256, 256, 4);
 
         let texture = ctx.create_texture_2d(
             256,
@@ -126,6 +143,12 @@ impl WindowHandler for TextureWindow {
             &pixels,
             TextureConfig::default(),
         )?;
+
+        let samplers = [
+            ctx.create_sampler(SamplerConfig::nearest())?,
+            ctx.create_sampler(SamplerConfig::linear())?,
+            ctx.create_sampler(SamplerConfig::linear_mipmap())?,
+        ];
 
         ctx.set_uniform_int(shader, "uTexture", 0)?;
 
@@ -139,6 +162,7 @@ impl WindowHandler for TextureWindow {
         self.shader = Some(shader);
         self.mesh = Some(mesh);
         self.texture = Some(texture);
+        self.samplers = Some(samplers);
 
         Ok(())
     }
@@ -150,18 +174,53 @@ impl WindowHandler for TextureWindow {
 
         let texture = self.texture.ok_or(EngineError::InvalidGraphicsResource)?;
 
+        let samplers = self.samplers.ok_or(EngineError::InvalidGraphicsResource)?;
+
         let delta_time = delta_time.min(0.1);
 
-        self.transform.rotate_y(delta_time);
-        self.transform.rotate_x(delta_time * 0.5);
+        if window.input().is_key_pressed(Key::Escape) {
+            window.close();
+            return Ok(());
+        }
+
+        if window.input().is_key_pressed(Key::Tab) {
+            let mode = match window.cursor_mode() {
+                CursorMode::Disabled => CursorMode::Normal,
+                _ => CursorMode::Disabled,
+            };
+
+            window.set_cursor_mode(mode);
+        }
+
+        if window.input().is_key_pressed(Key::R) {
+            self.rotating = !self.rotating;
+        }
+
+        if window.input().is_key_pressed(Key::F1) {
+            self.camera.set_position(Vector3::new(0.0, 1.5, 5.0));
+
+            self.camera.look_at(Vector3::ZERO, Vector3::UP);
+
+            self.controller.sync_from_camera(&self.camera);
+        }
+
+        if window.cursor_mode() == CursorMode::Disabled {
+            self.controller
+                .update(&mut self.camera, window.input(), delta_time);
+        }
+
+        if self.rotating {
+            for transform in &mut self.transforms {
+                transform.rotate_y(delta_time * 0.5);
+                transform.rotate_x(delta_time * 0.2);
+            }
+        }
 
         let mut ctx = window.render_context();
 
         if !self.camera.set_aspect_ratio(ctx.aspect_ratio()) {
             return Ok(());
         }
-
-        ctx.set_uniform_mat4(shader, "uModel", self.transform.to_matrix().to_array())?;
 
         ctx.set_uniform_mat4(shader, "uView", self.camera.view_matrix().to_array())?;
 
@@ -171,9 +230,13 @@ impl WindowHandler for TextureWindow {
             self.camera.projection_matrix().to_array(),
         )?;
 
-        ctx.bind_texture(texture, 0)?;
+        for (transform, sampler) in self.transforms.iter().zip(samplers) {
+            ctx.bind_texture_with_sampler(texture, sampler, 0)?;
 
-        ctx.draw_mesh(mesh, shader)?;
+            ctx.set_uniform_mat4(shader, "uModel", transform.to_matrix().to_array())?;
+
+            ctx.draw_mesh(mesh, shader)?;
+        }
 
         Ok(())
     }
@@ -184,11 +247,11 @@ fn main() -> EngineResult<()> {
 
     engine.create_window(
         WindowConfig {
-            title: "Iron Engine - Textures".into(),
+            title: "Iron Engine - Textures Samplers".into(),
             clear_color: [0.08, 0.08, 0.1, 1.0],
             ..Default::default()
         },
-        TextureWindow::default(),
+        SamplerWindow::default(),
     )?;
     engine.run(|_dt| {})?;
 

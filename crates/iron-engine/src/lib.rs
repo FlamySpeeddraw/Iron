@@ -37,3 +37,5 @@ pub use graphics::{
 pub use graphics::{
     TextureConfig, TextureFormat, TextureId, TextureMagFilter, TextureMinFilter, TextureWrap,
 };
+
+pub use graphics::{SamplerConfig, SamplerId};

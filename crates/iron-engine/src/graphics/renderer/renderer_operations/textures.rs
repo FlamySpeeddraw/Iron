@@ -95,7 +95,7 @@ impl Renderer {
         Ok(texture.config())
     }
 
-    fn validate_texture_unit(&self, unit: u32) -> EngineResult<()> {
+    pub(in super::super) fn validate_texture_unit(&self, unit: u32) -> EngineResult<()> {
         let maximum = self.capabilities.max_combined_texture_image_units;
 
         if unit >= maximum {
@@ -130,6 +130,10 @@ impl Renderer {
 
         if self.textures.get(id).is_none() {
             return Err(EngineError::InvalidGraphicsResource);
+        }
+
+        if let Some(sampler_id) = self.sampler_bindings[unit as usize] {
+            self.validate_texture_sampler(id, sampler_id)?;
         }
 
         if self.texture_bindings[unit as usize] == Some(id) {

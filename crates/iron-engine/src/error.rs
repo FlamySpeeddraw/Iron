@@ -115,6 +115,8 @@ pub enum EngineError {
         maximum: u32,
     },
     TextureSizeOverflow,
+    SamplerCreation(String),
+    IncompatibleTextureSampler,
 }
 
 impl fmt::Display for EngineError {
@@ -368,6 +370,17 @@ impl fmt::Display for EngineError {
 
             Self::TextureSizeOverflow => {
                 write!(f, "Texture data size overflow")
+            }
+
+            Self::SamplerCreation(message) => {
+                write!(f, "Sampler creation failed: {message}")
+            }
+
+            Self::IncompatibleTextureSampler => {
+                write!(
+                    f,
+                    "Sampler requires mipmaps but the texture has no generated mipmaps"
+                )
             }
         }
     }

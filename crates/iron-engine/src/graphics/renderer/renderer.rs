@@ -12,6 +12,7 @@ use crate::{
         geometry::{Mesh, MeshResource, VertexArray, VertexArrayResource},
         materials::{Material, MaterialId, MaterialResource},
         resources::{RendererId, ResourceStorage},
+        samplers::{Sampler, SamplerId, SamplerResource},
         shaders::{Shader, ShaderId, ShaderResource, UniformValue},
         textures::{Texture2D, TextureId, TextureResource},
     },
@@ -41,6 +42,8 @@ pub(crate) struct Renderer {
     textures: ResourceStorage<Texture2D, TextureResource>,
     texture_bindings: Vec<Option<TextureId>>,
     active_texture_unit: u32,
+    samplers: ResourceStorage<Sampler, SamplerResource>,
+    sampler_bindings: Vec<Option<SamplerId>>,
 }
 
 impl Renderer {
@@ -53,7 +56,10 @@ impl Renderer {
 
         let capabilities = GraphicsCapabilities::detect(&gl);
 
-        let texture_bindings = vec![None; capabilities.max_combined_texture_image_units as usize];
+        let texture_unit_count = capabilities.max_combined_texture_image_units as usize;
+
+        let texture_bindings = vec![None; texture_unit_count];
+        let sampler_bindings = vec![None; texture_unit_count];
 
         unsafe {
             gl.active_texture(glow::TEXTURE0);
@@ -78,6 +84,8 @@ impl Renderer {
             textures: ResourceStorage::new(owner),
             texture_bindings,
             active_texture_unit: 0,
+            samplers: ResourceStorage::new(owner),
+            sampler_bindings,
         }
     }
 
@@ -104,6 +112,7 @@ impl Renderer {
             }
 
             self.gl.clear_color(r, g, b, a);
+
             self.gl
                 .clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
 
@@ -179,6 +188,12 @@ impl Renderer {
             buffer.destroy(&self.gl);
         }
 
+        for sampler in self.samplers.drain() {
+            sampler.destroy(&self.gl);
+        }
+
+        self.sampler_bindings.fill(None);
+
         for texture in self.textures.drain() {
             texture.destroy(&self.gl);
         }
@@ -196,6 +211,7 @@ impl Renderer {
         }
 
         self.debug.check_errors(&self.gl, "Renderer shutdown");
+
         self.debug.shutdown(&self.gl);
     }
 
