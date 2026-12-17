@@ -166,6 +166,10 @@ impl Texture2D {
             gl.delete_texture(self.texture);
         }
     }
+
+    pub(crate) fn handle(&self) -> glow::NativeTexture {
+        self.texture
+    }
 }
 
 #[cfg(test)]

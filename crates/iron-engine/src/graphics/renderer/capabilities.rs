@@ -42,6 +42,9 @@ pub struct GraphicsCapabilities {
     pub max_combined_texture_image_units: u32,
     pub max_fragment_texture_image_units: u32,
     pub max_cubemap_size: u32,
+    pub max_renderbuffer_size: u32,
+    pub max_color_attachments: u32,
+    pub max_draw_buffers: u32,
 }
 
 impl GraphicsCapabilities {
@@ -87,6 +90,14 @@ impl GraphicsCapabilities {
             let max_cubemap_size =
                 gl.get_parameter_i32(glow::MAX_CUBE_MAP_TEXTURE_SIZE).max(0) as u32;
 
+            let max_renderbuffer_size =
+                gl.get_parameter_i32(glow::MAX_RENDERBUFFER_SIZE).max(0) as u32;
+
+            let max_color_attachments =
+                gl.get_parameter_i32(glow::MAX_COLOR_ATTACHMENTS).max(0) as u32;
+
+            let max_draw_buffers = gl.get_parameter_i32(glow::MAX_DRAW_BUFFERS).max(0) as u32;
+
             Self {
                 version,
                 vendor: gl.get_parameter_string(glow::VENDOR),
@@ -106,6 +117,9 @@ impl GraphicsCapabilities {
                     .get_parameter_i32(glow::MAX_TEXTURE_IMAGE_UNITS)
                     .max(0) as u32,
                 max_cubemap_size,
+                max_renderbuffer_size,
+                max_color_attachments,
+                max_draw_buffers,
             }
         }
     }

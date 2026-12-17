@@ -1,5 +1,6 @@
 pub mod buffers;
 pub mod camera;
+pub mod framebuffers;
 pub mod geometry;
 pub mod lighting;
 pub mod materials;
@@ -55,3 +56,8 @@ pub use models::{
 pub use textures::{CubemapFace, CubemapId, CubemapResource};
 
 pub use skybox::Skybox;
+
+pub use framebuffers::{
+    FramebufferConfig, FramebufferId, FramebufferResource, RenderbufferFormat, RenderbufferId,
+    RenderbufferResource,
+};

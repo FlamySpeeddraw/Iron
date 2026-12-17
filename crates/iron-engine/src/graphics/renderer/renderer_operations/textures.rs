@@ -185,6 +185,14 @@ impl Renderer {
             return Err(EngineError::AssetManagedResource);
         }
 
+        if self
+            .framebuffers
+            .values()
+            .any(|framebuffer| framebuffer.uses_texture(id))
+        {
+            return Err(EngineError::ResourceInUse);
+        }
+
         self.destroy_texture(id)
     }
 

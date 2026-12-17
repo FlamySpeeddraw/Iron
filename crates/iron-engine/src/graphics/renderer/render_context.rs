@@ -49,13 +49,7 @@ impl<'a> RenderContext<'a> {
     }
 
     pub fn aspect_ratio(&self) -> f32 {
-        let (width, height) = self.framebuffer_size();
-
-        if width <= 0 || height <= 0 {
-            return 1.0;
-        }
-
-        width as f32 / height as f32
+        self.render_target_aspect_ratio().unwrap_or(1.0)
     }
 
     pub fn set_viewport(&mut self, x: i32, y: i32, width: i32, height: i32) {

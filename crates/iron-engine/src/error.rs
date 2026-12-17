@@ -153,6 +153,20 @@ pub enum EngineError {
         width: u32,
         height: u32,
     },
+    FramebufferCreation(String),
+    RenderbufferCreation(String),
+    IncompleteFramebuffer(u32),
+    EmptyFramebuffer,
+    DuplicateFramebufferAttachment,
+    FramebufferAttachmentSizeMismatch,
+    InvalidFramebufferDimensions {
+        width: u32,
+        height: u32,
+    },
+    TooManyColorAttachments {
+        requested: usize,
+        maximum: usize,
+    },
 }
 
 impl fmt::Display for EngineError {
@@ -509,6 +523,42 @@ impl fmt::Display for EngineError {
                     f,
                     "Invalid cubemap face {:?} dimensions: expected {}x{}, received {}x{}",
                     face, expected, expected, width, height,
+                )
+            }
+
+            Self::FramebufferCreation(message) => {
+                write!(f, "Framebuffer creation failed: {}", message)
+            }
+
+            Self::RenderbufferCreation(message) => {
+                write!(f, "Renderbuffer creation failed: {}", message)
+            }
+
+            Self::IncompleteFramebuffer(status) => {
+                write!(f, "Incomplete framebuffer: 0x{:04X}", status)
+            }
+
+            Self::EmptyFramebuffer => {
+                write!(f, "Framebuffer has no attachments")
+            }
+
+            Self::DuplicateFramebufferAttachment => {
+                write!(f, "Duplicate framebuffer attachment")
+            }
+
+            Self::FramebufferAttachmentSizeMismatch => {
+                write!(f, "Framebuffer attachment dimensions mismatch")
+            }
+
+            Self::InvalidFramebufferDimensions { width, height } => {
+                write!(f, "Invalid framebuffer dimensions: {}x{}", width, height,)
+            }
+
+            Self::TooManyColorAttachments { requested, maximum } => {
+                write!(
+                    f,
+                    "Too many color attachments: requested {}, maximum {}",
+                    requested, maximum,
                 )
             }
         }

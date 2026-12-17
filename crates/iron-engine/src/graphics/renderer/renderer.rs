@@ -19,6 +19,10 @@ use crate::{
     },
 };
 
+use crate::graphics::framebuffers::{
+    Framebuffer, FramebufferId, FramebufferResource, Renderbuffer, RenderbufferResource,
+};
+
 use crate::graphics::textures::{CubemapId, CubemapResource, TextureCube};
 
 use crate::assets::AssetManager;
@@ -53,6 +57,9 @@ pub(crate) struct Renderer {
     assets: AssetManager,
     cubemaps: ResourceStorage<TextureCube, CubemapResource>,
     cubemap_bindings: Vec<Option<CubemapId>>,
+    framebuffers: ResourceStorage<Framebuffer, FramebufferResource>,
+    renderbuffers: ResourceStorage<Renderbuffer, RenderbufferResource>,
+    active_framebuffer: Option<FramebufferId>,
 }
 
 impl Renderer {
@@ -100,6 +107,9 @@ impl Renderer {
             assets: AssetManager::new(),
             cubemaps: ResourceStorage::new(owner),
             cubemap_bindings: vec![None; texture_unit_count],
+            framebuffers: ResourceStorage::new(owner),
+            renderbuffers: ResourceStorage::new(owner),
+            active_framebuffer: None,
         }
     }
 
@@ -138,6 +148,13 @@ impl Renderer {
 
     pub(crate) fn begin_frame(&mut self, width: i32, height: i32) {
         self.poll_shader_hot_reload();
+
+        unsafe {
+            self.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        }
+
+        self.active_framebuffer = None;
+
         self.set_viewport(0, 0, width, height);
         self.clear();
     }
@@ -209,6 +226,20 @@ impl Renderer {
         }
 
         self.sampler_bindings.fill(None);
+
+        unsafe {
+            self.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        }
+
+        self.active_framebuffer = None;
+
+        for framebuffer in self.framebuffers.drain() {
+            framebuffer.destroy(&self.gl);
+        }
+
+        for renderbuffer in self.renderbuffers.drain() {
+            renderbuffer.destroy(&self.gl);
+        }
 
         for texture in self.textures.drain() {
             texture.destroy(&self.gl);

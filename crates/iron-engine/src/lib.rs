@@ -58,3 +58,5 @@ pub use scene::{
 pub use graphics::{CubemapFace, CubemapId};
 
 pub use graphics::Skybox;
+
+pub use graphics::{FramebufferConfig, FramebufferId, RenderbufferFormat, RenderbufferId};
