@@ -185,6 +185,14 @@ impl Renderer {
             return Err(EngineError::InvalidGraphicsResource);
         }
 
+        if self
+            .materials
+            .values()
+            .any(|material| material.uses_texture(id))
+        {
+            return Err(EngineError::ResourceInUse);
+        }
+
         self.check_gl_error()?;
 
         let texture = self

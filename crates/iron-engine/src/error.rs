@@ -117,6 +117,12 @@ pub enum EngineError {
     TextureSizeOverflow,
     SamplerCreation(String),
     IncompatibleTextureSampler,
+    MaterialTextureUnitConflict {
+        unit: u32,
+    },
+    MaterialParameterConflict {
+        name: String,
+    },
 }
 
 impl fmt::Display for EngineError {
@@ -381,6 +387,17 @@ impl fmt::Display for EngineError {
                     f,
                     "Sampler requires mipmaps but the texture has no generated mipmaps"
                 )
+            }
+
+            Self::MaterialTextureUnitConflict { unit } => {
+                write!(
+                    f,
+                    "Texture unit {unit} is already used by another material texture"
+                )
+            }
+
+            Self::MaterialParameterConflict { name } => {
+                write!(f, "Material parameter '{name}' is already defined")
             }
         }
     }

@@ -30,7 +30,7 @@ pub use shaders::{
     ShaderId, ShaderResource, UniformBlockInfo, UniformInfo, UniformType, UniformValue,
 };
 
-pub use materials::{MaterialId, MaterialResource};
+pub use materials::{MaterialId, MaterialResource, MaterialTexture};
 
 pub use camera::{
     Camera, CameraController, FpsCameraBindings, FpsCameraConfig, FpsCameraController, Projection,

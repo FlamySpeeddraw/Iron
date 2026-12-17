@@ -15,3 +15,5 @@ mod drawing;
 mod textures;
 
 mod samplers;
+
+mod material_textures;

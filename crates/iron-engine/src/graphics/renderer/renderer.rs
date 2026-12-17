@@ -10,7 +10,7 @@ use crate::{
             UniformBufferId, UniformBufferResource, VertexBuffer, VertexBufferResource,
         },
         geometry::{Mesh, MeshResource, VertexArray, VertexArrayResource},
-        materials::{Material, MaterialId, MaterialResource},
+        materials::{Material, MaterialId, MaterialResource, MaterialTexture},
         resources::{RendererId, ResourceStorage},
         samplers::{Sampler, SamplerId, SamplerResource},
         shaders::{Shader, ShaderId, ShaderResource, UniformValue},
@@ -261,6 +261,16 @@ impl Renderer {
             .map(|(name, value)| (name.clone(), *value))
             .collect();
 
+        let textures: Vec<(String, MaterialTexture)> = material
+            .textures()
+            .iter()
+            .map(|(name, binding)| (name.clone(), *binding))
+            .collect();
+
+        for (_, binding) in &textures {
+            self.validate_material_texture(*binding)?;
+        }
+
         {
             let shader = self
                 .shaders
@@ -270,6 +280,14 @@ impl Renderer {
             for (name, value) in &uniforms {
                 shader.validate_uniform_value(&self.gl, name, value)?;
             }
+
+            for (name, binding) in &textures {
+                shader.validate_uniform_value(
+                    &self.gl,
+                    name,
+                    &UniformValue::Int(binding.unit as i32),
+                )?;
+            }
         }
 
         self.bind_shader(shader_id)?;
@@ -277,6 +295,22 @@ impl Renderer {
 
         for (name, value) in uniforms {
             self.set_uniform(shader_id, &name, value)?;
+        }
+
+        for (name, binding) in textures {
+            match binding.sampler {
+                Some(sampler) => {
+                    self.bind_texture_with_sampler(binding.texture, sampler, binding.unit)?;
+                }
+
+                None => {
+                    self.unbind_sampler(binding.unit)?;
+
+                    self.bind_texture(binding.texture, binding.unit)?;
+                }
+            }
+
+            self.set_uniform(shader_id, &name, UniformValue::Int(binding.unit as i32))?;
         }
 
         Ok(shader_id)

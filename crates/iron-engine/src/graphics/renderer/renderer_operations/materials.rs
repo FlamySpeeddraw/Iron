@@ -62,6 +62,12 @@ impl Renderer {
             .get_mut(id)
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
+        if material.texture(name).is_some() {
+            return Err(EngineError::MaterialParameterConflict {
+                name: name.to_owned(),
+            });
+        }
+
         material.set_uniform(name, value);
 
         Ok(())

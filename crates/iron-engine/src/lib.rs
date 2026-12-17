@@ -39,3 +39,5 @@ pub use graphics::{
 };
 
 pub use graphics::{SamplerConfig, SamplerId};
+
+pub use graphics::MaterialTexture;

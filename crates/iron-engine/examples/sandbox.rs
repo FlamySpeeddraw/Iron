@@ -1,13 +1,25 @@
 use engine::{
     Camera, CameraController, CullMode, CursorMode, Engine, EngineError, EngineResult,
-    FpsCameraController, Key, MeshId, RenderState, SamplerConfig, SamplerId, ShaderId,
-    TextureConfig, TextureFormat, TextureId, Transform, Vector3, VertexAttribute, VertexLayout,
-    Window, WindowConfig, WindowHandler,
+    FpsCameraController, Key, MaterialId, MeshId, RenderState, SamplerConfig, ShaderId,
+    TextureConfig, TextureFormat, Transform, Vector3, VertexAttribute, VertexLayout, Window,
+    WindowConfig, WindowHandler,
 };
 
-const VERTEX_SHADER: &str = include_str!("../assets/shaders/texture.vert.glsl");
+const VERTEX_SHADER: &str = include_str!("../assets/shaders/material.vert.glsl");
 
-const FRAGMENT_SHADER: &str = include_str!("../assets/shaders/texture.frag.glsl");
+const FRAGMENT_SHADER: &str = include_str!("../assets/shaders/material.frag.glsl");
+
+const COLORS: [[f32; 4]; 9] = [
+    [1.0, 0.25, 0.25, 1.0],
+    [0.25, 1.0, 0.25, 1.0],
+    [0.25, 0.45, 1.0, 1.0],
+    [1.0, 0.85, 0.2, 1.0],
+    [0.65, 0.25, 1.0, 1.0],
+    [0.2, 1.0, 1.0, 1.0],
+    [1.0, 0.45, 0.15, 1.0],
+    [1.0, 1.0, 1.0, 1.0],
+    [1.0, 0.25, 0.65, 1.0],
+];
 
 fn checkerboard(width: u32, height: u32, cell_size: u32) -> Vec<u8> {
     let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
@@ -17,7 +29,7 @@ fn checkerboard(width: u32, height: u32, cell_size: u32) -> Vec<u8> {
             let value = if (x / cell_size + y / cell_size) % 2 == 0 {
                 230
             } else {
-                45
+                65
             };
 
             pixels.extend_from_slice(&[value, value, value, 255]);
@@ -56,6 +68,7 @@ fn cube_geometry() -> (Vec<f32>, Vec<u32>) {
     for (face_index, face) in faces.iter().enumerate() {
         for (corner, uv) in face.iter().zip(uvs.iter()) {
             vertices.extend_from_slice(&positions[*corner]);
+
             vertices.extend_from_slice(uv);
         }
 
@@ -67,22 +80,26 @@ fn cube_geometry() -> (Vec<f32>, Vec<u32>) {
     (vertices, indices)
 }
 
-struct SamplerWindow {
+struct MaterialObject {
+    material: MaterialId,
+    transform: Transform,
+}
+
+struct TexturedMaterialWindow {
     shader: Option<ShaderId>,
     mesh: Option<MeshId>,
-    texture: Option<TextureId>,
-    samplers: Option<[SamplerId; 3]>,
+    objects: Vec<MaterialObject>,
     camera: Camera,
     controller: FpsCameraController,
-    transforms: [Transform; 3],
     rotating: bool,
 }
 
-impl Default for SamplerWindow {
+impl Default for TexturedMaterialWindow {
     fn default() -> Self {
         let mut camera = Camera::default();
 
-        camera.set_position(Vector3::new(0.0, 1.5, 5.0));
+        camera.set_position(Vector3::new(0.0, 5.0, 8.0));
+
         camera.look_at(Vector3::ZERO, Vector3::UP);
 
         let mut controller = FpsCameraController::default();
@@ -92,21 +109,15 @@ impl Default for SamplerWindow {
         Self {
             shader: None,
             mesh: None,
-            texture: None,
-            samplers: None,
+            objects: Vec::new(),
             camera,
             controller,
-            transforms: [
-                Transform::from_position(Vector3::new(-1.5, 0.0, 0.0)),
-                Transform::IDENTITY,
-                Transform::from_position(Vector3::new(1.5, 0.0, 0.0)),
-            ],
             rotating: true,
         }
     }
 }
 
-impl WindowHandler for SamplerWindow {
+impl WindowHandler for TexturedMaterialWindow {
     fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
         window.set_cursor_mode(CursorMode::Disabled);
 
@@ -134,7 +145,7 @@ impl WindowHandler for SamplerWindow {
 
         let mesh = ctx.create_mesh(&vertices, &indices, &layout)?;
 
-        let pixels = checkerboard(256, 256, 4);
+        let pixels = checkerboard(256, 256, 32);
 
         let texture = ctx.create_texture_2d(
             256,
@@ -144,25 +155,41 @@ impl WindowHandler for SamplerWindow {
             TextureConfig::default(),
         )?;
 
-        let samplers = [
-            ctx.create_sampler(SamplerConfig::nearest())?,
-            ctx.create_sampler(SamplerConfig::linear())?,
-            ctx.create_sampler(SamplerConfig::linear_mipmap())?,
-        ];
+        let sampler = ctx.create_sampler(SamplerConfig::linear_mipmap())?;
 
-        ctx.set_uniform_int(shader, "uTexture", 0)?;
-
-        ctx.set_render_state(RenderState {
+        let state = RenderState {
             cull_mode: CullMode::Back,
             depth_test: true,
             depth_write: true,
             ..RenderState::default()
-        });
+        };
+
+        for (index, color) in COLORS.iter().enumerate() {
+            let material = ctx.create_material(shader)?;
+
+            ctx.set_material_render_state(material, state)?;
+
+            ctx.set_material_texture(material, "uAlbedo", texture, Some(sampler), 0)?;
+
+            ctx.set_material_vec4(material, "uTint", *color)?;
+
+            let tiling = (index % 3 + 1) as f32;
+
+            ctx.set_material_vec2(material, "uTiling", [tiling, tiling])?;
+
+            let x = (index % 3) as f32 - 1.0;
+            let z = (index / 3) as f32 - 1.0;
+
+            let transform = Transform::from_position(Vector3::new(x * 2.0, 0.0, z * 2.0));
+
+            self.objects.push(MaterialObject {
+                material,
+                transform,
+            });
+        }
 
         self.shader = Some(shader);
         self.mesh = Some(mesh);
-        self.texture = Some(texture);
-        self.samplers = Some(samplers);
 
         Ok(())
     }
@@ -172,14 +199,11 @@ impl WindowHandler for SamplerWindow {
 
         let mesh = self.mesh.ok_or(EngineError::InvalidGraphicsResource)?;
 
-        let texture = self.texture.ok_or(EngineError::InvalidGraphicsResource)?;
-
-        let samplers = self.samplers.ok_or(EngineError::InvalidGraphicsResource)?;
-
         let delta_time = delta_time.min(0.1);
 
         if window.input().is_key_pressed(Key::Escape) {
             window.close();
+
             return Ok(());
         }
 
@@ -197,7 +221,7 @@ impl WindowHandler for SamplerWindow {
         }
 
         if window.input().is_key_pressed(Key::F1) {
-            self.camera.set_position(Vector3::new(0.0, 1.5, 5.0));
+            self.camera.set_position(Vector3::new(0.0, 5.0, 8.0));
 
             self.camera.look_at(Vector3::ZERO, Vector3::UP);
 
@@ -210,9 +234,10 @@ impl WindowHandler for SamplerWindow {
         }
 
         if self.rotating {
-            for transform in &mut self.transforms {
-                transform.rotate_y(delta_time * 0.5);
-                transform.rotate_x(delta_time * 0.2);
+            for object in &mut self.objects {
+                object.transform.rotate_y(delta_time * 0.5);
+
+                object.transform.rotate_x(delta_time * 0.2);
             }
         }
 
@@ -230,12 +255,10 @@ impl WindowHandler for SamplerWindow {
             self.camera.projection_matrix().to_array(),
         )?;
 
-        for (transform, sampler) in self.transforms.iter().zip(samplers) {
-            ctx.bind_texture_with_sampler(texture, sampler, 0)?;
+        for object in &self.objects {
+            ctx.set_uniform_mat4(shader, "uModel", object.transform.to_matrix().to_array())?;
 
-            ctx.set_uniform_mat4(shader, "uModel", transform.to_matrix().to_array())?;
-
-            ctx.draw_mesh(mesh, shader)?;
+            ctx.draw_mesh_with_material(mesh, object.material)?;
         }
 
         Ok(())
@@ -247,11 +270,11 @@ fn main() -> EngineResult<()> {
 
     engine.create_window(
         WindowConfig {
-            title: "Iron Engine - Textures Samplers".into(),
+            title: "Iron Engine - Textured Materials".into(),
             clear_color: [0.08, 0.08, 0.1, 1.0],
             ..Default::default()
         },
-        SamplerWindow::default(),
+        TexturedMaterialWindow::default(),
     )?;
     engine.run(|_dt| {})?;
 
