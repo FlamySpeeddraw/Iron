@@ -78,6 +78,10 @@ impl SceneRenderer {
             ctx.draw_model(model.model)?;
         }
 
+        if let Some(skybox) = scene.skybox() {
+            skybox.render(ctx, &camera)?;
+        }
+
         Ok(())
     }
 

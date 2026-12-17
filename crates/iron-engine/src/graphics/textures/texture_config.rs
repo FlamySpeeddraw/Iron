@@ -92,6 +92,26 @@ impl TextureConfig {
     pub const fn is_valid(&self) -> bool {
         self.generate_mipmaps || !self.min_filter.uses_mipmaps()
     }
+
+    pub const fn cubemap() -> Self {
+        Self {
+            min_filter: TextureMinFilter::Linear,
+            mag_filter: TextureMagFilter::Linear,
+            wrap_s: TextureWrap::ClampToEdge,
+            wrap_t: TextureWrap::ClampToEdge,
+            generate_mipmaps: false,
+        }
+    }
+
+    pub const fn cubemap_mipmap() -> Self {
+        Self {
+            min_filter: TextureMinFilter::LinearMipmapLinear,
+            mag_filter: TextureMagFilter::Linear,
+            wrap_s: TextureWrap::ClampToEdge,
+            wrap_t: TextureWrap::ClampToEdge,
+            generate_mipmaps: true,
+        }
+    }
 }
 
 #[cfg(test)]

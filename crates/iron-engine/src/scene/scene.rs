@@ -9,6 +9,8 @@ use super::{
     entity_id::SceneId,
 };
 
+use crate::Skybox;
+
 pub struct Scene {
     id: SceneId,
     name: String,
@@ -17,6 +19,7 @@ pub struct Scene {
     active_camera: Option<EntityId>,
     ambient_color: Vector3,
     ambient_intensity: f32,
+    skybox: Option<Skybox>,
 }
 
 impl Scene {
@@ -33,7 +36,24 @@ impl Scene {
             active_camera: None,
             ambient_color: Vector3::ONE,
             ambient_intensity: 0.15,
+            skybox: None,
         }
+    }
+
+    pub fn skybox(&self) -> Option<&Skybox> {
+        self.skybox.as_ref()
+    }
+
+    pub fn skybox_mut(&mut self) -> Option<&mut Skybox> {
+        self.skybox.as_mut()
+    }
+
+    pub fn set_skybox(&mut self, skybox: Skybox) -> Option<Skybox> {
+        self.skybox.replace(skybox)
+    }
+
+    pub fn remove_skybox(&mut self) -> Option<Skybox> {
+        self.skybox.take()
     }
 
     pub fn name(&self) -> &str {

@@ -21,3 +21,5 @@ mod material_textures;
 mod models;
 
 mod assets;
+
+mod cubemaps;

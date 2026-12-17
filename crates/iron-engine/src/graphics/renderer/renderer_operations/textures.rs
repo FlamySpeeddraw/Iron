@@ -105,7 +105,7 @@ impl Renderer {
         Ok(())
     }
 
-    fn activate_texture_unit(&mut self, unit: u32) -> EngineResult<()> {
+    pub(in super::super) fn activate_texture_unit(&mut self, unit: u32) -> EngineResult<()> {
         self.validate_texture_unit(unit)?;
 
         if self.active_texture_unit == unit {

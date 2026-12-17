@@ -41,6 +41,7 @@ pub struct GraphicsCapabilities {
     pub max_texture_size: u32,
     pub max_combined_texture_image_units: u32,
     pub max_fragment_texture_image_units: u32,
+    pub max_cubemap_size: u32,
 }
 
 impl GraphicsCapabilities {
@@ -83,6 +84,9 @@ impl GraphicsCapabilities {
                 0
             };
 
+            let max_cubemap_size =
+                gl.get_parameter_i32(glow::MAX_CUBE_MAP_TEXTURE_SIZE).max(0) as u32;
+
             Self {
                 version,
                 vendor: gl.get_parameter_string(glow::VENDOR),
@@ -101,6 +105,7 @@ impl GraphicsCapabilities {
                 max_fragment_texture_image_units: gl
                     .get_parameter_i32(glow::MAX_TEXTURE_IMAGE_UNITS)
                     .max(0) as u32,
+                max_cubemap_size,
             }
         }
     }

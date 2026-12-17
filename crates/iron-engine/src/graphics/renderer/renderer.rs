@@ -19,6 +19,8 @@ use crate::{
     },
 };
 
+use crate::graphics::textures::{CubemapId, CubemapResource, TextureCube};
+
 use crate::assets::AssetManager;
 
 use super::{capabilities::GraphicsCapabilities, debug::DebugOutput, render_state::RenderState};
@@ -49,6 +51,8 @@ pub(crate) struct Renderer {
     sampler_bindings: Vec<Option<SamplerId>>,
     models: ResourceStorage<Model, ModelResource>,
     assets: AssetManager,
+    cubemaps: ResourceStorage<TextureCube, CubemapResource>,
+    cubemap_bindings: Vec<Option<CubemapId>>,
 }
 
 impl Renderer {
@@ -68,6 +72,7 @@ impl Renderer {
 
         unsafe {
             gl.active_texture(glow::TEXTURE0);
+            gl.enable(glow::TEXTURE_CUBE_MAP_SEAMLESS);
         }
 
         Self {
@@ -93,6 +98,8 @@ impl Renderer {
             sampler_bindings,
             models: ResourceStorage::new(owner),
             assets: AssetManager::new(),
+            cubemaps: ResourceStorage::new(owner),
+            cubemap_bindings: vec![None; texture_unit_count],
         }
     }
 
@@ -214,6 +221,12 @@ impl Renderer {
         }
 
         self.active_texture_unit = 0;
+
+        for cubemap in self.cubemaps.drain() {
+            cubemap.destroy(&self.gl);
+        }
+
+        self.cubemap_bindings.fill(None);
 
         for shader in self.shaders.drain() {
             shader.destroy(&self.gl);

@@ -8,6 +8,7 @@ pub mod renderer;
 pub mod resources;
 pub mod samplers;
 pub mod shaders;
+pub mod skybox;
 pub mod textures;
 
 pub(crate) use renderer::Renderer;
@@ -50,3 +51,7 @@ pub use lighting::{DirectionalLight, LightAttenuation, PointLight, SpotLight};
 pub use models::{
     ModelData, ModelId, ModelMaterialData, ModelMeshData, ModelResource, ModelVertex, ObjLoader,
 };
+
+pub use textures::{CubemapFace, CubemapId, CubemapResource};
+
+pub use skybox::Skybox;

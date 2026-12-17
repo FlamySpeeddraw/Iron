@@ -54,3 +54,7 @@ pub use scene::{
     CameraComponent, Entity, EntityId, LightComponent, ModelComponent, Scene, SceneRenderer,
     TransformComponent,
 };
+
+pub use graphics::{CubemapFace, CubemapId};
+
+pub use graphics::Skybox;

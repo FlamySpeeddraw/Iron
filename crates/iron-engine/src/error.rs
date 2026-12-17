@@ -1,6 +1,6 @@
 use std::{fmt, path::PathBuf};
 
-use crate::graphics::shaders::UniformType;
+use crate::{CubemapFace, graphics::shaders::UniformType};
 
 #[derive(Debug)]
 pub enum EngineError {
@@ -142,6 +142,17 @@ pub enum EngineError {
     SceneCameraNotFound,
     InvalidSceneCameraTransform,
     InvalidSceneTransform,
+    InvalidCubemapFaceData {
+        face: CubemapFace,
+        expected: usize,
+        received: usize,
+    },
+    InvalidCubemapFaceDimensions {
+        face: CubemapFace,
+        expected: u32,
+        width: u32,
+        height: u32,
+    },
 }
 
 impl fmt::Display for EngineError {
@@ -474,6 +485,31 @@ impl fmt::Display for EngineError {
 
             Self::InvalidSceneTransform => {
                 write!(f, "Invalid scene transform")
+            }
+
+            Self::InvalidCubemapFaceData {
+                face,
+                expected,
+                received,
+            } => {
+                write!(
+                    f,
+                    "Invalid cubemap face {:?} data: expected {} bytes, received {}",
+                    face, expected, received,
+                )
+            }
+
+            Self::InvalidCubemapFaceDimensions {
+                face,
+                expected,
+                width,
+                height,
+            } => {
+                write!(
+                    f,
+                    "Invalid cubemap face {:?} dimensions: expected {}x{}, received {}x{}",
+                    face, expected, expected, width, height,
+                )
             }
         }
     }

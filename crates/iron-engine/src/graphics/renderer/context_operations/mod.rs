@@ -23,3 +23,5 @@ mod lighting;
 mod models;
 
 mod assets;
+
+mod cubemaps;
