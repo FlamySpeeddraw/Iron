@@ -17,3 +17,5 @@ mod textures;
 mod samplers;
 
 mod material_textures;
+
+mod lighting;

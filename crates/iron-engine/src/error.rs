@@ -123,6 +123,8 @@ pub enum EngineError {
     MaterialParameterConflict {
         name: String,
     },
+    InvalidLightConfiguration,
+    InvalidNormalMatrix,
 }
 
 impl fmt::Display for EngineError {
@@ -398,6 +400,14 @@ impl fmt::Display for EngineError {
 
             Self::MaterialParameterConflict { name } => {
                 write!(f, "Material parameter '{name}' is already defined")
+            }
+
+            Self::InvalidLightConfiguration => {
+                write!(f, "Invalid light configuration")
+            }
+
+            Self::InvalidNormalMatrix => {
+                write!(f, "Unable to compute a valid normal matrix")
             }
         }
     }

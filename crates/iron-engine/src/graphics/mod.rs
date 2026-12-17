@@ -1,6 +1,7 @@
 pub mod buffers;
 pub mod camera;
 pub mod geometry;
+pub mod lighting;
 pub mod materials;
 pub mod renderer;
 pub mod resources;
@@ -42,3 +43,5 @@ pub use textures::{
 };
 
 pub use samplers::{SamplerConfig, SamplerId, SamplerResource};
+
+pub use lighting::{DirectionalLight, LightAttenuation, PointLight, SpotLight};

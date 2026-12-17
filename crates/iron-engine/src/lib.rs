@@ -41,3 +41,5 @@ pub use graphics::{
 pub use graphics::{SamplerConfig, SamplerId};
 
 pub use graphics::MaterialTexture;
+
+pub use graphics::{DirectionalLight, LightAttenuation, PointLight, SpotLight};
