@@ -103,12 +103,20 @@ impl Renderer {
         }
     }
 
-    pub(crate) fn delete_model(&mut self, id: ModelId) -> EngineResult<()> {
+    pub(in super::super) fn destroy_model(&mut self, id: ModelId) -> EngineResult<()> {
         let model = self
             .models
             .remove(id)
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
         self.destroy_model_resources(model)
+    }
+
+    pub(crate) fn delete_model(&mut self, id: ModelId) -> EngineResult<()> {
+        if self.assets.models.contains(id) {
+            return Err(EngineError::AssetManagedResource);
+        }
+
+        self.destroy_model(id)
     }
 }

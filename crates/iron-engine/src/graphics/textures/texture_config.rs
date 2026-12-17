@@ -57,7 +57,7 @@ impl TextureWrap {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TextureConfig {
     pub min_filter: TextureMinFilter,
     pub mag_filter: TextureMagFilter,

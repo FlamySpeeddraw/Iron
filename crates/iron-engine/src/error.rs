@@ -130,6 +130,13 @@ pub enum EngineError {
         source: tobj::LoadError,
     },
     InvalidModelData,
+    AssetPath {
+        path: std::path::PathBuf,
+        source: std::io::Error,
+    },
+    AssetNotFound,
+    AssetReferenceOverflow,
+    AssetManagedResource,
 }
 
 impl fmt::Display for EngineError {
@@ -422,6 +429,27 @@ impl fmt::Display for EngineError {
             Self::InvalidModelData => {
                 write!(f, "Invalid model data")
             }
+
+            Self::AssetPath { path, source } => {
+                write!(
+                    f,
+                    "Unable to resolve asset path '{}': {}",
+                    path.display(),
+                    source,
+                )
+            }
+
+            Self::AssetNotFound => {
+                write!(f, "Asset not found")
+            }
+
+            Self::AssetReferenceOverflow => {
+                write!(f, "Asset reference count overflow")
+            }
+
+            Self::AssetManagedResource => {
+                write!(f, "Resource is managed by the asset manager",)
+            }
         }
     }
 }
@@ -431,6 +459,7 @@ impl std::error::Error for EngineError {
         match self {
             Self::ShaderFileRead { source, .. } => Some(source),
             Self::TextureImageLoad { source, .. } => Some(source),
+            Self::AssetPath { source, .. } => Some(source),
             _ => None,
         }
     }

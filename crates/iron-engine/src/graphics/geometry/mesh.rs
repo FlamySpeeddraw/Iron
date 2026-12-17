@@ -31,10 +31,6 @@ impl Mesh {
         }
     }
 
-    pub(crate) fn vertex_buffer(&self) -> VertexBufferId {
-        self.vertex_buffer
-    }
-
     pub(crate) fn vertex_array(&self) -> VertexArrayId {
         self.vertex_array
     }

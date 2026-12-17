@@ -181,6 +181,14 @@ impl Renderer {
     }
 
     pub(crate) fn delete_texture(&mut self, id: TextureId) -> EngineResult<()> {
+        if self.assets.textures.contains(id) {
+            return Err(EngineError::AssetManagedResource);
+        }
+
+        self.destroy_texture(id)
+    }
+
+    pub(in super::super) fn destroy_texture(&mut self, id: TextureId) -> EngineResult<()> {
         if self.textures.get(id).is_none() {
             return Err(EngineError::InvalidGraphicsResource);
         }

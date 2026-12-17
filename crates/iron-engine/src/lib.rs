@@ -1,5 +1,6 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
+pub mod assets;
 pub mod core;
 pub mod graphics;
 pub mod input;
@@ -45,3 +46,5 @@ pub use graphics::MaterialTexture;
 pub use graphics::{DirectionalLight, LightAttenuation, PointLight, SpotLight};
 
 pub use graphics::{ModelData, ModelId, ModelMaterialData, ModelMeshData, ModelVertex, ObjLoader};
+
+pub use assets::AssetStatistics;

@@ -99,7 +99,7 @@ impl Renderer {
         Ok(())
     }
 
-    pub(crate) fn delete_sampler(&mut self, id: SamplerId) -> EngineResult<()> {
+    pub(in super::super) fn destroy_sampler(&mut self, id: SamplerId) -> EngineResult<()> {
         if self.samplers.get(id).is_none() {
             return Err(EngineError::InvalidGraphicsResource);
         }
@@ -128,6 +128,14 @@ impl Renderer {
         }
 
         self.check_gl_error()
+    }
+
+    pub(crate) fn delete_sampler(&mut self, id: SamplerId) -> EngineResult<()> {
+        if self.assets.samplers.contains(id) {
+            return Err(EngineError::AssetManagedResource);
+        }
+
+        self.destroy_sampler(id)
     }
 
     pub(crate) fn bind_texture_with_sampler(

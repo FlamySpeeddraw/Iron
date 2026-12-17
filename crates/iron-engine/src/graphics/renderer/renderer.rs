@@ -19,6 +19,8 @@ use crate::{
     },
 };
 
+use crate::assets::AssetManager;
+
 use super::{capabilities::GraphicsCapabilities, debug::DebugOutput, render_state::RenderState};
 
 #[path = "renderer_operations/mod.rs"]
@@ -46,6 +48,7 @@ pub(crate) struct Renderer {
     samplers: ResourceStorage<Sampler, SamplerResource>,
     sampler_bindings: Vec<Option<SamplerId>>,
     models: ResourceStorage<Model, ModelResource>,
+    assets: AssetManager,
 }
 
 impl Renderer {
@@ -89,6 +92,7 @@ impl Renderer {
             samplers: ResourceStorage::new(owner),
             sampler_bindings,
             models: ResourceStorage::new(owner),
+            assets: AssetManager::new(),
         }
     }
 
@@ -143,6 +147,7 @@ impl Renderer {
             self.gl.bind_buffer(glow::ARRAY_BUFFER, None);
         }
 
+        self.assets.clear();
         self.models.drain().for_each(drop);
         self.materials.drain().for_each(drop);
 

@@ -1,110 +1,182 @@
 use engine::{
     Camera, CameraController, CursorMode, DirectionalLight, Engine, EngineError, EngineResult,
-    FpsCameraController, Key, LightAttenuation, ModelData, ModelId, PointLight, ShaderId,
-    SpotLight, Transform, Vector3, Window, WindowConfig, WindowHandler,
+    FpsCameraController, Key, ModelId, PointLight, ShaderId, SpotLight, Transform, Vector3, Window,
+    WindowConfig, WindowHandler,
 };
 
-const VERTEX_SHADER: &str = include_str!("../assets/shaders/lighting.vert.glsl");
+const VERTEX_SHADER: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/assets/shaders/lighting.vert.glsl",
+);
 
-const FRAGMENT_SHADER: &str = include_str!("../assets/shaders/lighting.frag.glsl");
+const FRAGMENT_SHADER: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/assets/shaders/lighting.frag.glsl",
+);
 
 const MODEL_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/models/demo.obj",);
 
-struct ModelWindow {
+struct SceneObject {
+    model: ModelId,
+    transform: Transform,
+}
+
+struct AssetWindow {
     shader: Option<ShaderId>,
-    model: Option<ModelId>,
+    objects: Vec<SceneObject>,
     camera: Camera,
     controller: FpsCameraController,
-    transforms: Vec<Transform>,
     directional_light: DirectionalLight,
     point_light: PointLight,
     spot_light: SpotLight,
     rotating: bool,
-    elapsed_time: f32,
 }
 
-impl Default for ModelWindow {
+impl Default for AssetWindow {
     fn default() -> Self {
         let mut camera = Camera::default();
 
-        camera.set_position(Vector3::new(0.0, 10.0, 16.0));
+        camera.set_position(Vector3::new(0.0, 15.0, 24.0));
 
-        camera.look_at(Vector3::new(0.0, 1.0, 0.0), Vector3::UP);
+        camera.look_at(Vector3::ZERO, Vector3::UP);
 
         let mut controller = FpsCameraController::default();
 
         controller.sync_from_camera(&camera);
 
-        let mut transforms = Vec::new();
-
-        for z in -1..=1 {
-            for x in -1..=1 {
-                transforms.push(Transform::from_position(Vector3::new(
-                    x as f32 * 4.0,
-                    0.0,
-                    z as f32 * 4.0,
-                )));
-            }
-        }
-
         Self {
             shader: None,
-            model: None,
+            objects: Vec::new(),
             camera,
             controller,
-            transforms,
             directional_light: DirectionalLight {
                 direction: Vector3::new(-0.5, -1.0, -0.3),
                 color: Vector3::new(1.0, 0.95, 0.85),
                 intensity: 0.8,
             },
             point_light: PointLight {
-                position: Vector3::new(0.0, 4.0, 0.0),
-                color: Vector3::new(1.0, 0.7, 0.4),
-                intensity: 1.5,
-                attenuation: LightAttenuation::default(),
+                intensity: 0.0,
+                ..PointLight::default()
             },
             spot_light: SpotLight {
                 intensity: 0.0,
                 ..SpotLight::default()
             },
             rotating: false,
-            elapsed_time: 0.0,
         }
     }
 }
 
-impl WindowHandler for ModelWindow {
-    fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
-        window.set_cursor_mode(CursorMode::Disabled);
+impl AssetWindow {
+    fn add_object(&mut self, window: &mut Window) -> EngineResult<()> {
+        let shader = self.shader.ok_or(EngineError::InvalidGraphicsResource)?;
 
         let mut ctx = window.render_context();
 
-        let shader = ctx.create_shader(VERTEX_SHADER, FRAGMENT_SHADER)?;
+        let model = ctx.load_model_asset(MODEL_PATH, shader)?;
 
-        let data = ModelData::load_obj(MODEL_PATH)?;
+        let index = self.objects.len();
 
-        println!("Model: {}", data.source.display());
-        println!("Meshes: {}", data.mesh_count());
-        println!("Vertices: {}", data.vertex_count());
-        println!("Indices: {}", data.index_count());
-        println!("Triangles: {}", data.triangle_count());
-        println!("Materials: {}", data.material_count());
+        let x = (index % 5) as f32 - 2.0;
+        let z = (index / 5) as f32 - 2.0;
 
-        let model = ctx.create_model(&data, shader)?;
+        let transform = Transform::from_position(Vector3::new(x * 4.0, 0.0, z * 4.0));
 
-        println!("GPU meshes: {}", ctx.model_mesh_count(model)?,);
+        self.objects.push(SceneObject { model, transform });
 
-        println!("GPU materials: {}", ctx.model_material_count(model)?,);
+        Ok(())
+    }
 
-        println!("GPU textures: {}", ctx.model_texture_count(model)?,);
+    fn remove_object(&mut self, window: &mut Window) -> EngineResult<()> {
+        let Some(object) = self.objects.last() else {
+            return Ok(());
+        };
 
-        ctx.set_uniform_vec3(shader, "uAmbientColor", [1.0, 1.0, 1.0])?;
+        let model = object.model;
 
-        ctx.set_uniform_float(shader, "uAmbientIntensity", 0.15)?;
+        let mut ctx = window.render_context();
 
-        self.shader = Some(shader);
-        self.model = Some(model);
+        ctx.release_model_asset(model)?;
+
+        self.objects.pop();
+
+        Ok(())
+    }
+
+    fn print_statistics(&self, window: &mut Window) -> EngineResult<()> {
+        let ctx = window.render_context();
+
+        let statistics = ctx.asset_statistics();
+
+        println!("-----------------------------");
+        println!("Objects: {}", self.objects.len());
+        println!("Shader assets: {}", statistics.shaders);
+        println!("Texture assets: {}", statistics.textures);
+        println!("Sampler assets: {}", statistics.samplers);
+        println!("Model assets: {}", statistics.models);
+        println!("Total assets: {}", statistics.total_assets(),);
+        println!("Total references: {}", statistics.total_references(),);
+        println!("Shared references: {}", statistics.shared_references(),);
+
+        if let Some(object) = self.objects.first() {
+            println!(
+                "Model references: {}",
+                ctx.model_asset_references(object.model)?,
+            );
+
+            println!("Model meshes: {}", ctx.model_mesh_count(object.model)?,);
+
+            println!(
+                "Model materials: {}",
+                ctx.model_material_count(object.model)?,
+            );
+
+            println!("Model textures: {}", ctx.model_texture_count(object.model)?,);
+        }
+
+        Ok(())
+    }
+}
+
+impl WindowHandler for AssetWindow {
+    fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
+        window.set_cursor_mode(CursorMode::Disabled);
+
+        {
+            let mut ctx = window.render_context();
+
+            let shader = ctx.load_shader_asset(VERTEX_SHADER, FRAGMENT_SHADER)?;
+
+            let duplicate_shader = ctx.load_shader_asset(VERTEX_SHADER, FRAGMENT_SHADER)?;
+
+            assert_eq!(shader, duplicate_shader);
+
+            assert_eq!(ctx.shader_asset_references(shader)?, 2,);
+
+            ctx.release_shader_asset(duplicate_shader)?;
+
+            assert_eq!(ctx.shader_asset_references(shader)?, 1,);
+
+            ctx.set_uniform_vec3(shader, "uAmbientColor", [1.0, 1.0, 1.0])?;
+
+            ctx.set_uniform_float(shader, "uAmbientIntensity", 0.15)?;
+
+            self.shader = Some(shader);
+        }
+
+        for _ in 0..25 {
+            self.add_object(window)?;
+        }
+
+        if let Some(first) = self.objects.first() {
+            assert!(
+                self.objects
+                    .iter()
+                    .all(|object| { object.model == first.model })
+            );
+        }
+
+        self.print_statistics(window)?;
 
         Ok(())
     }
@@ -112,11 +184,7 @@ impl WindowHandler for ModelWindow {
     fn on_render(&mut self, window: &mut Window, delta_time: f32) -> EngineResult<()> {
         let shader = self.shader.ok_or(EngineError::InvalidGraphicsResource)?;
 
-        let model = self.model.ok_or(EngineError::InvalidGraphicsResource)?;
-
         let delta_time = delta_time.min(0.1);
-
-        self.elapsed_time += delta_time;
 
         if window.input().is_key_pressed(Key::Escape) {
             window.close();
@@ -132,25 +200,38 @@ impl WindowHandler for ModelWindow {
             window.set_cursor_mode(mode);
         }
 
-        if window.input().is_key_pressed(Key::R) {
-            self.rotating = !self.rotating;
+        if window.input().is_key_pressed(Key::F1) {
+            self.add_object(window)?;
+            self.print_statistics(window)?;
         }
 
-        if window.input().is_key_pressed(Key::F1) {
-            self.camera.set_position(Vector3::new(0.0, 10.0, 16.0));
+        if window.input().is_key_pressed(Key::F2) {
+            self.remove_object(window)?;
+            self.print_statistics(window)?;
+        }
 
-            self.camera
-                .look_at(Vector3::new(0.0, 1.0, 0.0), Vector3::UP);
+        if window.input().is_key_pressed(Key::F3) {
+            while !self.objects.is_empty() {
+                self.remove_object(window)?;
+            }
+
+            self.print_statistics(window)?;
+        }
+
+        if window.input().is_key_pressed(Key::F4) {
+            self.print_statistics(window)?;
+        }
+
+        if window.input().is_key_pressed(Key::F5) {
+            self.camera.set_position(Vector3::new(0.0, 15.0, 24.0));
+
+            self.camera.look_at(Vector3::ZERO, Vector3::UP);
 
             self.controller.sync_from_camera(&self.camera);
         }
 
-        if window.input().is_key_pressed(Key::F2) {
-            self.spot_light.intensity = if self.spot_light.intensity > 0.0 {
-                0.0
-            } else {
-                2.0
-            };
+        if window.input().is_key_pressed(Key::R) {
+            self.rotating = !self.rotating;
         }
 
         if window.cursor_mode() == CursorMode::Disabled {
@@ -159,18 +240,10 @@ impl WindowHandler for ModelWindow {
         }
 
         if self.rotating {
-            for transform in &mut self.transforms {
-                transform.rotate_y(delta_time * 0.5);
+            for object in &mut self.objects {
+                object.transform.rotate_y(delta_time * 0.5);
             }
         }
-
-        let angle = self.elapsed_time * 0.4;
-
-        self.point_light.position = Vector3::new(angle.cos() * 6.0, 4.0, angle.sin() * 6.0);
-
-        self.spot_light.position = self.camera.position();
-
-        self.spot_light.direction = self.camera.forward();
 
         let mut ctx = window.render_context();
 
@@ -194,16 +267,17 @@ impl WindowHandler for ModelWindow {
 
         ctx.set_uniform_spot_light(shader, "uSpotLight", &self.spot_light)?;
 
-        for transform in &self.transforms {
-            let normal_matrix = transform
+        for object in &self.objects {
+            let normal_matrix = object
+                .transform
                 .try_normal_matrix()
                 .ok_or(EngineError::InvalidNormalMatrix)?;
 
-            ctx.set_uniform_mat4(shader, "uModel", transform.to_matrix().to_array())?;
+            ctx.set_uniform_mat4(shader, "uModel", object.transform.to_matrix().to_array())?;
 
             ctx.set_uniform_mat3(shader, "uNormalMatrix", normal_matrix.to_array())?;
 
-            ctx.draw_model(model)?;
+            ctx.draw_model(object.model)?;
         }
 
         Ok(())
@@ -215,11 +289,11 @@ fn main() -> EngineResult<()> {
 
     engine.create_window(
         WindowConfig {
-            title: "Iron Engine - Model loader".into(),
+            title: "Iron Engine - Asset Manager".into(),
             clear_color: [0.08, 0.08, 0.1, 1.0],
             ..Default::default()
         },
-        ModelWindow::default(),
+        AssetWindow::default(),
     )?;
     engine.run(|_dt| {})?;
 

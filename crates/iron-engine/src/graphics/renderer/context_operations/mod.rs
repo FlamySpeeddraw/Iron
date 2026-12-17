@@ -21,3 +21,5 @@ mod material_textures;
 mod lighting;
 
 mod models;
+
+mod assets;

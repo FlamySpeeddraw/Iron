@@ -63,7 +63,7 @@ impl Renderer {
         self.active_shader = None;
     }
 
-    pub(crate) fn delete_shader(&mut self, id: ShaderId) -> EngineResult<()> {
+    pub(in super::super) fn destroy_shader(&mut self, id: ShaderId) -> EngineResult<()> {
         if self
             .materials
             .values()
@@ -84,6 +84,14 @@ impl Renderer {
         shader.destroy(&self.gl);
 
         Ok(())
+    }
+
+    pub(crate) fn delete_shader(&mut self, id: ShaderId) -> EngineResult<()> {
+        if self.assets.shaders.contains(id) {
+            return Err(EngineError::AssetManagedResource);
+        }
+
+        self.destroy_shader(id)
     }
 
     pub(crate) fn shader_uniforms(&self, shader_id: ShaderId) -> EngineResult<Vec<UniformInfo>> {
