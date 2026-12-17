@@ -19,3 +19,5 @@ mod samplers;
 mod material_textures;
 
 mod lighting;
+
+mod models;

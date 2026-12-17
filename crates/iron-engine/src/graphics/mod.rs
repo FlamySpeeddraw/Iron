@@ -3,6 +3,7 @@ pub mod camera;
 pub mod geometry;
 pub mod lighting;
 pub mod materials;
+pub mod models;
 pub mod renderer;
 pub mod resources;
 pub mod samplers;
@@ -45,3 +46,7 @@ pub use textures::{
 pub use samplers::{SamplerConfig, SamplerId, SamplerResource};
 
 pub use lighting::{DirectionalLight, LightAttenuation, PointLight, SpotLight};
+
+pub use models::{
+    ModelData, ModelId, ModelMaterialData, ModelMeshData, ModelResource, ModelVertex, ObjLoader,
+};

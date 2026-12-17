@@ -11,6 +11,7 @@ use crate::{
         },
         geometry::{Mesh, MeshResource, VertexArray, VertexArrayResource},
         materials::{Material, MaterialId, MaterialResource, MaterialTexture},
+        models::{Model, ModelResource},
         resources::{RendererId, ResourceStorage},
         samplers::{Sampler, SamplerId, SamplerResource},
         shaders::{Shader, ShaderId, ShaderResource, UniformValue},
@@ -44,6 +45,7 @@ pub(crate) struct Renderer {
     active_texture_unit: u32,
     samplers: ResourceStorage<Sampler, SamplerResource>,
     sampler_bindings: Vec<Option<SamplerId>>,
+    models: ResourceStorage<Model, ModelResource>,
 }
 
 impl Renderer {
@@ -86,6 +88,7 @@ impl Renderer {
             active_texture_unit: 0,
             samplers: ResourceStorage::new(owner),
             sampler_bindings,
+            models: ResourceStorage::new(owner),
         }
     }
 
@@ -140,6 +143,7 @@ impl Renderer {
             self.gl.bind_buffer(glow::ARRAY_BUFFER, None);
         }
 
+        self.models.drain().for_each(drop);
         self.materials.drain().for_each(drop);
 
         for (binding, _) in self.uniform_buffer_bindings.drain() {

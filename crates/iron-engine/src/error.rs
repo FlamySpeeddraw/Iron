@@ -125,6 +125,11 @@ pub enum EngineError {
     },
     InvalidLightConfiguration,
     InvalidNormalMatrix,
+    ModelLoad {
+        path: std::path::PathBuf,
+        source: tobj::LoadError,
+    },
+    InvalidModelData,
 }
 
 impl fmt::Display for EngineError {
@@ -408,6 +413,14 @@ impl fmt::Display for EngineError {
 
             Self::InvalidNormalMatrix => {
                 write!(f, "Unable to compute a valid normal matrix")
+            }
+
+            Self::ModelLoad { path, source } => {
+                write!(f, "Failed to load model '{}': {}", path.display(), source,)
+            }
+
+            Self::InvalidModelData => {
+                write!(f, "Invalid model data")
             }
         }
     }

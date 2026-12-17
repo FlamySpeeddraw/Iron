@@ -43,3 +43,5 @@ pub use graphics::{SamplerConfig, SamplerId};
 pub use graphics::MaterialTexture;
 
 pub use graphics::{DirectionalLight, LightAttenuation, PointLight, SpotLight};
+
+pub use graphics::{ModelData, ModelId, ModelMaterialData, ModelMeshData, ModelVertex, ObjLoader};
