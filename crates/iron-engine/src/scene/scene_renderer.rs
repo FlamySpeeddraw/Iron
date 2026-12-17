@@ -1,0 +1,214 @@
+use std::collections::HashSet;
+
+use crate::{
+    Camera, DirectionalLight, EngineError, EngineResult, Matrix4, PointLight, RenderContext,
+    ShaderId, SpotLight, Transform, Vector3,
+};
+
+use super::{LightComponent, Scene};
+
+struct SceneLights {
+    directional: DirectionalLight,
+    point: PointLight,
+    spot: SpotLight,
+}
+
+impl Default for SceneLights {
+    fn default() -> Self {
+        Self {
+            directional: DirectionalLight {
+                intensity: 0.0,
+                ..DirectionalLight::default()
+            },
+            point: PointLight {
+                intensity: 0.0,
+                ..PointLight::default()
+            },
+            spot: SpotLight {
+                intensity: 0.0,
+                ..SpotLight::default()
+            },
+        }
+    }
+}
+
+pub struct SceneRenderer;
+
+impl SceneRenderer {
+    pub fn render(scene: &mut Scene, ctx: &mut RenderContext<'_>) -> EngineResult<()> {
+        scene.update_world_transforms()?;
+
+        let camera = Self::resolve_camera(scene, ctx.aspect_ratio())?;
+
+        let lights = Self::collect_lights(scene)?;
+
+        let mut configured_shaders = HashSet::new();
+
+        for entity in scene.entities() {
+            if !scene.is_entity_enabled(entity.id()) {
+                continue;
+            }
+
+            let Some(model) = entity.model() else {
+                continue;
+            };
+
+            if !model.visible {
+                continue;
+            }
+
+            let shader = ctx.model_shader(model.model)?;
+
+            if configured_shaders.insert(shader) {
+                Self::configure_shader(ctx, shader, scene, &camera, &lights)?;
+            }
+
+            let world = entity.transform().world_matrix();
+
+            let normal_matrix = world
+                .to_matrix3()
+                .try_inverse()
+                .ok_or(EngineError::InvalidNormalMatrix)?
+                .transpose();
+
+            ctx.set_uniform_mat4(shader, "uModel", world.to_array())?;
+
+            ctx.set_uniform_mat3(shader, "uNormalMatrix", normal_matrix.to_array())?;
+
+            ctx.draw_model(model.model)?;
+        }
+
+        Ok(())
+    }
+
+    fn resolve_camera(scene: &Scene, aspect_ratio: f32) -> EngineResult<Camera> {
+        let id = scene
+            .active_camera()
+            .ok_or(EngineError::SceneCameraNotFound)?;
+
+        if !scene.is_entity_enabled(id) {
+            return Err(EngineError::SceneCameraNotFound);
+        }
+
+        let entity = scene.entity(id).ok_or(EngineError::InvalidEntity)?;
+
+        let component = entity.camera().ok_or(EngineError::SceneCameraNotFound)?;
+
+        let transform = Transform::from_matrix(entity.transform().world_matrix())
+            .ok_or(EngineError::InvalidSceneCameraTransform)?;
+
+        let mut camera = component.camera.clone();
+
+        if !camera.set_pose(transform.position, transform.rotation) {
+            return Err(EngineError::InvalidSceneCameraTransform);
+        }
+
+        if !camera.set_aspect_ratio(aspect_ratio) {
+            return Err(EngineError::InvalidSceneCameraTransform);
+        }
+
+        Ok(camera)
+    }
+
+    fn collect_lights(scene: &Scene) -> EngineResult<SceneLights> {
+        let mut lights = SceneLights::default();
+
+        let mut has_directional = false;
+        let mut has_point = false;
+        let mut has_spot = false;
+
+        for entity in scene.entities() {
+            if !scene.is_entity_enabled(entity.id()) {
+                continue;
+            }
+
+            let Some(light) = entity.light() else {
+                continue;
+            };
+
+            let world = entity.transform().world_matrix();
+
+            match light {
+                LightComponent::Directional(light) if !has_directional => {
+                    let mut light = light.clone();
+
+                    light.direction = Self::world_direction(world, light.direction)?;
+
+                    lights.directional = light;
+                    has_directional = true;
+                }
+
+                LightComponent::Point(light) if !has_point => {
+                    let mut light = light.clone();
+
+                    light.position = Self::world_position(world, light.position)?;
+
+                    lights.point = light;
+                    has_point = true;
+                }
+
+                LightComponent::Spot(light) if !has_spot => {
+                    let mut light = light.clone();
+
+                    light.position = Self::world_position(world, light.position)?;
+
+                    light.direction = Self::world_direction(world, light.direction)?;
+
+                    lights.spot = light;
+                    has_spot = true;
+                }
+
+                _ => {}
+            }
+        }
+
+        Ok(lights)
+    }
+
+    fn world_position(world: Matrix4, position: Vector3) -> EngineResult<Vector3> {
+        let position = world.x_axis.xyz() * position.x
+            + world.y_axis.xyz() * position.y
+            + world.z_axis.xyz() * position.z
+            + world.w_axis.xyz();
+
+        if !position.is_finite() {
+            return Err(EngineError::InvalidSceneTransform);
+        }
+
+        Ok(position)
+    }
+
+    fn world_direction(world: Matrix4, direction: Vector3) -> EngineResult<Vector3> {
+        let transform = Transform::from_matrix(world).ok_or(EngineError::InvalidSceneTransform)?;
+
+        (transform.rotation * direction)
+            .try_normalized()
+            .ok_or(EngineError::InvalidSceneTransform)
+    }
+
+    fn configure_shader(
+        ctx: &mut RenderContext<'_>,
+        shader: ShaderId,
+        scene: &Scene,
+        camera: &Camera,
+        lights: &SceneLights,
+    ) -> EngineResult<()> {
+        ctx.set_uniform_mat4(shader, "uView", camera.view_matrix().to_array())?;
+
+        ctx.set_uniform_mat4(shader, "uProjection", camera.projection_matrix().to_array())?;
+
+        ctx.set_uniform_vec3(shader, "uCameraPosition", camera.position().to_array())?;
+
+        ctx.set_uniform_vec3(shader, "uAmbientColor", scene.ambient_color().to_array())?;
+
+        ctx.set_uniform_float(shader, "uAmbientIntensity", scene.ambient_intensity())?;
+
+        ctx.set_uniform_directional_light(shader, "uDirectionalLight", &lights.directional)?;
+
+        ctx.set_uniform_point_light(shader, "uPointLight", &lights.point)?;
+
+        ctx.set_uniform_spot_light(shader, "uSpotLight", &lights.spot)?;
+
+        Ok(())
+    }
+}

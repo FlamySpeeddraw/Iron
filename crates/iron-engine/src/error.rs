@@ -137,6 +137,11 @@ pub enum EngineError {
     AssetNotFound,
     AssetReferenceOverflow,
     AssetManagedResource,
+    InvalidEntity,
+    SceneHierarchyCycle,
+    SceneCameraNotFound,
+    InvalidSceneCameraTransform,
+    InvalidSceneTransform,
 }
 
 impl fmt::Display for EngineError {
@@ -449,6 +454,26 @@ impl fmt::Display for EngineError {
 
             Self::AssetManagedResource => {
                 write!(f, "Resource is managed by the asset manager",)
+            }
+
+            Self::InvalidEntity => {
+                write!(f, "Invalid scene entity")
+            }
+
+            Self::SceneHierarchyCycle => {
+                write!(f, "Scene hierarchy cycle detected")
+            }
+
+            Self::SceneCameraNotFound => {
+                write!(f, "No active scene camera found")
+            }
+
+            Self::InvalidSceneCameraTransform => {
+                write!(f, "Invalid scene camera transform")
+            }
+
+            Self::InvalidSceneTransform => {
+                write!(f, "Invalid scene transform")
             }
         }
     }

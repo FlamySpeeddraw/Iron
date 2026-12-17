@@ -4,6 +4,7 @@ pub mod assets;
 pub mod core;
 pub mod graphics;
 pub mod input;
+pub mod scene;
 
 mod error;
 
@@ -48,3 +49,8 @@ pub use graphics::{DirectionalLight, LightAttenuation, PointLight, SpotLight};
 pub use graphics::{ModelData, ModelId, ModelMaterialData, ModelMeshData, ModelVertex, ObjLoader};
 
 pub use assets::AssetStatistics;
+
+pub use scene::{
+    CameraComponent, Entity, EntityId, LightComponent, ModelComponent, Scene, SceneRenderer,
+    TransformComponent,
+};

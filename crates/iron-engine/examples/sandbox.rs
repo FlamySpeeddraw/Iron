@@ -1,7 +1,7 @@
 use engine::{
     Camera, CameraController, CursorMode, DirectionalLight, Engine, EngineError, EngineResult,
-    FpsCameraController, Key, ModelId, PointLight, ShaderId, SpotLight, Transform, Vector3, Window,
-    WindowConfig, WindowHandler,
+    EntityId, FpsCameraController, Key, LightComponent, ModelId, PointLight, Scene, ShaderId,
+    SpotLight, Transform, Vector3, Window, WindowConfig, WindowHandler,
 };
 
 const VERTEX_SHADER: &str = concat!(
@@ -16,23 +16,25 @@ const FRAGMENT_SHADER: &str = concat!(
 
 const MODEL_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/models/demo.obj",);
 
-struct SceneObject {
-    model: ModelId,
-    transform: Transform,
-}
-
-struct AssetWindow {
+struct SceneWindow {
+    scene: Scene,
     shader: Option<ShaderId>,
-    objects: Vec<SceneObject>,
+    model: Option<ModelId>,
     camera: Camera,
     controller: FpsCameraController,
-    directional_light: DirectionalLight,
-    point_light: PointLight,
-    spot_light: SpotLight,
-    rotating: bool,
+    camera_entity: Option<EntityId>,
+    village_entity: Option<EntityId>,
+    point_light_entity: Option<EntityId>,
+    spot_light_entity: Option<EntityId>,
+    rows: Vec<EntityId>,
+    houses: Vec<EntityId>,
+    rotate_village: bool,
+    rotate_rows: bool,
+    rotate_houses: bool,
+    elapsed_time: f32,
 }
 
-impl Default for AssetWindow {
+impl Default for SceneWindow {
     fn default() -> Self {
         let mut camera = Camera::default();
 
@@ -45,145 +47,258 @@ impl Default for AssetWindow {
         controller.sync_from_camera(&camera);
 
         Self {
+            scene: Scene::with_name("Village"),
             shader: None,
-            objects: Vec::new(),
+            model: None,
             camera,
             controller,
-            directional_light: DirectionalLight {
+            camera_entity: None,
+            village_entity: None,
+            point_light_entity: None,
+            spot_light_entity: None,
+            rows: Vec::new(),
+            houses: Vec::new(),
+            rotate_village: false,
+            rotate_rows: false,
+            rotate_houses: false,
+            elapsed_time: 0.0,
+        }
+    }
+}
+
+impl SceneWindow {
+    fn create_scene(&mut self, model: ModelId) -> EngineResult<()> {
+        self.scene.set_ambient_light(Vector3::ONE, 0.15);
+
+        let camera = self.scene.create_entity("Main Camera");
+
+        self.scene.set_camera(camera, self.camera.clone())?;
+
+        self.scene.set_active_camera(camera)?;
+
+        self.camera_entity = Some(camera);
+
+        let sun = self.scene.create_entity("Sun");
+
+        self.scene.set_light(
+            sun,
+            LightComponent::directional(DirectionalLight {
                 direction: Vector3::new(-0.5, -1.0, -0.3),
                 color: Vector3::new(1.0, 0.95, 0.85),
                 intensity: 0.8,
-            },
-            point_light: PointLight {
-                intensity: 0.0,
+            }),
+        )?;
+
+        let point = self.scene.create_entity("Point Light");
+
+        self.scene.set_light(
+            point,
+            LightComponent::point(PointLight {
+                position: Vector3::ZERO,
+                color: Vector3::new(1.0, 0.7, 0.4),
+                intensity: 2.0,
                 ..PointLight::default()
-            },
-            spot_light: SpotLight {
-                intensity: 0.0,
+            }),
+        )?;
+
+        self.scene
+            .set_transform(point, Transform::from_position(Vector3::new(0.0, 4.0, 0.0)))?;
+
+        self.point_light_entity = Some(point);
+
+        let spot = self.scene.create_entity("Flashlight");
+
+        self.scene.set_light(
+            spot,
+            LightComponent::spot(SpotLight {
+                position: Vector3::ZERO,
+                direction: Vector3::FORWARD,
+                intensity: 2.0,
                 ..SpotLight::default()
-            },
-            rotating: false,
+            }),
+        )?;
+
+        self.scene.set_parent(spot, Some(camera))?;
+
+        self.scene
+            .entity_mut(spot)
+            .ok_or(EngineError::InvalidEntity)?
+            .set_enabled(false);
+
+        self.spot_light_entity = Some(spot);
+
+        let village = self.scene.create_entity("Village");
+
+        self.village_entity = Some(village);
+
+        for z in -2..=2 {
+            let row = self.scene.create_entity(format!("Row {}", z + 3));
+
+            self.scene.set_parent(row, Some(village))?;
+
+            self.scene.set_transform(
+                row,
+                Transform::from_position(Vector3::new(0.0, 0.0, z as f32 * 4.0)),
+            )?;
+
+            self.rows.push(row);
+
+            for x in -2..=2 {
+                let house = self
+                    .scene
+                    .create_entity(format!("House {}-{}", z + 3, x + 3,));
+
+                self.scene.set_parent(house, Some(row))?;
+
+                self.scene.set_transform(
+                    house,
+                    Transform::from_position(Vector3::new(x as f32 * 4.0, 0.0, 0.0)),
+                )?;
+
+                self.scene.set_model(house, model)?;
+
+                self.houses.push(house);
+            }
+        }
+
+        self.scene.update_world_transforms()?;
+
+        println!("Scene: {}", self.scene.name());
+        println!("Entities: {}", self.scene.entity_count());
+        println!("Rows: {}", self.rows.len());
+        println!("Houses: {}", self.houses.len());
+
+        Ok(())
+    }
+
+    fn update_camera(&mut self) -> EngineResult<()> {
+        let id = self.camera_entity.ok_or(EngineError::SceneCameraNotFound)?;
+
+        self.scene.set_transform(
+            id,
+            Transform::new(self.camera.position(), self.camera.rotation(), Vector3::ONE),
+        )?;
+
+        Ok(())
+    }
+
+    fn reset_camera(&mut self) {
+        self.camera.set_position(Vector3::new(0.0, 15.0, 24.0));
+
+        self.camera.look_at(Vector3::ZERO, Vector3::UP);
+
+        self.controller.sync_from_camera(&self.camera);
+    }
+
+    fn update_scene(&mut self, delta_time: f32) -> EngineResult<()> {
+        self.elapsed_time += delta_time;
+
+        if self.rotate_village {
+            let id = self.village_entity.ok_or(EngineError::InvalidEntity)?;
+
+            self.scene
+                .entity_mut(id)
+                .ok_or(EngineError::InvalidEntity)?
+                .transform_mut()
+                .local_mut()
+                .rotate_y(delta_time * 0.3);
+        }
+
+        if self.rotate_rows {
+            for &id in &self.rows {
+                self.scene
+                    .entity_mut(id)
+                    .ok_or(EngineError::InvalidEntity)?
+                    .transform_mut()
+                    .local_mut()
+                    .rotate_y(delta_time * 0.5);
+            }
+        }
+
+        if self.rotate_houses {
+            for &id in &self.houses {
+                self.scene
+                    .entity_mut(id)
+                    .ok_or(EngineError::InvalidEntity)?
+                    .transform_mut()
+                    .local_mut()
+                    .rotate_y(delta_time);
+            }
+        }
+
+        if let Some(id) = self.point_light_entity {
+            let angle = self.elapsed_time * 0.4;
+
+            self.scene.set_transform(
+                id,
+                Transform::from_position(Vector3::new(angle.cos() * 8.0, 4.0, angle.sin() * 8.0)),
+            )?;
+        }
+
+        self.update_camera()?;
+
+        Ok(())
+    }
+
+    fn print_hierarchy(&self) {
+        let mut stack: Vec<(EntityId, usize)> = self
+            .scene
+            .root_entities()
+            .map(|entity| (entity.id(), 0))
+            .collect();
+
+        stack.reverse();
+
+        println!("Scene: {}", self.scene.name());
+
+        while let Some((id, depth)) = stack.pop() {
+            let Some(entity) = self.scene.entity(id) else {
+                continue;
+            };
+
+            println!(
+                "{}{} [{}]",
+                "  ".repeat(depth),
+                entity.name(),
+                entity.id().index(),
+            );
+
+            stack.extend(
+                entity
+                    .children()
+                    .iter()
+                    .rev()
+                    .map(|&child| (child, depth + 1)),
+            );
         }
     }
 }
 
-impl AssetWindow {
-    fn add_object(&mut self, window: &mut Window) -> EngineResult<()> {
-        let shader = self.shader.ok_or(EngineError::InvalidGraphicsResource)?;
-
-        let mut ctx = window.render_context();
-
-        let model = ctx.load_model_asset(MODEL_PATH, shader)?;
-
-        let index = self.objects.len();
-
-        let x = (index % 5) as f32 - 2.0;
-        let z = (index / 5) as f32 - 2.0;
-
-        let transform = Transform::from_position(Vector3::new(x * 4.0, 0.0, z * 4.0));
-
-        self.objects.push(SceneObject { model, transform });
-
-        Ok(())
-    }
-
-    fn remove_object(&mut self, window: &mut Window) -> EngineResult<()> {
-        let Some(object) = self.objects.last() else {
-            return Ok(());
-        };
-
-        let model = object.model;
-
-        let mut ctx = window.render_context();
-
-        ctx.release_model_asset(model)?;
-
-        self.objects.pop();
-
-        Ok(())
-    }
-
-    fn print_statistics(&self, window: &mut Window) -> EngineResult<()> {
-        let ctx = window.render_context();
-
-        let statistics = ctx.asset_statistics();
-
-        println!("-----------------------------");
-        println!("Objects: {}", self.objects.len());
-        println!("Shader assets: {}", statistics.shaders);
-        println!("Texture assets: {}", statistics.textures);
-        println!("Sampler assets: {}", statistics.samplers);
-        println!("Model assets: {}", statistics.models);
-        println!("Total assets: {}", statistics.total_assets(),);
-        println!("Total references: {}", statistics.total_references(),);
-        println!("Shared references: {}", statistics.shared_references(),);
-
-        if let Some(object) = self.objects.first() {
-            println!(
-                "Model references: {}",
-                ctx.model_asset_references(object.model)?,
-            );
-
-            println!("Model meshes: {}", ctx.model_mesh_count(object.model)?,);
-
-            println!(
-                "Model materials: {}",
-                ctx.model_material_count(object.model)?,
-            );
-
-            println!("Model textures: {}", ctx.model_texture_count(object.model)?,);
-        }
-
-        Ok(())
-    }
-}
-
-impl WindowHandler for AssetWindow {
+impl WindowHandler for SceneWindow {
     fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
         window.set_cursor_mode(CursorMode::Disabled);
 
-        {
+        let model = {
             let mut ctx = window.render_context();
 
             let shader = ctx.load_shader_asset(VERTEX_SHADER, FRAGMENT_SHADER)?;
 
-            let duplicate_shader = ctx.load_shader_asset(VERTEX_SHADER, FRAGMENT_SHADER)?;
-
-            assert_eq!(shader, duplicate_shader);
-
-            assert_eq!(ctx.shader_asset_references(shader)?, 2,);
-
-            ctx.release_shader_asset(duplicate_shader)?;
-
-            assert_eq!(ctx.shader_asset_references(shader)?, 1,);
-
-            ctx.set_uniform_vec3(shader, "uAmbientColor", [1.0, 1.0, 1.0])?;
-
-            ctx.set_uniform_float(shader, "uAmbientIntensity", 0.15)?;
+            let model = ctx.load_model_asset(MODEL_PATH, shader)?;
 
             self.shader = Some(shader);
-        }
+            self.model = Some(model);
 
-        for _ in 0..25 {
-            self.add_object(window)?;
-        }
+            model
+        };
 
-        if let Some(first) = self.objects.first() {
-            assert!(
-                self.objects
-                    .iter()
-                    .all(|object| { object.model == first.model })
-            );
-        }
+        self.create_scene(model)?;
 
-        self.print_statistics(window)?;
+        self.print_hierarchy();
 
         Ok(())
     }
 
     fn on_render(&mut self, window: &mut Window, delta_time: f32) -> EngineResult<()> {
-        let shader = self.shader.ok_or(EngineError::InvalidGraphicsResource)?;
-
         let delta_time = delta_time.min(0.1);
 
         if window.input().is_key_pressed(Key::Escape) {
@@ -201,37 +316,45 @@ impl WindowHandler for AssetWindow {
         }
 
         if window.input().is_key_pressed(Key::F1) {
-            self.add_object(window)?;
-            self.print_statistics(window)?;
+            self.rotate_village = !self.rotate_village;
         }
 
         if window.input().is_key_pressed(Key::F2) {
-            self.remove_object(window)?;
-            self.print_statistics(window)?;
+            self.rotate_rows = !self.rotate_rows;
         }
 
         if window.input().is_key_pressed(Key::F3) {
-            while !self.objects.is_empty() {
-                self.remove_object(window)?;
-            }
-
-            self.print_statistics(window)?;
+            self.rotate_houses = !self.rotate_houses;
         }
 
         if window.input().is_key_pressed(Key::F4) {
-            self.print_statistics(window)?;
+            self.reset_camera();
         }
 
         if window.input().is_key_pressed(Key::F5) {
-            self.camera.set_position(Vector3::new(0.0, 15.0, 24.0));
+            if let Some(id) = self.village_entity {
+                let entity = self
+                    .scene
+                    .entity_mut(id)
+                    .ok_or(EngineError::InvalidEntity)?;
 
-            self.camera.look_at(Vector3::ZERO, Vector3::UP);
-
-            self.controller.sync_from_camera(&self.camera);
+                entity.set_enabled(!entity.is_enabled());
+            }
         }
 
-        if window.input().is_key_pressed(Key::R) {
-            self.rotating = !self.rotating;
+        if window.input().is_key_pressed(Key::F6) {
+            if let Some(id) = self.spot_light_entity {
+                let entity = self
+                    .scene
+                    .entity_mut(id)
+                    .ok_or(EngineError::InvalidEntity)?;
+
+                entity.set_enabled(!entity.is_enabled());
+            }
+        }
+
+        if window.input().is_key_pressed(Key::F7) {
+            self.print_hierarchy();
         }
 
         if window.cursor_mode() == CursorMode::Disabled {
@@ -239,46 +362,11 @@ impl WindowHandler for AssetWindow {
                 .update(&mut self.camera, window.input(), delta_time);
         }
 
-        if self.rotating {
-            for object in &mut self.objects {
-                object.transform.rotate_y(delta_time * 0.5);
-            }
-        }
+        self.update_scene(delta_time)?;
 
         let mut ctx = window.render_context();
 
-        if !self.camera.set_aspect_ratio(ctx.aspect_ratio()) {
-            return Ok(());
-        }
-
-        ctx.set_uniform_mat4(shader, "uView", self.camera.view_matrix().to_array())?;
-
-        ctx.set_uniform_mat4(
-            shader,
-            "uProjection",
-            self.camera.projection_matrix().to_array(),
-        )?;
-
-        ctx.set_uniform_vec3(shader, "uCameraPosition", self.camera.position().to_array())?;
-
-        ctx.set_uniform_directional_light(shader, "uDirectionalLight", &self.directional_light)?;
-
-        ctx.set_uniform_point_light(shader, "uPointLight", &self.point_light)?;
-
-        ctx.set_uniform_spot_light(shader, "uSpotLight", &self.spot_light)?;
-
-        for object in &self.objects {
-            let normal_matrix = object
-                .transform
-                .try_normal_matrix()
-                .ok_or(EngineError::InvalidNormalMatrix)?;
-
-            ctx.set_uniform_mat4(shader, "uModel", object.transform.to_matrix().to_array())?;
-
-            ctx.set_uniform_mat3(shader, "uNormalMatrix", normal_matrix.to_array())?;
-
-            ctx.draw_model(object.model)?;
-        }
+        self.scene.render(&mut ctx)?;
 
         Ok(())
     }
@@ -289,11 +377,11 @@ fn main() -> EngineResult<()> {
 
     engine.create_window(
         WindowConfig {
-            title: "Iron Engine - Asset Manager".into(),
+            title: "Iron Engine - Scene".into(),
             clear_color: [0.08, 0.08, 0.1, 1.0],
             ..Default::default()
         },
-        AssetWindow::default(),
+        SceneWindow::default(),
     )?;
     engine.run(|_dt| {})?;
 
