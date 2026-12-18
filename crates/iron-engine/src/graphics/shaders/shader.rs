@@ -40,9 +40,9 @@ impl Shader {
         fragment_source: &str,
     ) -> EngineResult<Self> {
         unsafe {
-            let vertex = Self::compile(&gl, glow::VERTEX_SHADER, "Vertex", vertex_source)?;
+            let vertex = Self::compile(gl, glow::VERTEX_SHADER, "Vertex", vertex_source)?;
             let fragment =
-                match Self::compile(&gl, glow::FRAGMENT_SHADER, "fragment", fragment_source) {
+                match Self::compile(gl, glow::FRAGMENT_SHADER, "fragment", fragment_source) {
                     Ok(shader) => shader,
                     Err(error) => {
                         gl.delete_shader(vertex);
@@ -224,7 +224,6 @@ impl Shader {
 
         uniform
             .location
-            .clone()
             .ok_or_else(|| EngineError::UniformNotWritable {
                 name: name.to_owned(),
             })
@@ -303,7 +302,6 @@ impl Shader {
 
         uniform
             .location
-            .clone()
             .ok_or_else(|| EngineError::UniformNotWritable {
                 name: name.to_owned(),
             })

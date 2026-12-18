@@ -91,10 +91,10 @@ impl Renderer {
             }
         }
 
-        if let Some(sampler) = model.sampler {
-            if let Err(error) = self.delete_sampler(sampler) {
-                first_error.get_or_insert(error);
-            }
+        if let Some(sampler) = model.sampler
+            && let Err(error) = self.delete_sampler(sampler)
+        {
+            first_error.get_or_insert(error);
         }
 
         match first_error {

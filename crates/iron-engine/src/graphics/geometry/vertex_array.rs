@@ -81,7 +81,7 @@ impl VertexArray {
 
         let stride = layout.stride as usize;
 
-        if buffer.size() % stride != 0 {
+        if !buffer.size().is_multiple_of(stride) {
             return Err(EngineError::InvalidVertexLayout);
         }
 

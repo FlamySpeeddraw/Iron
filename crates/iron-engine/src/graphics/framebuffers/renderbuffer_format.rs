@@ -1,6 +1,7 @@
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum RenderbufferFormat {
     Depth16,
+    #[default]
     Depth24,
     Depth32F,
     Depth24Stencil8,
@@ -32,12 +33,6 @@ impl RenderbufferFormat {
         } else {
             glow::DEPTH_ATTACHMENT
         }
-    }
-}
-
-impl Default for RenderbufferFormat {
-    fn default() -> Self {
-        Self::Depth24
     }
 }
 

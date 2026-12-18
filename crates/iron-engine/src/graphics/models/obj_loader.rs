@@ -15,7 +15,6 @@ impl ObjLoader {
             single_index: true,
             ignore_points: true,
             ignore_lines: true,
-            ..Default::default()
         };
 
         let (models, materials) =
@@ -83,7 +82,7 @@ impl ObjLoader {
     fn convert_mesh(model: tobj::Model) -> EngineResult<ModelMeshData> {
         let mesh = model.mesh;
 
-        if mesh.positions.is_empty() || mesh.positions.len() % 3 != 0 {
+        if mesh.positions.is_empty() || !mesh.positions.len().is_multiple_of(3) {
             return Err(EngineError::InvalidModelData);
         }
 

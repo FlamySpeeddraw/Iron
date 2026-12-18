@@ -134,7 +134,7 @@ impl SceneRenderer {
 
             match light {
                 LightComponent::Directional(light) if !has_directional => {
-                    let mut light = light.clone();
+                    let mut light = *light;
 
                     light.direction = Self::world_direction(world, light.direction)?;
 
@@ -143,7 +143,7 @@ impl SceneRenderer {
                 }
 
                 LightComponent::Point(light) if !has_point => {
-                    let mut light = light.clone();
+                    let mut light = *light;
 
                     light.position = Self::world_position(world, light.position)?;
 
@@ -152,7 +152,7 @@ impl SceneRenderer {
                 }
 
                 LightComponent::Spot(light) if !has_spot => {
-                    let mut light = light.clone();
+                    let mut light = *light;
 
                     light.position = Self::world_position(world, light.position)?;
 

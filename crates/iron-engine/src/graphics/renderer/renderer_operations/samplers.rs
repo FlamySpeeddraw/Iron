@@ -153,13 +153,12 @@ impl Renderer {
             return Ok(());
         }
 
-        if let Some(current_sampler) = self.sampler_bindings[unit as usize] {
-            if self
+        if let Some(current_sampler) = self.sampler_bindings[unit as usize]
+            && self
                 .validate_texture_sampler(texture, current_sampler)
                 .is_err()
-            {
-                self.unbind_sampler(unit)?;
-            }
+        {
+            self.unbind_sampler(unit)?;
         }
 
         self.bind_texture(texture, unit)?;

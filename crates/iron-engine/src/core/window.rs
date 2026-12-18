@@ -10,6 +10,10 @@ use super::WindowHandler;
 use crate::input::{CursorMode, InputManager};
 use iron_math::Vector2;
 
+type WindowEventReceiver = GlfwReceiver<(f64, WindowEvent)>;
+
+type WindowInitialization = (PWindow, WindowEventReceiver, glow::Context);
+
 pub type WindowId = u64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,7 +49,7 @@ pub struct Window {
     id: WindowId,
     handler: Option<Box<dyn WindowHandler>>,
     renderer: Renderer,
-    events: GlfwReceiver<(f64, WindowEvent)>,
+    events: WindowEventReceiver,
     shutdown_complete: bool,
     window: PWindow,
     input: InputManager,
@@ -91,10 +95,7 @@ impl Window {
         Ok(window)
     }
 
-    fn init_window(
-        glfw: &mut Glfw,
-        config: &WindowConfig,
-    ) -> EngineResult<(PWindow, GlfwReceiver<(f64, WindowEvent)>, glow::Context)> {
+    fn init_window(glfw: &mut Glfw, config: &WindowConfig) -> EngineResult<WindowInitialization> {
         glfw.window_hint(glfw::WindowHint::OpenGlDebugContext(config.debug_context));
 
         let (mut window, events) = glfw

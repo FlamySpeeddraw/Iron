@@ -36,7 +36,7 @@ impl ModelMeshData {
     pub fn is_valid(&self) -> bool {
         !self.vertices.is_empty()
             && !self.indices.is_empty()
-            && self.indices.len() % 3 == 0
+            && self.indices.len().is_multiple_of(3)
             && self.vertices.iter().all(ModelVertex::is_finite)
             && self
                 .indices
@@ -51,7 +51,7 @@ impl ModelMeshData {
 
         let mut normals = vec![Vector3::ZERO; self.vertices.len()];
 
-        for triangle in self.indices.chunks_exact(3) {
+        for triangle in self.indices.as_chunks::<3>().0 {
             let a = triangle[0] as usize;
             let b = triangle[1] as usize;
             let c = triangle[2] as usize;

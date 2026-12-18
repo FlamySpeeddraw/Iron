@@ -55,7 +55,7 @@ impl Mesh {
         let size = std::mem::size_of_val(vertices);
         let stride = layout.stride as usize;
 
-        if size == 0 || size > i32::MAX as usize || size % stride != 0 {
+        if size == 0 || size > i32::MAX as usize || !size.is_multiple_of(stride) {
             return Err(EngineError::InvalidVertexBuffer);
         }
 
@@ -63,7 +63,7 @@ impl Mesh {
             return Err(EngineError::InvalidIndexBuffer);
         }
 
-        if indices.len() % 3 != 0 {
+        if !indices.len().is_multiple_of(3) {
             return Err(EngineError::InvalidIndexCount);
         }
 
