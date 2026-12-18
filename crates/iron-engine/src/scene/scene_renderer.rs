@@ -38,7 +38,7 @@ impl SceneRenderer {
     pub fn render(scene: &mut Scene, ctx: &mut RenderContext<'_>) -> EngineResult<()> {
         scene.update_world_transforms()?;
 
-        let camera = Self::resolve_camera(scene, ctx.aspect_ratio())?;
+        let camera = Self::resolve_camera(scene, ctx.viewport_aspect_ratio())?;
 
         let lights = Self::collect_lights(scene)?;
 

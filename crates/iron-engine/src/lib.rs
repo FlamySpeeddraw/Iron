@@ -64,3 +64,5 @@ pub use graphics::{FramebufferConfig, FramebufferId, RenderbufferFormat, Renderb
 pub use graphics::{RenderTarget, RenderTargetConfig};
 
 pub use graphics::{ScissorRect, Viewport};
+
+pub use graphics::{CameraClearMode, CameraView, MultiCameraRenderer, ViewportLayout};

@@ -11,6 +11,8 @@ use super::{
 
 use crate::Skybox;
 
+use crate::{CameraView, MultiCameraRenderer};
+
 pub struct Scene {
     id: SceneId,
     name: String,
@@ -355,6 +357,24 @@ impl Scene {
 
     pub fn render(&mut self, ctx: &mut RenderContext<'_>) -> EngineResult<()> {
         SceneRenderer::render(self, ctx)
+    }
+
+    pub fn render_views(
+        &mut self,
+        ctx: &mut RenderContext<'_>,
+        renderer: &mut MultiCameraRenderer,
+        views: &mut [CameraView<EntityId>],
+        restore_camera: EntityId,
+    ) -> EngineResult<()> {
+        let result = renderer.render(ctx, views, |ctx, camera, _viewport| {
+            self.set_active_camera(*camera)?;
+
+            self.render(ctx)
+        });
+
+        let restore_result = self.set_active_camera(restore_camera);
+
+        result.and(restore_result)
     }
 }
 

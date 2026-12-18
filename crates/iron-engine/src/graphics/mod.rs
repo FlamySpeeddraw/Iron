@@ -67,3 +67,5 @@ pub use framebuffers::{
 pub use render_targets::{RenderTarget, RenderTargetConfig};
 
 pub use viewport::{ScissorRect, Viewport};
+
+pub use camera::{CameraClearMode, CameraView, MultiCameraRenderer, ViewportLayout};
