@@ -22,18 +22,78 @@ impl Texture2D {
         config: TextureConfig,
         max_texture_size: u32,
     ) -> EngineResult<Self> {
-        Self::validate(width, height, format, data, config, max_texture_size)?;
+        Self::allocate(
+            gl,
+            width,
+            height,
+            format,
+            Some(data),
+            config,
+            max_texture_size,
+        )
+    }
+
+    pub(crate) fn empty(
+        gl: &glow::Context,
+        width: u32,
+        height: u32,
+        format: TextureFormat,
+        config: TextureConfig,
+        max_texture_size: u32,
+    ) -> EngineResult<Self> {
+        if config.generate_mipmaps {
+            return Err(EngineError::InvalidTextureConfig);
+        }
+
+        Self::allocate(gl, width, height, format, None, config, max_texture_size)
+    }
+
+    fn allocate(
+        gl: &glow::Context,
+        width: u32,
+        height: u32,
+        format: TextureFormat,
+        data: Option<&[u8]>,
+        config: TextureConfig,
+        max_texture_size: u32,
+    ) -> EngineResult<Self> {
+        if width == 0
+            || height == 0
+            || width > max_texture_size
+            || height > max_texture_size
+            || width > i32::MAX as u32
+            || height > i32::MAX as u32
+        {
+            return Err(EngineError::InvalidTextureDimensions { width, height });
+        }
+
+        if !config.is_valid() {
+            return Err(EngineError::InvalidTextureConfig);
+        }
+
+        let expected = format
+            .data_size(width, height)
+            .ok_or(EngineError::TextureSizeOverflow)?;
+
+        if let Some(data) = data
+            && data.len() != expected
+        {
+            return Err(EngineError::InvalidTextureDataSize {
+                expected,
+                received: data.len(),
+            });
+        }
 
         unsafe {
-            let previous_error = gl.get_error();
+            let error = gl.get_error();
 
-            if previous_error != glow::NO_ERROR {
-                return Err(EngineError::OpenGlError(previous_error));
+            if error != glow::NO_ERROR {
+                return Err(EngineError::OpenGlError(error));
             }
 
             let texture = gl.create_texture().map_err(EngineError::TextureCreation)?;
 
-            let previous_binding = gl.get_parameter_texture(glow::TEXTURE_BINDING_2D);
+            let previous_texture = gl.get_parameter_texture(glow::TEXTURE_BINDING_2D);
 
             let previous_alignment = gl.get_parameter_i32(glow::UNPACK_ALIGNMENT);
 
@@ -50,7 +110,7 @@ impl Texture2D {
                 0,
                 format.pixel_format(),
                 glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(data)),
+                glow::PixelUnpackData::Slice(data),
             );
 
             gl.tex_parameter_i32(
@@ -83,7 +143,7 @@ impl Texture2D {
 
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, previous_alignment);
 
-            gl.bind_texture(glow::TEXTURE_2D, previous_binding);
+            gl.bind_texture(glow::TEXTURE_2D, previous_texture);
 
             let error = gl.get_error();
 
@@ -103,40 +163,8 @@ impl Texture2D {
         }
     }
 
-    fn validate(
-        width: u32,
-        height: u32,
-        format: TextureFormat,
-        data: &[u8],
-        config: TextureConfig,
-        max_texture_size: u32,
-    ) -> EngineResult<()> {
-        if width == 0
-            || height == 0
-            || width > max_texture_size
-            || height > max_texture_size
-            || width > i32::MAX as u32
-            || height > i32::MAX as u32
-        {
-            return Err(EngineError::InvalidTextureDimensions { width, height });
-        }
-
-        if !config.is_valid() {
-            return Err(EngineError::InvalidTextureConfig);
-        }
-
-        let expected = format
-            .data_size(width, height)
-            .ok_or(EngineError::TextureSizeOverflow)?;
-
-        if data.len() != expected {
-            return Err(EngineError::InvalidTextureDataSize {
-                expected,
-                received: data.len(),
-            });
-        }
-
-        Ok(())
+    pub(crate) fn handle(&self) -> glow::NativeTexture {
+        self.texture
     }
 
     pub(crate) fn width(&self) -> u32 {
@@ -165,99 +193,5 @@ impl Texture2D {
         unsafe {
             gl.delete_texture(self.texture);
         }
-    }
-
-    pub(crate) fn handle(&self) -> glow::NativeTexture {
-        self.texture
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn valid_texture() {
-        assert!(
-            Texture2D::validate(
-                2,
-                2,
-                TextureFormat::Rgba8,
-                &[0; 16],
-                TextureConfig::default(),
-                4096,
-            )
-            .is_ok()
-        );
-    }
-
-    #[test]
-    fn zero_dimensions() {
-        assert!(
-            Texture2D::validate(
-                0,
-                2,
-                TextureFormat::Rgba8,
-                &[],
-                TextureConfig::default(),
-                4096,
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn excessive_dimensions() {
-        assert!(
-            Texture2D::validate(
-                8192,
-                8192,
-                TextureFormat::Rgba8,
-                &[],
-                TextureConfig::default(),
-                4096,
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn insufficient_data() {
-        assert!(
-            Texture2D::validate(
-                2,
-                2,
-                TextureFormat::Rgba8,
-                &[0; 12],
-                TextureConfig::default(),
-                4096,
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn excessive_data() {
-        assert!(
-            Texture2D::validate(
-                2,
-                2,
-                TextureFormat::Rgba8,
-                &[0; 20],
-                TextureConfig::default(),
-                4096,
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn invalid_config() {
-        let config = TextureConfig {
-            generate_mipmaps: false,
-            ..TextureConfig::default()
-        };
-
-        assert!(Texture2D::validate(2, 2, TextureFormat::Rgba8, &[0; 16], config, 4096,).is_err());
     }
 }

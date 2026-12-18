@@ -23,6 +23,8 @@ use crate::graphics::framebuffers::{
     Framebuffer, FramebufferId, FramebufferResource, Renderbuffer, RenderbufferResource,
 };
 
+use crate::{ScissorRect, Viewport};
+
 use crate::graphics::textures::{CubemapId, CubemapResource, TextureCube};
 
 use crate::assets::AssetManager;
@@ -60,6 +62,8 @@ pub(crate) struct Renderer {
     framebuffers: ResourceStorage<Framebuffer, FramebufferResource>,
     renderbuffers: ResourceStorage<Renderbuffer, RenderbufferResource>,
     active_framebuffer: Option<FramebufferId>,
+    viewport: Option<Viewport>,
+    scissor_rect: Option<ScissorRect>,
 }
 
 impl Renderer {
@@ -110,12 +114,8 @@ impl Renderer {
             framebuffers: ResourceStorage::new(owner),
             renderbuffers: ResourceStorage::new(owner),
             active_framebuffer: None,
-        }
-    }
-
-    pub(crate) fn set_viewport(&self, x: i32, y: i32, width: i32, height: i32) {
-        unsafe {
-            self.gl.viewport(x, y, width, height);
+            viewport: None,
+            scissor_rect: None,
         }
     }
 
@@ -146,7 +146,7 @@ impl Renderer {
         }
     }
 
-    pub(crate) fn begin_frame(&mut self, width: i32, height: i32) {
+    pub(crate) fn begin_frame(&mut self, width: i32, height: i32) -> EngineResult<()> {
         self.poll_shader_hot_reload();
 
         unsafe {
@@ -155,8 +155,13 @@ impl Renderer {
 
         self.active_framebuffer = None;
 
-        self.set_viewport(0, 0, width, height);
+        self.disable_scissor()?;
+
+        self.set_viewport(Viewport::full(width, height))?;
+
         self.clear();
+
+        Ok(())
     }
 
     pub(crate) fn end_frame(&self) {

@@ -209,6 +209,14 @@ impl Renderer {
             return Err(EngineError::ResourceInUse);
         }
 
+        if self
+            .framebuffers
+            .values()
+            .any(|framebuffer| framebuffer.uses_texture(id))
+        {
+            return Err(EngineError::ResourceInUse);
+        }
+
         self.check_gl_error()?;
 
         let texture = self
@@ -225,5 +233,24 @@ impl Renderer {
         }
 
         self.check_gl_error()
+    }
+
+    pub(crate) fn create_empty_texture_2d(
+        &mut self,
+        width: u32,
+        height: u32,
+        format: TextureFormat,
+        config: TextureConfig,
+    ) -> EngineResult<TextureId> {
+        let texture = Texture2D::empty(
+            &self.gl,
+            width,
+            height,
+            format,
+            config,
+            self.capabilities.max_texture_size,
+        )?;
+
+        Ok(self.textures.insert(texture))
     }
 }

@@ -80,4 +80,17 @@ impl RenderContext<'_> {
 
         self.renderer.delete_texture(id)
     }
+
+    pub fn create_empty_texture_2d(
+        &mut self,
+        width: u32,
+        height: u32,
+        format: TextureFormat,
+        config: TextureConfig,
+    ) -> EngineResult<TextureId> {
+        self.ensure_current();
+
+        self.renderer
+            .create_empty_texture_2d(width, height, format, config)
+    }
 }

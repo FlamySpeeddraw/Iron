@@ -248,7 +248,7 @@ impl Window {
 
         let (width, height) = self.framebuffer_size();
 
-        self.renderer.begin_frame(width, height);
+        self.renderer.begin_frame(width, height)?;
 
         let result = if let Some(mut handler) = self.handler.take() {
             let result = handler.on_render(self, delta_time);

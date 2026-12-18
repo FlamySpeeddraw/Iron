@@ -52,12 +52,6 @@ impl<'a> RenderContext<'a> {
         self.render_target_aspect_ratio().unwrap_or(1.0)
     }
 
-    pub fn set_viewport(&mut self, x: i32, y: i32, width: i32, height: i32) {
-        self.ensure_current();
-
-        self.renderer.set_viewport(x, y, width, height);
-    }
-
     pub fn render_state(&self) -> RenderState {
         self.renderer.render_state()
     }

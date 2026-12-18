@@ -2,6 +2,8 @@ use crate::{EngineResult, FramebufferConfig, FramebufferId};
 
 use super::super::RenderContext;
 
+use crate::Viewport;
+
 impl RenderContext<'_> {
     pub fn create_framebuffer(&mut self, config: FramebufferConfig) -> EngineResult<FramebufferId> {
         self.ensure_current();
@@ -29,9 +31,7 @@ impl RenderContext<'_> {
         self.renderer.bind_framebuffer(id)?;
 
         self.renderer
-            .set_viewport(0, 0, width as i32, height as i32);
-
-        Ok(())
+            .set_viewport(Viewport::full(width as i32, height as i32))
     }
 
     pub fn unbind_framebuffer(&mut self) -> EngineResult<()> {
@@ -41,9 +41,7 @@ impl RenderContext<'_> {
 
         let (width, height) = self.framebuffer_size();
 
-        self.renderer.set_viewport(0, 0, width, height);
-
-        Ok(())
+        self.renderer.set_viewport(Viewport::full(width, height))
     }
 
     pub fn render_target_size(&self) -> EngineResult<(i32, i32)> {
@@ -87,14 +85,12 @@ impl RenderContext<'_> {
     pub fn delete_framebuffer(&mut self, id: FramebufferId) -> EngineResult<()> {
         self.ensure_current();
 
-        let was_active = self.active_framebuffer() == Some(id);
+        let was_active = self.renderer.active_framebuffer() == Some(id);
 
         self.renderer.delete_framebuffer(id)?;
 
         if was_active {
-            let (width, height) = self.framebuffer_size();
-
-            self.renderer.set_viewport(0, 0, width, height);
+            self.reset_viewport()?;
         }
 
         Ok(())

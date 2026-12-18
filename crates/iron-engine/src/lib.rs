@@ -60,3 +60,7 @@ pub use graphics::{CubemapFace, CubemapId};
 pub use graphics::Skybox;
 
 pub use graphics::{FramebufferConfig, FramebufferId, RenderbufferFormat, RenderbufferId};
+
+pub use graphics::{RenderTarget, RenderTargetConfig};
+
+pub use graphics::{ScissorRect, Viewport};

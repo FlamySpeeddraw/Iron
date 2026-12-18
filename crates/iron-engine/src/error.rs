@@ -167,6 +167,12 @@ pub enum EngineError {
         requested: usize,
         maximum: usize,
     },
+    InvalidRenderTargetConfig,
+    RenderTargetDestroyed,
+    RenderTargetAlreadyBound,
+    InvalidViewport,
+    InvalidScissorRect,
+    ViewportTooLarge,
 }
 
 impl fmt::Display for EngineError {
@@ -560,6 +566,30 @@ impl fmt::Display for EngineError {
                     "Too many color attachments: requested {}, maximum {}",
                     requested, maximum,
                 )
+            }
+
+            Self::InvalidRenderTargetConfig => {
+                write!(f, "Invalid render target configuration")
+            }
+
+            Self::RenderTargetDestroyed => {
+                write!(f, "Render target has been destroyed")
+            }
+
+            Self::RenderTargetAlreadyBound => {
+                write!(f, "Render target is already bound")
+            }
+
+            Self::InvalidViewport => {
+                write!(f, "Invalid viewport")
+            }
+
+            Self::InvalidScissorRect => {
+                write!(f, "Invalid scissor rectangle")
+            }
+
+            Self::ViewportTooLarge => {
+                write!(f, "Viewport exceeds graphics capabilities")
             }
         }
     }

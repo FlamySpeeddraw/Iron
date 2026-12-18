@@ -5,12 +5,14 @@ pub mod geometry;
 pub mod lighting;
 pub mod materials;
 pub mod models;
+pub mod render_targets;
 pub mod renderer;
 pub mod resources;
 pub mod samplers;
 pub mod shaders;
 pub mod skybox;
 pub mod textures;
+pub mod viewport;
 
 pub(crate) use renderer::Renderer;
 
@@ -61,3 +63,7 @@ pub use framebuffers::{
     FramebufferConfig, FramebufferId, FramebufferResource, RenderbufferFormat, RenderbufferId,
     RenderbufferResource,
 };
+
+pub use render_targets::{RenderTarget, RenderTargetConfig};
+
+pub use viewport::{ScissorRect, Viewport};

@@ -112,6 +112,16 @@ impl TextureConfig {
             generate_mipmaps: true,
         }
     }
+
+    pub const fn render_target() -> Self {
+        Self {
+            min_filter: TextureMinFilter::Linear,
+            mag_filter: TextureMagFilter::Linear,
+            wrap_s: TextureWrap::ClampToEdge,
+            wrap_t: TextureWrap::ClampToEdge,
+            generate_mipmaps: false,
+        }
+    }
 }
 
 #[cfg(test)]

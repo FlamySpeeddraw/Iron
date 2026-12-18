@@ -1,17 +1,26 @@
 use engine::{
-    Camera, CameraController, CullMode, CursorMode, Engine, EngineError, EngineResult,
-    FpsCameraController, FramebufferConfig, FramebufferId, Key, MeshId, RenderState,
-    RenderbufferFormat, RenderbufferId, ShaderId, TextureConfig, TextureFormat, TextureId,
-    TextureMagFilter, TextureMinFilter, TextureWrap, Transform, Vector3, VertexAttribute,
-    VertexLayout, Window, WindowConfig, WindowHandler,
+    Camera, CullMode, Engine, EngineError, EngineResult, Key, MeshId, RenderContext, RenderState,
+    ShaderId, Transform, Vector3, VertexAttribute, VertexLayout, Viewport, Window, WindowConfig,
+    WindowHandler,
 };
 
 const VERTEX_SHADER: &str = include_str!("../assets/shaders/cube.vert.glsl");
 
 const FRAGMENT_SHADER: &str = include_str!("../assets/shaders/cube.frag.glsl");
 
-const TARGET_WIDTH: u32 = 320;
-const TARGET_HEIGHT: u32 = 180;
+const BACKGROUNDS: [[f32; 4]; 4] = [
+    [0.06, 0.10, 0.18, 1.0],
+    [0.18, 0.06, 0.08, 1.0],
+    [0.06, 0.18, 0.10, 1.0],
+    [0.12, 0.06, 0.18, 1.0],
+];
+
+const CAMERA_POSITIONS: [Vector3; 4] = [
+    Vector3::new(5.0, 4.0, 8.0),
+    Vector3::new(-8.0, 3.0, 5.0),
+    Vector3::new(0.0, 10.0, 0.0),
+    Vector3::new(0.0, 2.0, -10.0),
+];
 
 fn cube_geometry() -> (Vec<f32>, Vec<u32>) {
     let positions = [
@@ -51,65 +60,136 @@ fn cube_geometry() -> (Vec<f32>, Vec<u32>) {
     (vertices, indices)
 }
 
-struct FramebufferWindow {
-    shader: Option<ShaderId>,
-    mesh: Option<MeshId>,
-    framebuffer: Option<FramebufferId>,
-    color_texture: Option<TextureId>,
-    depth_buffer: Option<RenderbufferId>,
-    camera: Camera,
-    controller: FpsCameraController,
-    transform: Transform,
-    offscreen_enabled: bool,
-    rotating: bool,
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum ViewMode {
+    #[default]
+    Fullscreen,
+    SplitScreen,
+    QuadView,
+    PictureInPicture,
 }
 
-impl Default for FramebufferWindow {
+impl ViewMode {
+    fn viewports(self, width: i32, height: i32) -> Vec<Viewport> {
+        let half_width = width / 2;
+        let half_height = height / 2;
+
+        let viewports = match self {
+            Self::Fullscreen => {
+                vec![Viewport::full(width, height)]
+            }
+
+            Self::SplitScreen => {
+                vec![
+                    Viewport::new(0, 0, half_width, height),
+                    Viewport::new(half_width, 0, width - half_width, height),
+                ]
+            }
+
+            Self::QuadView => {
+                vec![
+                    Viewport::new(0, half_height, half_width, height - half_height),
+                    Viewport::new(
+                        half_width,
+                        half_height,
+                        width - half_width,
+                        height - half_height,
+                    ),
+                    Viewport::new(0, 0, half_width, half_height),
+                    Viewport::new(half_width, 0, width - half_width, half_height),
+                ]
+            }
+
+            Self::PictureInPicture => {
+                let margin = 12;
+
+                let inset_width = width / 3;
+                let inset_height = height / 3;
+
+                vec![
+                    Viewport::full(width, height),
+                    Viewport::new(
+                        width - inset_width - margin,
+                        margin,
+                        inset_width,
+                        inset_height,
+                    ),
+                ]
+            }
+        };
+
+        viewports
+            .into_iter()
+            .filter(|viewport| viewport.fits_within(width, height))
+            .collect()
+    }
+}
+
+struct ViewportWindow {
+    shader: Option<ShaderId>,
+    mesh: Option<MeshId>,
+    camera: Camera,
+    transform: Transform,
+    mode: ViewMode,
+    rotating: bool,
+    use_scissor: bool,
+}
+
+impl Default for ViewportWindow {
     fn default() -> Self {
-        let mut camera = Camera::default();
-
-        camera.set_position(Vector3::new(0.0, 1.5, 4.0));
-
-        camera.look_at(Vector3::ZERO, Vector3::UP);
-
-        let mut controller = FpsCameraController::default();
-
-        controller.sync_from_camera(&camera);
-
         Self {
             shader: None,
             mesh: None,
-            framebuffer: None,
-            color_texture: None,
-            depth_buffer: None,
-            camera,
-            controller,
+            camera: Camera::default(),
             transform: Transform::IDENTITY,
-            offscreen_enabled: true,
+            mode: ViewMode::Fullscreen,
             rotating: true,
+            use_scissor: true,
         }
     }
 }
 
-impl FramebufferWindow {
-    fn reset_camera(&mut self) {
-        self.camera.set_position(Vector3::new(0.0, 1.5, 4.0));
+impl ViewportWindow {
+    fn render_scene(
+        ctx: &mut RenderContext<'_>,
+        shader: ShaderId,
+        mesh: MeshId,
+        camera: &Camera,
+        transform: Transform,
+    ) -> EngineResult<()> {
+        ctx.set_uniform_mat4(shader, "uView", camera.view_matrix().to_array())?;
 
-        self.camera.look_at(Vector3::ZERO, Vector3::UP);
+        ctx.set_uniform_mat4(shader, "uProjection", camera.projection_matrix().to_array())?;
 
-        self.controller.sync_from_camera(&self.camera);
+        for z in -1..=1 {
+            for x in -1..=1 {
+                let mut object = transform;
+
+                object.position = Vector3::new(x as f32 * 2.0, 0.0, z as f32 * 2.0);
+
+                ctx.set_uniform_mat4(shader, "uModel", object.to_matrix().to_array())?;
+
+                ctx.draw_mesh(mesh, shader)?;
+            }
+        }
+
+        Ok(())
+    }
+
+    fn set_mode(&mut self, mode: ViewMode) {
+        if self.mode != mode {
+            self.mode = mode;
+
+            println!("View mode: {:?}", self.mode);
+        }
     }
 }
 
-impl WindowHandler for FramebufferWindow {
+impl WindowHandler for ViewportWindow {
     fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
-        window.set_cursor_mode(CursorMode::Disabled);
-
         let mut ctx = window.render_context();
 
-        let shader = ctx.create_shader(VERTEX_SHADER, FRAGMENT_SHADER)?;
-
-        self.shader = Some(shader);
+        self.shader = Some(ctx.create_shader(VERTEX_SHADER, FRAGMENT_SHADER)?);
 
         let (vertices, indices) = cube_geometry();
 
@@ -129,37 +209,67 @@ impl WindowHandler for FramebufferWindow {
             ],
         };
 
-        let mesh = ctx.create_mesh(&vertices, &indices, &layout)?;
+        self.mesh = Some(ctx.create_mesh(&vertices, &indices, &layout)?);
 
-        self.mesh = Some(mesh);
+        Ok(())
+    }
 
-        let pixels = vec![0_u8; TARGET_WIDTH as usize * TARGET_HEIGHT as usize * 4];
+    fn on_render(&mut self, window: &mut Window, delta_time: f32) -> EngineResult<()> {
+        if window.input().is_key_pressed(Key::Escape) {
+            window.close();
 
-        let color_texture = ctx.create_texture_2d(
-            TARGET_WIDTH,
-            TARGET_HEIGHT,
-            TextureFormat::Rgba8,
-            &pixels,
-            TextureConfig {
-                min_filter: TextureMinFilter::Linear,
-                mag_filter: TextureMagFilter::Linear,
-                wrap_s: TextureWrap::ClampToEdge,
-                wrap_t: TextureWrap::ClampToEdge,
-                generate_mipmaps: false,
-            },
-        )?;
+            return Ok(());
+        }
 
-        self.color_texture = Some(color_texture);
+        if window.input().is_key_pressed(Key::F1) {
+            self.set_mode(ViewMode::Fullscreen);
+        }
 
-        let depth_buffer =
-            ctx.create_renderbuffer(TARGET_WIDTH, TARGET_HEIGHT, RenderbufferFormat::Depth24)?;
+        if window.input().is_key_pressed(Key::F2) {
+            self.set_mode(ViewMode::SplitScreen);
+        }
 
-        self.depth_buffer = Some(depth_buffer);
+        if window.input().is_key_pressed(Key::F3) {
+            self.set_mode(ViewMode::QuadView);
+        }
 
-        let framebuffer =
-            ctx.create_framebuffer(FramebufferConfig::color_depth(color_texture, depth_buffer))?;
+        if window.input().is_key_pressed(Key::F4) {
+            self.set_mode(ViewMode::PictureInPicture);
+        }
 
-        self.framebuffer = Some(framebuffer);
+        if window.input().is_key_pressed(Key::F5) {
+            self.use_scissor = !self.use_scissor;
+
+            println!("Scissor Test: {}", self.use_scissor,);
+        }
+
+        if window.input().is_key_pressed(Key::R) {
+            self.rotating = !self.rotating;
+        }
+
+        if self.rotating {
+            let delta_time = delta_time.min(0.1);
+
+            self.transform.rotate_x(delta_time * 0.4);
+            self.transform.rotate_y(delta_time * 0.7);
+        }
+
+        let (width, height) = window.framebuffer_size();
+
+        if width <= 0 || height <= 0 {
+            return Ok(());
+        }
+
+        let shader = self.shader.ok_or(EngineError::InvalidGraphicsResource)?;
+
+        let mesh = self.mesh.ok_or(EngineError::InvalidGraphicsResource)?;
+
+        let viewports = self.mode.viewports(width, height);
+
+        let mut ctx = window.render_context();
+
+        ctx.reset_viewport()?;
+        ctx.disable_scissor()?;
 
         ctx.set_render_state(RenderState {
             cull_mode: CullMode::Back,
@@ -168,106 +278,45 @@ impl WindowHandler for FramebufferWindow {
             ..RenderState::default()
         });
 
-        let (width, height) = ctx.framebuffer_dimensions(framebuffer)?;
-
-        println!("Framebuffer: {}x{}", width, height);
-
-        println!("Maximum color attachments: {}", ctx.max_color_attachments(),);
-
-        println!("Maximum draw buffers: {}", ctx.max_draw_buffers(),);
-
-        println!("Maximum renderbuffer size: {}", ctx.max_renderbuffer_size(),);
-
-        Ok(())
-    }
-
-    fn on_render(&mut self, window: &mut Window, delta_time: f32) -> EngineResult<()> {
-        let delta_time = delta_time.min(0.1);
-
-        if window.input().is_key_pressed(Key::Escape) {
-            window.close();
-            return Ok(());
-        }
-
-        if window.input().is_key_pressed(Key::Tab) {
-            let mode = match window.cursor_mode() {
-                CursorMode::Disabled => CursorMode::Normal,
-                _ => CursorMode::Disabled,
-            };
-
-            window.set_cursor_mode(mode);
-        }
-
-        if window.input().is_key_pressed(Key::F1) {
-            self.offscreen_enabled = !self.offscreen_enabled;
-
-            println!("Offscreen rendering: {}", self.offscreen_enabled,);
-        }
-
-        if window.input().is_key_pressed(Key::F2) {
-            self.reset_camera();
-        }
-
-        if window.input().is_key_pressed(Key::R) {
-            self.rotating = !self.rotating;
-        }
-
-        if window.cursor_mode() == CursorMode::Disabled {
-            self.controller
-                .update(&mut self.camera, window.input(), delta_time);
-        }
-
-        if self.rotating {
-            self.transform.rotate_x(delta_time * 0.4);
-            self.transform.rotate_y(delta_time * 0.7);
-        }
-
-        let shader = self.shader.ok_or(EngineError::InvalidGraphicsResource)?;
-
-        let mesh = self.mesh.ok_or(EngineError::InvalidGraphicsResource)?;
-
-        let framebuffer = self
-            .framebuffer
-            .ok_or(EngineError::InvalidGraphicsResource)?;
-
-        let mut ctx = window.render_context();
-
-        if self.offscreen_enabled {
-            ctx.bind_framebuffer(framebuffer)?;
-        } else {
-            ctx.unbind_framebuffer()?;
-        }
-
-        ctx.set_clear_color(0.06, 0.06, 0.09, 1.0);
+        ctx.set_clear_color(0.02, 0.02, 0.02, 1.0);
         ctx.clear();
 
-        self.camera.set_aspect_ratio(ctx.aspect_ratio());
+        for (index, viewport) in viewports.into_iter().enumerate() {
+            let position = CAMERA_POSITIONS[index];
 
-        ctx.set_uniform_mat4(shader, "uView", self.camera.view_matrix().to_array())?;
+            let up = if index == 2 {
+                Vector3::FORWARD
+            } else {
+                Vector3::UP
+            };
 
-        ctx.set_uniform_mat4(
-            shader,
-            "uProjection",
-            self.camera.projection_matrix().to_array(),
-        )?;
+            self.camera.set_position(position);
 
-        for z in -2..=2 {
-            for x in -2..=2 {
-                let mut transform = self.transform;
+            self.camera.look_at(Vector3::ZERO, up);
 
-                transform.position = Vector3::new(x as f32 * 2.0, 0.0, z as f32 * 2.0);
+            self.camera.set_aspect_ratio(viewport.aspect_ratio());
 
-                ctx.set_uniform_mat4(shader, "uModel", transform.to_matrix().to_array())?;
+            let color = BACKGROUNDS[index];
 
-                ctx.draw_mesh(mesh, shader)?;
+            let render = |ctx: &mut RenderContext<'_>| {
+                ctx.set_clear_color(color[0], color[1], color[2], color[3]);
+
+                ctx.clear();
+
+                Self::render_scene(ctx, shader, mesh, &self.camera, self.transform)
+            };
+
+            if self.use_scissor {
+                ctx.with_viewport(viewport, render)?;
+            } else {
+                ctx.apply_viewport(viewport)?;
+
+                render(&mut ctx)?;
             }
         }
 
-        if self.offscreen_enabled {
-            ctx.unbind_framebuffer()?;
-
-            ctx.blit_framebuffer_to_default(framebuffer)?;
-        }
+        ctx.disable_scissor()?;
+        ctx.reset_viewport()?;
 
         Ok(())
     }
@@ -278,11 +327,11 @@ fn main() -> EngineResult<()> {
 
     engine.create_window(
         WindowConfig {
-            title: "Iron Engine - Framebuffers".into(),
+            title: "Iron Engine - Viewport & Scissor Test".into(),
             clear_color: [0.08, 0.08, 0.1, 1.0],
             ..Default::default()
         },
-        FramebufferWindow::default(),
+        ViewportWindow::default(),
     )?;
     engine.run(|_dt| {})?;
 

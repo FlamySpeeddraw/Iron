@@ -45,6 +45,8 @@ pub struct GraphicsCapabilities {
     pub max_renderbuffer_size: u32,
     pub max_color_attachments: u32,
     pub max_draw_buffers: u32,
+    pub max_viewport_width: i32,
+    pub max_viewport_height: i32,
 }
 
 impl GraphicsCapabilities {
@@ -98,6 +100,10 @@ impl GraphicsCapabilities {
 
             let max_draw_buffers = gl.get_parameter_i32(glow::MAX_DRAW_BUFFERS).max(0) as u32;
 
+            let mut max_viewport_dimensions = [0i32; 2];
+
+            gl.get_parameter_i32_slice(glow::MAX_VIEWPORT_DIMS, &mut max_viewport_dimensions);
+
             Self {
                 version,
                 vendor: gl.get_parameter_string(glow::VENDOR),
@@ -120,6 +126,8 @@ impl GraphicsCapabilities {
                 max_renderbuffer_size,
                 max_color_attachments,
                 max_draw_buffers,
+                max_viewport_width: max_viewport_dimensions[0],
+                max_viewport_height: max_viewport_dimensions[1],
             }
         }
     }
