@@ -69,3 +69,5 @@ pub use render_targets::{RenderTarget, RenderTargetConfig};
 pub use viewport::{ScissorRect, Viewport};
 
 pub use camera::{CameraClearMode, CameraView, MultiCameraRenderer, ViewportLayout};
+
+pub use camera::CameraUniformData;

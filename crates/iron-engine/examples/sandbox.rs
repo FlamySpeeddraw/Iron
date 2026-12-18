@@ -1,224 +1,128 @@
 use engine::{
-    Camera, CameraClearMode, CameraController, CameraView, CursorMode, DirectionalLight, Engine,
-    EngineError, EngineResult, EntityId, FpsCameraController, Key, LightComponent,
-    MultiCameraRenderer, Projection, Scene, Transform, Vector3, ViewportLayout, Window,
-    WindowConfig, WindowHandler,
+    Camera, CameraClearMode, CameraController, CameraView, CursorMode, Engine, EngineResult,
+    FpsCameraController, Key, MeshId, MultiCameraRenderer, Projection, ShaderId, Transform,
+    Vector3, VertexAttribute, VertexLayout, ViewportLayout, Window, WindowConfig, WindowHandler,
 };
 
-const VERTEX_SHADER: &str = include_str!("../assets/shaders/lighting.vert.glsl");
+const VERTEX_SHADER: &str = include_str!("../assets/shaders/camera_ubo.vert.glsl");
 
-const FRAGMENT_SHADER: &str = include_str!("../assets/shaders/lighting.frag.glsl");
+const FRAGMENT_SHADER: &str = include_str!("../assets/shaders/camera_ubo.frag.glsl");
 
-const MODEL_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/models/demo.obj");
+const SECOND_FRAGMENT_SHADER: &str = r#"
+#version 330 core
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-enum ViewMode {
-    Fullscreen,
+in vec3 vColor;
 
-    SplitScreen,
+out vec4 FragColor;
 
-    #[default]
-    PictureInPicture,
+void main()
+{
+    FragColor = vec4(1.0 - vColor, 1.0);
+}
+"#;
+
+const VERTICES: &[f32] = &[
+    -0.5, -0.5, -0.5, 1.0, 0.0, 0.0, 0.5, -0.5, -0.5, 0.0, 1.0, 0.0, 0.5, 0.5, -0.5, 0.0, 0.0, 1.0,
+    -0.5, 0.5, -0.5, 1.0, 1.0, 0.0, -0.5, -0.5, 0.5, 1.0, 0.0, 1.0, 0.5, -0.5, 0.5, 0.0, 1.0, 1.0,
+    0.5, 0.5, 0.5, 1.0, 1.0, 1.0, -0.5, 0.5, 0.5, 0.2, 0.4, 0.8,
+];
+
+const INDICES: &[u32] = &[
+    0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5, 0, 1, 5, 0, 5, 4, 3, 7,
+    6, 3, 6, 2,
+];
+
+struct Resources {
+    mesh: MeshId,
+    first_shader: ShaderId,
+    second_shader: ShaderId,
 }
 
-struct MultiCameraWindow {
-    scene: Scene,
+struct CameraBufferWindow {
+    resources: Option<Resources>,
+    views: Vec<CameraView>,
     renderer: MultiCameraRenderer,
-    views: Vec<CameraView<EntityId>>,
-    main_entity: Option<EntityId>,
-    secondary_entity: Option<EntityId>,
-    main_camera: Camera,
-    secondary_camera: Camera,
     controller: FpsCameraController,
-    mode: ViewMode,
-    secondary_height: f32,
+    rotation: f32,
+    rotating: bool,
 }
 
-impl Default for MultiCameraWindow {
+impl Default for CameraBufferWindow {
     fn default() -> Self {
-        let mut main_camera = Camera::default();
+        let mut main = Camera::default();
 
-        main_camera.set_position(Vector3::new(0.0, 3.0, 12.0));
+        main.set_position(Vector3::new(0.0, 3.0, 12.0));
+        main.look_at(Vector3::ZERO, Vector3::UP);
 
-        main_camera.look_at(Vector3::ZERO, Vector3::UP);
+        let mut secondary = Camera::default();
 
-        let mut secondary_camera = Camera::default();
-
-        secondary_camera.set_projection(Projection::Orthographic {
-            height: 18.0,
+        secondary.set_projection(Projection::Orthographic {
+            height: 14.0,
             near: 0.1,
             far: 100.0,
         });
 
-        secondary_camera.set_position(Vector3::new(0.0, 20.0, 0.0));
+        secondary.set_position(Vector3::new(0.0, 20.0, 0.0));
 
-        secondary_camera.look_at(Vector3::ZERO, Vector3::FORWARD);
+        secondary.look_at(Vector3::ZERO, Vector3::FORWARD);
 
         let mut controller = FpsCameraController::default();
 
-        controller.sync_from_camera(&main_camera);
+        controller.sync_from_camera(&main);
 
         Self {
-            scene: Scene::with_name("Multi Camera Scene"),
+            resources: None,
+            views: vec![
+                CameraView::new(main, ViewportLayout::fullscreen())
+                    .with_clear_mode(CameraClearMode::ColorDepth([0.05, 0.07, 0.10, 1.0])),
+                CameraView::new(secondary, ViewportLayout::bottom_right(0.3, 0.3, 16))
+                    .with_order(1)
+                    .with_clear_mode(CameraClearMode::ColorDepth([0.12, 0.14, 0.18, 1.0])),
+            ],
             renderer: MultiCameraRenderer::new(),
-            views: Vec::new(),
-            main_entity: None,
-            secondary_entity: None,
-            main_camera,
-            secondary_camera,
             controller,
-            mode: ViewMode::PictureInPicture,
-            secondary_height: 18.0,
+            rotation: 0.0,
+            rotating: true,
         }
     }
 }
 
-impl MultiCameraWindow {
-    fn rebuild_views(&mut self) -> EngineResult<()> {
-        let main = self.main_entity.ok_or(EngineError::InvalidEntity)?;
-
-        let secondary = self.secondary_entity.ok_or(EngineError::InvalidEntity)?;
-
-        let (main_layout, secondary_layout) = match self.mode {
-            ViewMode::Fullscreen => (ViewportLayout::fullscreen(), ViewportLayout::fullscreen()),
-
-            ViewMode::SplitScreen => (ViewportLayout::left_half(), ViewportLayout::right_half()),
-
-            ViewMode::PictureInPicture => (
-                ViewportLayout::fullscreen(),
-                ViewportLayout::bottom_right(0.3, 0.3, 16),
-            ),
-        };
-
-        self.views.clear();
-
-        self.views.push(
-            CameraView::new(main, main_layout)
-                .with_order(0)
-                .with_clear_mode(CameraClearMode::ColorDepth([0.06, 0.09, 0.14, 1.0])),
-        );
-
-        self.views.push(
-            CameraView::new(secondary, secondary_layout)
-                .with_order(1)
-                .with_enabled(self.mode != ViewMode::Fullscreen)
-                .with_clear_mode(CameraClearMode::ColorDepth([0.12, 0.16, 0.12, 1.0])),
-        );
-
-        Ok(())
-    }
-
-    fn set_mode(&mut self, mode: ViewMode) -> EngineResult<()> {
-        if self.mode != mode {
-            self.mode = mode;
-
-            self.rebuild_views()?;
-
-            println!("View mode: {:?}", self.mode);
-        }
-
-        Ok(())
-    }
-
-    fn reset_main_camera(&mut self) {
-        self.main_camera.set_position(Vector3::new(0.0, 3.0, 12.0));
-
-        self.main_camera.look_at(Vector3::ZERO, Vector3::UP);
-
-        self.controller.sync_from_camera(&self.main_camera);
-    }
-
-    fn update_secondary_projection(&mut self) {
-        self.secondary_camera
-            .set_projection(Projection::Orthographic {
-                height: self.secondary_height,
-                near: 0.1,
-                far: 100.0,
-            });
-    }
-
-    fn sync_cameras(&mut self) -> EngineResult<()> {
-        let main = self.main_entity.ok_or(EngineError::InvalidEntity)?;
-
-        let secondary = self.secondary_entity.ok_or(EngineError::InvalidEntity)?;
-
-        self.scene.set_transform(
-            main,
-            Transform::new(
-                self.main_camera.position(),
-                self.main_camera.rotation(),
-                Vector3::ONE,
-            ),
-        )?;
-
-        self.scene.set_transform(
-            secondary,
-            Transform::new(
-                self.secondary_camera.position(),
-                self.secondary_camera.rotation(),
-                Vector3::ONE,
-            ),
-        )?;
-
-        self.scene.set_camera(main, self.main_camera.clone())?;
-
-        self.scene
-            .set_camera(secondary, self.secondary_camera.clone())?;
-
-        Ok(())
-    }
-}
-
-impl WindowHandler for MultiCameraWindow {
+impl WindowHandler for CameraBufferWindow {
     fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
         window.set_cursor_mode(CursorMode::Disabled);
 
-        let model = {
-            let mut ctx = window.render_context();
+        let mut ctx = window.render_context();
 
-            let shader = ctx.create_shader(VERTEX_SHADER, FRAGMENT_SHADER)?;
+        let first_shader = ctx.create_shader(VERTEX_SHADER, FRAGMENT_SHADER)?;
 
-            ctx.load_model(MODEL_PATH, shader)?
+        let second_shader = ctx.create_shader(VERTEX_SHADER, SECOND_FRAGMENT_SHADER)?;
+
+        let layout = VertexLayout {
+            stride: 24,
+            attributes: vec![
+                VertexAttribute {
+                    location: 0,
+                    components: 3,
+                    offset: 0,
+                },
+                VertexAttribute {
+                    location: 1,
+                    components: 3,
+                    offset: 12,
+                },
+            ],
         };
 
-        self.scene.set_ambient_light(Vector3::ONE, 0.25);
+        let mesh = ctx.create_mesh(VERTICES, INDICES, &layout)?;
 
-        let sun = self.scene.create_entity("Sun");
+        ctx.bind_camera_uniform_block(first_shader)?;
+        ctx.bind_camera_uniform_block(second_shader)?;
 
-        self.scene.set_light(
-            sun,
-            LightComponent::directional(DirectionalLight {
-                direction: Vector3::new(-1.0, -2.0, -1.0).normalized(),
-                color: Vector3::ONE,
-                intensity: 1.0,
-            }),
-        )?;
-
-        for z in -2..=2 {
-            for x in -2..=2 {
-                let entity = self.scene.create_entity(format!("House {} {}", x, z));
-
-                self.scene.set_transform(
-                    entity,
-                    Transform::from_position(Vector3::new(x as f32 * 3.0, 0.0, z as f32 * 3.0)),
-                )?;
-
-                self.scene.set_model(entity, model)?;
-            }
-        }
-
-        let main = self.scene.create_entity("Main Camera");
-
-        let secondary = self.scene.create_entity("Secondary Camera");
-
-        self.main_entity = Some(main);
-        self.secondary_entity = Some(secondary);
-
-        self.sync_cameras()?;
-
-        self.scene.set_active_camera(main)?;
-
-        self.rebuild_views()?;
+        self.resources = Some(Resources {
+            mesh,
+            first_shader,
+            second_shader,
+        });
 
         Ok(())
     }
@@ -228,7 +132,6 @@ impl WindowHandler for MultiCameraWindow {
 
         if window.input().is_key_pressed(Key::Escape) {
             window.close();
-
             return Ok(());
         }
 
@@ -242,57 +145,76 @@ impl WindowHandler for MultiCameraWindow {
         }
 
         if window.input().is_key_pressed(Key::F1) {
-            self.set_mode(ViewMode::Fullscreen)?;
+            let enabled = self.views[1].is_enabled();
+
+            self.views[1].set_enabled(!enabled);
         }
 
         if window.input().is_key_pressed(Key::F2) {
-            self.set_mode(ViewMode::SplitScreen)?;
+            self.views[0].set_layout(ViewportLayout::fullscreen());
+
+            self.views[1].set_layout(ViewportLayout::bottom_right(0.3, 0.3, 16));
+
+            self.views[1].set_enabled(true);
         }
 
         if window.input().is_key_pressed(Key::F3) {
-            self.set_mode(ViewMode::PictureInPicture)?;
+            self.views[0].set_layout(ViewportLayout::left_half());
+
+            self.views[1].set_layout(ViewportLayout::right_half());
+
+            self.views[1].set_enabled(true);
         }
 
-        if window.input().is_key_pressed(Key::F4) {
-            self.reset_main_camera();
+        if window.input().is_key_pressed(Key::R) {
+            self.rotating = !self.rotating;
         }
 
-        if window.input().is_key_pressed(Key::F5) {
-            self.secondary_height = 18.0;
-
-            self.update_secondary_projection();
-        }
-
-        let mut zoom = 0.0;
-
-        if window.input().is_key_down(Key::Up) {
-            zoom -= 1.0;
-        }
-
-        if window.input().is_key_down(Key::Down) {
-            zoom += 1.0;
-        }
-
-        if zoom != 0.0 {
-            self.secondary_height =
-                (self.secondary_height + zoom * delta_time * 10.0).clamp(4.0, 40.0);
-
-            self.update_secondary_projection();
+        if self.rotating {
+            self.rotation = (self.rotation + delta_time).rem_euclid(std::f32::consts::TAU);
         }
 
         if window.cursor_mode() == CursorMode::Disabled {
             self.controller
-                .update(&mut self.main_camera, window.input(), delta_time);
+                .update(self.views[0].camera_mut(), window.input(), delta_time);
         }
 
-        self.sync_cameras()?;
+        let Some(resources) = &self.resources else {
+            return Ok(());
+        };
 
-        let main = self.main_entity.ok_or(EngineError::InvalidEntity)?;
+        let rotation = self.rotation;
 
         let mut ctx = window.render_context();
 
-        self.scene
-            .render_views(&mut ctx, &mut self.renderer, &mut self.views, main)
+        self.renderer
+            .render_cameras(&mut ctx, &mut self.views, |ctx, camera| {
+                ctx.update_camera_uniform_buffer(camera)?;
+
+                for z in -2..=2 {
+                    for x in -2..=2 {
+                        let shader = if (x + z) % 2 == 0 {
+                            resources.first_shader
+                        } else {
+                            resources.second_shader
+                        };
+
+                        let mut transform = Transform::from_position(Vector3::new(
+                            x as f32 * 2.0,
+                            0.0,
+                            z as f32 * 2.0,
+                        ));
+
+                        transform.rotate_y(rotation);
+
+                        ctx.set_uniform_mat4(shader, "uModel", transform.to_matrix().to_array())?;
+
+                        ctx.draw_mesh(resources.mesh, shader)?;
+                    }
+                }
+
+                Ok(())
+            })
     }
 }
 
@@ -301,11 +223,11 @@ fn main() -> EngineResult<()> {
 
     engine.create_window(
         WindowConfig {
-            title: "Iron Engine - Multi Camera Rendering".into(),
+            title: "Iron Engine - Camera Uniform Buffer".into(),
             clear_color: [0.08, 0.08, 0.1, 1.0],
             ..Default::default()
         },
-        MultiCameraWindow::default(),
+        CameraBufferWindow::default(),
     )?;
     engine.run(|_dt| {})?;
 

@@ -40,6 +40,8 @@ impl SceneRenderer {
 
         let camera = Self::resolve_camera(scene, ctx.viewport_aspect_ratio())?;
 
+        ctx.update_camera_uniform_buffer(&camera)?;
+
         let lights = Self::collect_lights(scene)?;
 
         let mut configured_shaders = HashSet::new();
@@ -197,11 +199,15 @@ impl SceneRenderer {
         camera: &Camera,
         lights: &SceneLights,
     ) -> EngineResult<()> {
-        ctx.set_uniform_mat4(shader, "uView", camera.view_matrix().to_array())?;
+        if ctx.shader_uses_camera_uniform_buffer(shader)? {
+            ctx.bind_camera_uniform_block(shader)?;
+        } else {
+            ctx.set_uniform_mat4(shader, "uView", camera.view_matrix().to_array())?;
 
-        ctx.set_uniform_mat4(shader, "uProjection", camera.projection_matrix().to_array())?;
+            ctx.set_uniform_mat4(shader, "uProjection", camera.projection_matrix().to_array())?;
 
-        ctx.set_uniform_vec3(shader, "uCameraPosition", camera.position().to_array())?;
+            ctx.set_uniform_vec3(shader, "uCameraPosition", camera.position().to_array())?;
+        }
 
         ctx.set_uniform_vec3(shader, "uAmbientColor", scene.ambient_color().to_array())?;
 

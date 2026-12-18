@@ -45,9 +45,16 @@ uniform vec2 uTiling;
 uniform vec3 uSpecularColor;
 uniform float uShininess;
 
-uniform vec3 uCameraPosition;
 uniform vec3 uAmbientColor;
 uniform float uAmbientIntensity;
+
+layout(std140) uniform CameraData
+{
+    mat4 uView;
+    mat4 uProjection;
+    mat4 uViewProjection;
+    vec4 uCameraPosition;
+};
 
 out vec4 FragColor;
 
@@ -216,7 +223,7 @@ void main()
     vec3 normal = safeNormalize(vNormal);
 
     vec3 viewDirection = safeNormalize(
-        uCameraPosition - vWorldPosition
+        uCameraPosition.xyz - vWorldPosition
     );
 
     vec3 ambient =
