@@ -32,3 +32,5 @@ mod viewport;
 mod camera;
 
 mod instancing;
+
+mod compute;

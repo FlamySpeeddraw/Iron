@@ -179,4 +179,67 @@ impl Renderer {
 
         result.and(self.check_gl_error())
     }
+
+    pub(crate) fn draw_mesh_instances(
+        &mut self,
+        mesh: MeshId,
+        shader: ShaderId,
+        count: u32,
+    ) -> EngineResult<()> {
+        let instance_count =
+            i32::try_from(count).map_err(|_| EngineError::InvalidInstanceCapacity)?;
+
+        let mesh = self
+            .meshes
+            .get(mesh)
+            .ok_or(EngineError::InvalidGraphicsResource)?;
+
+        let array_id = mesh.vertex_array();
+        let index_count = mesh.index_count();
+
+        let array = self
+            .vertex_arrays
+            .get(array_id)
+            .ok_or(EngineError::InvalidGraphicsResource)?;
+
+        let handle = array.handle();
+
+        self.validate_uniform_blocks(shader)?;
+
+        if instance_count == 0 {
+            return Ok(());
+        }
+
+        self.bind_shader(shader)?;
+        self.check_gl_error()?;
+
+        let previous = unsafe {
+            self.gl
+                .get_parameter_vertex_array(glow::VERTEX_ARRAY_BINDING)
+        };
+
+        unsafe {
+            self.gl.bind_vertex_array(Some(handle));
+        }
+
+        let result = self.check_gl_error().and_then(|_| {
+            unsafe {
+                self.gl.draw_elements_instanced(
+                    glow::TRIANGLES,
+                    index_count,
+                    glow::UNSIGNED_INT,
+                    0,
+                    instance_count,
+                );
+            }
+
+            self.check_gl_error()
+        });
+
+        unsafe {
+            self.gl.bind_vertex_array(previous);
+        }
+
+        result.and(self.check_gl_error())
+    }
 }

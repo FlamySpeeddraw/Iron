@@ -70,3 +70,5 @@ pub use graphics::{CameraClearMode, CameraView, MultiCameraRenderer, ViewportLay
 pub use graphics::CameraUniformData;
 
 pub use graphics::{InstanceBufferId, InstanceData};
+
+pub use graphics::{ComputeLimits, ComputeShaderId, WorkgroupCount};

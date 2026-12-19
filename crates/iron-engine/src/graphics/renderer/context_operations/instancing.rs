@@ -43,4 +43,15 @@ impl RenderContext<'_> {
 
         self.renderer.draw_mesh_instanced(mesh, shader, instances)
     }
+
+    pub fn draw_mesh_instances(
+        &mut self,
+        mesh: MeshId,
+        shader: ShaderId,
+        count: u32,
+    ) -> EngineResult<()> {
+        self.ensure_current();
+
+        self.renderer.draw_mesh_instances(mesh, shader, count)
+    }
 }

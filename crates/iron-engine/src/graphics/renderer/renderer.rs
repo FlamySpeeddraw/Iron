@@ -19,6 +19,8 @@ use crate::{
     },
 };
 
+use crate::graphics::compute::{ComputeLimits, ComputeShader, ComputeShaderResource};
+
 use crate::graphics::instancing::{InstanceBuffer, InstanceBufferResource};
 
 use crate::graphics::camera::CameraUniformBuffer;
@@ -70,6 +72,8 @@ pub(crate) struct Renderer {
     scissor_rect: Option<ScissorRect>,
     camera_uniform_buffer: Option<CameraUniformBuffer>,
     instance_buffers: ResourceStorage<InstanceBuffer, InstanceBufferResource>,
+    compute_shaders: ResourceStorage<ComputeShader, ComputeShaderResource>,
+    compute_limits: ComputeLimits,
 }
 
 impl Renderer {
@@ -91,6 +95,8 @@ impl Renderer {
             gl.active_texture(glow::TEXTURE0);
             gl.enable(glow::TEXTURE_CUBE_MAP_SEAMLESS);
         }
+
+        let compute_limits = ComputeLimits::query(&gl);
 
         Self {
             gl,
@@ -124,6 +130,8 @@ impl Renderer {
             scissor_rect: None,
             camera_uniform_buffer: None,
             instance_buffers: ResourceStorage::new(owner),
+            compute_shaders: ResourceStorage::new(owner),
+            compute_limits,
         }
     }
 
@@ -279,6 +287,10 @@ impl Renderer {
         self.cubemap_bindings.fill(None);
 
         for shader in self.shaders.drain() {
+            shader.destroy(&self.gl);
+        }
+
+        for shader in self.compute_shaders.drain() {
             shader.destroy(&self.gl);
         }
 

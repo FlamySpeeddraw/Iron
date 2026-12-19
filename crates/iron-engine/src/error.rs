@@ -181,6 +181,12 @@ pub enum EngineError {
         capacity: usize,
     },
     InstanceAttributeConflict(u32),
+    ComputeShaderCompilation(String),
+    ComputeShaderLinking(String),
+    ComputeShaderCreation(String),
+    ComputeExecution(String),
+    InvalidWorkgroupCount,
+    InvalidComputeUniform(String),
 }
 
 impl fmt::Display for EngineError {
@@ -627,6 +633,30 @@ impl fmt::Display for EngineError {
                     f,
                     "Instance attribute conflicts with vertex attribute at location {location}"
                 )
+            }
+
+            Self::ComputeShaderCompilation(message) => {
+                write!(f, "Compute shader compilation failed: {message}")
+            }
+
+            Self::ComputeShaderLinking(message) => {
+                write!(f, "Compute shader linking failed: {message}")
+            }
+
+            Self::ComputeShaderCreation(message) => {
+                write!(f, "Compute shader creation failed: {message}")
+            }
+
+            Self::ComputeExecution(message) => {
+                write!(f, "Compute execution failed: {message}")
+            }
+
+            Self::InvalidWorkgroupCount => {
+                write!(f, "Invalid compute workgroup count")
+            }
+
+            Self::InvalidComputeUniform(name) => {
+                write!(f, "Invalid compute uniform: {name}")
             }
         }
     }

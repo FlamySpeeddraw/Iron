@@ -1,45 +1,20 @@
 use engine::{
-    Camera, CameraController, CullMode, CursorMode, Engine, EngineResult, FpsCameraController,
-    InstanceBufferId, InstanceData, Key, MeshId, RenderState, ShaderId, Transform, Vector3,
-    VertexAttribute, VertexLayout, Window, WindowConfig, WindowHandler,
+    BufferUsage, Camera, CameraController, ComputeShaderId, CullMode, CursorMode, Engine,
+    EngineError, EngineResult, FpsCameraController, Key, MeshId, RenderState, ShaderId,
+    ShaderStorageBufferId, Vector3, VertexAttribute, VertexLayout, Window, WindowConfig,
+    WindowHandler, WorkgroupCount,
 };
 
-const GRID_SIZE: usize = 100;
-const INSTANCE_COUNT: usize = GRID_SIZE * GRID_SIZE;
+const GRID_SIZE: u32 = 100;
+const INSTANCE_COUNT: u32 = GRID_SIZE * GRID_SIZE;
+const LOCAL_SIZE: u32 = 256;
+const INSTANCE_SIZE: usize = 32;
 
-const INSTANCED_VERTEX_SHADER: &str = include_str!("../assets/shaders/instanced.vert.glsl");
+const COMPUTE_SHADER: &str = include_str!("../assets/shaders/compute_wave.comp.glsl");
 
-const FRAGMENT_SHADER: &str = include_str!("../assets/shaders/instanced.frag.glsl");
+const VERTEX_SHADER: &str = include_str!("../assets/shaders/compute_wave.vert.glsl");
 
-const CLASSIC_VERTEX_SHADER: &str = r#"
-#version 330 core
-
-layout(location = 0) in vec3 aPosition;
-layout(location = 1) in vec3 aColor;
-
-layout(std140) uniform CameraData
-{
-    mat4 uView;
-    mat4 uProjection;
-    mat4 uViewProjection;
-    vec4 uCameraPosition;
-};
-
-uniform mat4 uModel;
-uniform vec4 uColor;
-
-out vec4 vColor;
-
-void main()
-{
-    vColor = vec4(aColor, 1.0) * uColor;
-
-    gl_Position =
-        uViewProjection *
-        uModel *
-        vec4(aPosition, 1.0);
-}
-"#;
+const FRAGMENT_SHADER: &str = include_str!("../assets/shaders/compute_wave.frag.glsl");
 
 const VERTICES: &[f32] = &[
     -0.5, -0.5, -0.5, 0.6, 0.6, 0.6, 0.5, -0.5, -0.5, 0.6, 0.6, 0.6, 0.5, 0.5, -0.5, 1.0, 1.0, 1.0,
@@ -54,24 +29,24 @@ const INDICES: &[u32] = &[
 
 struct Resources {
     mesh: MeshId,
-    instanced_shader: ShaderId,
-    classic_shader: ShaderId,
-    instance_buffer: InstanceBufferId,
+    shader: ShaderId,
+    compute: ComputeShaderId,
+    buffer: ShaderStorageBufferId,
 }
 
-struct InstancingWindow {
+struct ComputeWindow {
     resources: Option<Resources>,
-    instances: Vec<InstanceData>,
     camera: Camera,
     controller: FpsCameraController,
-    instanced: bool,
-    animated: bool,
     elapsed: f32,
+    speed: f32,
+    animated: bool,
+    dirty: bool,
     fps_elapsed: f32,
     fps_frames: u32,
 }
 
-impl Default for InstancingWindow {
+impl Default for ComputeWindow {
     fn default() -> Self {
         let mut camera = Camera::default();
 
@@ -90,50 +65,19 @@ impl Default for InstancingWindow {
 
         Self {
             resources: None,
-            instances: Vec::with_capacity(INSTANCE_COUNT),
             camera,
             controller,
-            instanced: true,
-            animated: false,
             elapsed: 0.0,
+            speed: 1.0,
+            animated: true,
+            dirty: true,
             fps_elapsed: 0.0,
             fps_frames: 0,
         }
     }
 }
 
-impl InstancingWindow {
-    fn rebuild_instances(&mut self) {
-        self.instances.clear();
-
-        let center = (GRID_SIZE - 1) as f32 * 0.5;
-
-        for z in 0..GRID_SIZE {
-            for x in 0..GRID_SIZE {
-                let px = (x as f32 - center) * 1.5;
-                let pz = (z as f32 - center) * 1.5;
-
-                let phase = x as f32 * 0.15 + z as f32 * 0.15 + self.elapsed;
-
-                let height = phase.sin() * 2.0;
-
-                let mut transform = Transform::from_position(Vector3::new(px, height, pz));
-
-                transform.rotate_y(self.elapsed + phase * 0.25);
-
-                let color = [
-                    x as f32 / GRID_SIZE as f32,
-                    0.4 + phase.sin() * 0.3,
-                    z as f32 / GRID_SIZE as f32,
-                    1.0,
-                ];
-
-                self.instances
-                    .push(InstanceData::from_transform(transform, color));
-            }
-        }
-    }
-
+impl ComputeWindow {
     fn update_statistics(&mut self, delta_time: f32) {
         self.fps_elapsed += delta_time;
         self.fps_frames += 1;
@@ -141,22 +85,9 @@ impl InstancingWindow {
         if self.fps_elapsed >= 1.0 {
             let fps = self.fps_frames as f32 / self.fps_elapsed;
 
-            let draw_calls = if self.instanced {
-                1
-            } else {
-                self.instances.len()
-            };
-
             println!(
-                "FPS: {:.1} | Instances: {} | Draw calls: {} | Mode: {}",
-                fps,
-                self.instances.len(),
-                draw_calls,
-                if self.instanced {
-                    "Instanced"
-                } else {
-                    "Classic"
-                },
+                "FPS: {:.1} | Instances: {} | Draw calls: 1 | Speed: {:.2}",
+                fps, INSTANCE_COUNT, self.speed,
             );
 
             self.fps_elapsed = 0.0;
@@ -165,20 +96,36 @@ impl InstancingWindow {
     }
 }
 
-impl WindowHandler for InstancingWindow {
+impl WindowHandler for ComputeWindow {
     fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
         window.set_cursor_mode(CursorMode::Disabled);
 
-        self.rebuild_instances();
-
         let mut ctx = window.render_context();
 
-        let instanced_shader = ctx.create_shader(INSTANCED_VERTEX_SHADER, FRAGMENT_SHADER)?;
+        let limits = ctx.compute_limits();
 
-        let classic_shader = ctx.create_shader(CLASSIC_VERTEX_SHADER, FRAGMENT_SHADER)?;
+        println!("{limits:#?}");
 
-        ctx.bind_camera_uniform_block(instanced_shader)?;
-        ctx.bind_camera_uniform_block(classic_shader)?;
+        if !limits.supports_local_size([LOCAL_SIZE, 1, 1]) {
+            return Err(EngineError::InvalidWorkgroupCount);
+        }
+
+        let compute = ctx.create_compute_shader(COMPUTE_SHADER)?;
+
+        let shader = ctx.create_shader(VERTEX_SHADER, FRAGMENT_SHADER)?;
+
+        ctx.bind_camera_uniform_block(shader)?;
+
+        let buffer = ctx.create_shader_storage_buffer(
+            INSTANCE_COUNT as usize * INSTANCE_SIZE,
+            BufferUsage::Dynamic,
+        )?;
+
+        ctx.bind_shader_storage_buffer(buffer, 0)?;
+
+        ctx.set_compute_uniform_uint(compute, "uGridSize", GRID_SIZE)?;
+
+        ctx.set_compute_uniform_uint(compute, "uInstanceCount", INSTANCE_COUNT)?;
 
         let layout = VertexLayout {
             stride: 24,
@@ -198,10 +145,6 @@ impl WindowHandler for InstancingWindow {
 
         let mesh = ctx.create_mesh(VERTICES, INDICES, &layout)?;
 
-        let instance_buffer = ctx.create_instance_buffer(INSTANCE_COUNT)?;
-
-        ctx.update_instance_buffer(instance_buffer, &self.instances)?;
-
         ctx.set_render_state(RenderState {
             cull_mode: CullMode::Back,
             depth_test: true,
@@ -211,9 +154,9 @@ impl WindowHandler for InstancingWindow {
 
         self.resources = Some(Resources {
             mesh,
-            instanced_shader,
-            classic_shader,
-            instance_buffer,
+            shader,
+            compute,
+            buffer,
         });
 
         Ok(())
@@ -240,19 +183,21 @@ impl WindowHandler for InstancingWindow {
         }
 
         if window.input().is_key_pressed(Key::F1) {
-            self.instanced = !self.instanced;
-        }
-
-        if window.input().is_key_pressed(Key::F2) {
             self.animated = !self.animated;
         }
 
+        if window.input().is_key_pressed(Key::F2) {
+            self.speed = (self.speed * 0.5).max(0.125);
+        }
+
         if window.input().is_key_pressed(Key::F3) {
-            self.camera.set_position(Vector3::new(0.0, 65.0, 110.0));
+            self.speed = (self.speed * 2.0).min(16.0);
+        }
 
-            self.camera.look_at(Vector3::ZERO, Vector3::UP);
-
-            self.controller.sync_from_camera(&self.camera);
+        if window.input().is_key_pressed(Key::F4) {
+            self.elapsed = 0.0;
+            self.speed = 1.0;
+            self.dirty = true;
         }
 
         if window.cursor_mode() == CursorMode::Disabled {
@@ -261,9 +206,10 @@ impl WindowHandler for InstancingWindow {
         }
 
         if self.animated {
-            self.elapsed += delta_time;
+            self.elapsed =
+                (self.elapsed + delta_time * self.speed).rem_euclid(std::f32::consts::TAU);
 
-            self.rebuild_instances();
+            self.dirty = true;
         }
 
         let Some(resources) = &self.resources else {
@@ -276,33 +222,22 @@ impl WindowHandler for InstancingWindow {
 
         ctx.update_camera_uniform_buffer(&self.camera)?;
 
-        if self.instanced {
-            if self.animated {
-                ctx.update_instance_buffer(resources.instance_buffer, &self.instances)?;
-            }
+        ctx.bind_shader_storage_buffer(resources.buffer, 0)?;
 
-            ctx.draw_mesh_instanced(
-                resources.mesh,
-                resources.instanced_shader,
-                resources.instance_buffer,
-            )?;
-        } else {
-            for instance in &self.instances {
-                ctx.set_uniform_mat4(
-                    resources.classic_shader,
-                    "uModel",
-                    instance.model.to_array(),
-                )?;
+        if self.dirty {
+            let groups = WorkgroupCount::from_elements(INSTANCE_COUNT, LOCAL_SIZE)
+                .ok_or(EngineError::InvalidWorkgroupCount)?;
 
-                ctx.set_uniform_vec4(resources.classic_shader, "uColor", instance.color)?;
+            ctx.set_compute_uniform_float(resources.compute, "uTime", self.elapsed)?;
 
-                ctx.draw_mesh(resources.mesh, resources.classic_shader)?;
-            }
+            ctx.dispatch_compute_groups(resources.compute, groups)?;
 
-            if self.animated {
-                ctx.update_instance_buffer(resources.instance_buffer, &self.instances)?;
-            }
+            ctx.compute_memory_barrier()?;
+
+            self.dirty = false;
         }
+
+        ctx.draw_mesh_instances(resources.mesh, resources.shader, INSTANCE_COUNT)?;
 
         Ok(())
     }
@@ -313,11 +248,11 @@ fn main() -> EngineResult<()> {
 
     engine.create_window(
         WindowConfig {
-            title: "Iron Engine - Instanced Rendering".into(),
+            title: "Iron Engine - Compute Shaders".into(),
             clear_color: [0.08, 0.08, 0.1, 1.0],
             ..Default::default()
         },
-        InstancingWindow::default(),
+        ComputeWindow::default(),
     )?;
     engine.run(|_dt| {})?;
 

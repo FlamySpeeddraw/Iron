@@ -1,5 +1,6 @@
 pub mod buffers;
 pub mod camera;
+pub mod compute;
 pub mod framebuffers;
 pub mod geometry;
 pub mod instancing;
@@ -74,3 +75,5 @@ pub use camera::{CameraClearMode, CameraView, MultiCameraRenderer, ViewportLayou
 pub use camera::CameraUniformData;
 
 pub use instancing::{InstanceBufferId, InstanceBufferResource, InstanceData};
+
+pub use compute::{ComputeLimits, ComputeShaderId, ComputeShaderResource, WorkgroupCount};
