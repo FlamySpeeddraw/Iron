@@ -36,6 +36,10 @@ impl Renderer {
         format: TextureFormat,
         config: TextureConfig,
     ) -> EngineResult<TextureId> {
+        if format.is_depth() {
+            return Err(EngineError::InvalidTextureFormat);
+        }
+
         if !config.is_valid() {
             return Err(EngineError::InvalidTextureConfig);
         }
@@ -63,6 +67,9 @@ impl Renderer {
             TextureFormat::Rg8 => image.into_luma_alpha8().into_raw(),
             TextureFormat::Rgb8 | TextureFormat::Srgb8 => image.into_rgb8().into_raw(),
             TextureFormat::Rgba8 | TextureFormat::Srgb8Alpha8 => image.into_rgba8().into_raw(),
+            TextureFormat::Depth16 | TextureFormat::Depth24 | TextureFormat::Depth32F => {
+                return Err(EngineError::InvalidTextureFormat);
+            }
         };
 
         self.create_texture_2d(width, height, format, &data, config)

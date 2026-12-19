@@ -70,6 +70,32 @@ impl Renderer {
         Ok(())
     }
 
+    pub(crate) fn draw_model_with_shader(
+        &mut self,
+        id: ModelId,
+        shader: ShaderId,
+    ) -> EngineResult<()> {
+        let part_count = self
+            .models
+            .get(id)
+            .ok_or(EngineError::InvalidGraphicsResource)?
+            .parts
+            .len();
+
+        for index in 0..part_count {
+            let mesh = self
+                .models
+                .get(id)
+                .ok_or(EngineError::InvalidGraphicsResource)?
+                .parts[index]
+                .mesh;
+
+            self.draw_mesh(mesh, shader)?;
+        }
+
+        Ok(())
+    }
+
     pub(crate) fn destroy_model_resources(&mut self, model: Model) -> EngineResult<()> {
         let mut first_error = None;
 

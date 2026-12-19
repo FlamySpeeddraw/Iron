@@ -113,6 +113,10 @@ impl TextureCube {
         config: TextureConfig,
         max_size: u32,
     ) -> EngineResult<()> {
+        if format.is_depth() {
+            return Err(EngineError::InvalidTextureFormat);
+        }
+
         if size == 0 || size > max_size || size > i32::MAX as u32 {
             return Err(EngineError::InvalidTextureDimensions {
                 width: size,

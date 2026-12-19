@@ -2,10 +2,12 @@ use std::collections::HashSet;
 
 use crate::{
     Camera, DirectionalLight, EngineError, EngineResult, Matrix4, PointLight, RenderContext,
-    ShaderId, SpotLight, Transform, Vector3,
+    ShaderId, ShadowMap, SpotLight, Transform, Vector3,
 };
 
 use super::{LightComponent, Scene};
+
+const SHADOW_TEXTURE_UNIT: u32 = 1;
 
 struct SceneLights {
     directional: DirectionalLight,
@@ -40,11 +42,75 @@ impl SceneRenderer {
 
         let camera = Self::resolve_camera(scene, ctx.viewport_aspect_ratio())?;
 
-        ctx.update_camera_uniform_buffer(&camera)?;
-
         let lights = Self::collect_lights(scene)?;
 
+        let shadows_enabled = scene.has_shadows() && lights.directional.intensity > 0.0;
+
+        if shadows_enabled {
+            let target = scene.shadow_target();
+
+            let shadow_map = scene
+                .shadow_map_mut()
+                .ok_or(EngineError::ShadowMapDestroyed)?;
+
+            shadow_map.update(lights.directional.direction, target)?;
+
+            Self::render_shadow_pass(scene, ctx)?;
+        }
+
+        ctx.update_camera_uniform_buffer(&camera)?;
+
+        Self::render_lighting_pass(scene, ctx, &camera, &lights, shadows_enabled)?;
+
+        if let Some(skybox) = scene.skybox() {
+            skybox.render(ctx, &camera)?;
+        }
+
+        Ok(())
+    }
+
+    fn render_shadow_pass(scene: &Scene, ctx: &mut RenderContext<'_>) -> EngineResult<()> {
+        let shadow_map = scene.shadow_map().ok_or(EngineError::ShadowMapDestroyed)?;
+
+        ctx.unbind_texture(SHADOW_TEXTURE_UNIT)?;
+
+        shadow_map.render(ctx, |ctx, shadow| {
+            for entity in scene.entities() {
+                if !scene.is_entity_enabled(entity.id()) {
+                    continue;
+                }
+
+                let Some(model) = entity.model() else {
+                    continue;
+                };
+
+                if !model.visible {
+                    continue;
+                }
+
+                let world = entity.transform().world_matrix();
+
+                shadow.draw_model(ctx, model.model, world)?;
+            }
+
+            Ok(())
+        })
+    }
+
+    fn render_lighting_pass(
+        scene: &Scene,
+        ctx: &mut RenderContext<'_>,
+        camera: &Camera,
+        lights: &SceneLights,
+        shadows_enabled: bool,
+    ) -> EngineResult<()> {
         let mut configured_shaders = HashSet::new();
+
+        let shadow_map = if shadows_enabled {
+            scene.shadow_map()
+        } else {
+            None
+        };
 
         for entity in scene.entities() {
             if !scene.is_entity_enabled(entity.id()) {
@@ -62,7 +128,9 @@ impl SceneRenderer {
             let shader = ctx.model_shader(model.model)?;
 
             if configured_shaders.insert(shader) {
-                Self::configure_shader(ctx, shader, scene, &camera, &lights)?;
+                Self::configure_shader(ctx, shader, scene, camera, lights)?;
+
+                Self::configure_shadows(ctx, shader, shadow_map)?;
             }
 
             let world = entity.transform().world_matrix();
@@ -80,8 +148,28 @@ impl SceneRenderer {
             ctx.draw_model(model.model)?;
         }
 
-        if let Some(skybox) = scene.skybox() {
-            skybox.render(ctx, &camera)?;
+        Ok(())
+    }
+
+    fn configure_shadows(
+        ctx: &mut RenderContext<'_>,
+        shader: ShaderId,
+        shadow_map: Option<&ShadowMap>,
+    ) -> EngineResult<()> {
+        match ctx.set_uniform_bool(shader, "uShadowsEnabled", false) {
+            Ok(()) => {}
+
+            Err(EngineError::UniformNotFound { .. }) => {
+                return Ok(());
+            }
+
+            Err(error) => {
+                return Err(error);
+            }
+        }
+
+        if let Some(shadow_map) = shadow_map {
+            shadow_map.apply(ctx, shader, SHADOW_TEXTURE_UNIT)?;
         }
 
         Ok(())

@@ -12,6 +12,7 @@ pub mod renderer;
 pub mod resources;
 pub mod samplers;
 pub mod shaders;
+pub mod shadows;
 pub mod skybox;
 pub mod textures;
 pub mod viewport;
@@ -77,3 +78,5 @@ pub use camera::CameraUniformData;
 pub use instancing::{InstanceBufferId, InstanceBufferResource, InstanceData};
 
 pub use compute::{ComputeLimits, ComputeShaderId, ComputeShaderResource, WorkgroupCount};
+
+pub use shadows::{ShadowMap, ShadowMapConfig};

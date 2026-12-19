@@ -26,7 +26,12 @@ impl Framebuffer {
         config: FramebufferConfig,
         colors: &[glow::NativeTexture],
         depth: Option<(glow::NativeRenderbuffer, RenderbufferFormat)>,
+        depth_texture: Option<glow::NativeTexture>,
     ) -> EngineResult<Self> {
+        if depth.is_some() && depth_texture.is_some() {
+            return Err(EngineError::ConflictingDepthAttachments);
+        }
+
         unsafe {
             let error = gl.get_error();
 
@@ -66,6 +71,16 @@ impl Framebuffer {
                     format.attachment(),
                     glow::RENDERBUFFER,
                     Some(renderbuffer),
+                );
+            }
+
+            if let Some(texture) = depth_texture {
+                gl.framebuffer_texture_2d(
+                    glow::FRAMEBUFFER,
+                    glow::DEPTH_ATTACHMENT,
+                    glow::TEXTURE_2D,
+                    Some(texture),
+                    0,
                 );
             }
 
@@ -120,6 +135,7 @@ impl Framebuffer {
 
     pub(crate) fn uses_texture(&self, id: TextureId) -> bool {
         self.config.color_attachments.contains(&id)
+            || self.config.depth_texture_attachment == Some(id)
     }
 
     pub(crate) fn uses_renderbuffer(&self, id: RenderbufferId) -> bool {

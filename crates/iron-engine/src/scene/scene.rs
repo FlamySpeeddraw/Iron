@@ -9,7 +9,7 @@ use super::{
     entity_id::SceneId,
 };
 
-use crate::Skybox;
+use crate::{ShadowMap, Skybox};
 
 use crate::{CameraView, MultiCameraRenderer};
 
@@ -22,6 +22,9 @@ pub struct Scene {
     ambient_color: Vector3,
     ambient_intensity: f32,
     skybox: Option<Skybox>,
+    shadow_map: Option<ShadowMap>,
+    shadows_enabled: bool,
+    shadow_target: Vector3,
 }
 
 impl Scene {
@@ -39,6 +42,9 @@ impl Scene {
             ambient_color: Vector3::ONE,
             ambient_intensity: 0.15,
             skybox: None,
+            shadow_map: None,
+            shadows_enabled: true,
+            shadow_target: Vector3::ZERO,
         }
     }
 
@@ -56,6 +62,48 @@ impl Scene {
 
     pub fn remove_skybox(&mut self) -> Option<Skybox> {
         self.skybox.take()
+    }
+
+    pub fn shadow_map(&self) -> Option<&ShadowMap> {
+        self.shadow_map.as_ref()
+    }
+
+    pub fn shadow_map_mut(&mut self) -> Option<&mut ShadowMap> {
+        self.shadow_map.as_mut()
+    }
+
+    pub fn set_shadow_map(&mut self, shadow_map: ShadowMap) -> Option<ShadowMap> {
+        self.shadow_map.replace(shadow_map)
+    }
+
+    pub fn remove_shadow_map(&mut self) -> Option<ShadowMap> {
+        self.shadow_map.take()
+    }
+
+    pub fn shadows_enabled(&self) -> bool {
+        self.shadows_enabled
+    }
+
+    pub fn set_shadows_enabled(&mut self, enabled: bool) {
+        self.shadows_enabled = enabled;
+    }
+
+    pub fn has_shadows(&self) -> bool {
+        self.shadows_enabled && self.shadow_map.as_ref().is_some_and(ShadowMap::is_valid)
+    }
+
+    pub fn shadow_target(&self) -> Vector3 {
+        self.shadow_target
+    }
+
+    pub fn set_shadow_target(&mut self, target: Vector3) -> bool {
+        if !target.is_finite() {
+            return false;
+        }
+
+        self.shadow_target = target;
+
+        true
     }
 
     pub fn name(&self) -> &str {
@@ -638,5 +686,47 @@ mod tests {
 
         assert!(scene.is_empty());
         assert_eq!(scene.active_camera(), None);
+    }
+
+    #[test]
+    fn default_shadow_state() {
+        let scene = Scene::new();
+
+        assert!(scene.shadows_enabled());
+        assert!(scene.shadow_map().is_none());
+        assert!(!scene.has_shadows());
+        assert_eq!(scene.shadow_target(), Vector3::ZERO);
+    }
+
+    #[test]
+    fn toggle_shadows() {
+        let mut scene = Scene::new();
+
+        scene.set_shadows_enabled(false);
+
+        assert!(!scene.shadows_enabled());
+
+        scene.set_shadows_enabled(true);
+
+        assert!(scene.shadows_enabled());
+    }
+
+    #[test]
+    fn update_shadow_target() {
+        let mut scene = Scene::new();
+
+        let target = Vector3::new(10.0, 0.0, 5.0);
+
+        assert!(scene.set_shadow_target(target));
+        assert_eq!(scene.shadow_target(), target);
+    }
+
+    #[test]
+    fn reject_invalid_shadow_target() {
+        let mut scene = Scene::new();
+
+        assert!(!scene.set_shadow_target(Vector3::new(f32::NAN, 0.0, 0.0),));
+
+        assert_eq!(scene.shadow_target(), Vector3::ZERO);
     }
 }

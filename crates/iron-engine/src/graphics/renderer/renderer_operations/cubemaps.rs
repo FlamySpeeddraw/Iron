@@ -35,6 +35,14 @@ impl Renderer {
         format: TextureFormat,
         config: TextureConfig,
     ) -> EngineResult<CubemapId> {
+        if format.is_depth() {
+            return Err(EngineError::InvalidTextureFormat);
+        }
+
+        if !config.is_valid() {
+            return Err(EngineError::InvalidTextureConfig);
+        }
+
         let mut faces: [Vec<u8>; 6] = std::array::from_fn(|_| Vec::new());
 
         let mut size = 0;
@@ -76,6 +84,10 @@ impl Renderer {
                 TextureFormat::Rgb8 | TextureFormat::Srgb8 => image.into_rgb8().into_raw(),
 
                 TextureFormat::Rgba8 | TextureFormat::Srgb8Alpha8 => image.into_rgba8().into_raw(),
+
+                TextureFormat::Depth16 | TextureFormat::Depth24 | TextureFormat::Depth32F => {
+                    return Err(EngineError::InvalidTextureFormat);
+                }
             };
         }
 

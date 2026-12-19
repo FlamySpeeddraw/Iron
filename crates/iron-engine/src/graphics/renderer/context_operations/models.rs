@@ -216,6 +216,12 @@ impl RenderContext<'_> {
         self.renderer.draw_model(id)
     }
 
+    pub fn draw_model_with_shader(&mut self, id: ModelId, shader: ShaderId) -> EngineResult<()> {
+        self.ensure_current();
+
+        self.renderer.draw_model_with_shader(id, shader)
+    }
+
     pub fn delete_model(&mut self, id: ModelId) -> EngineResult<()> {
         self.ensure_current();
 

@@ -1,245 +1,167 @@
+use std::path::PathBuf;
+
 use engine::{
-    BufferUsage, Camera, CameraController, ComputeShaderId, CullMode, CursorMode, Engine,
-    EngineError, EngineResult, FpsCameraController, Key, MeshId, RenderState, ShaderId,
-    ShaderStorageBufferId, Vector3, VertexAttribute, VertexLayout, Window, WindowConfig,
-    WindowHandler, WorkgroupCount,
+    Camera, DirectionalLight, Engine, EngineResult, EntityId, LightComponent, ModelId, Scene,
+    ShaderId, ShadowMap, ShadowMapConfig, Transform, Vector3, Window, WindowConfig, WindowHandler,
 };
 
-const GRID_SIZE: u32 = 100;
-const INSTANCE_COUNT: u32 = GRID_SIZE * GRID_SIZE;
-const LOCAL_SIZE: u32 = 256;
-const INSTANCE_SIZE: usize = 32;
-
-const COMPUTE_SHADER: &str = include_str!("../assets/shaders/compute_wave.comp.glsl");
-
-const VERTEX_SHADER: &str = include_str!("../assets/shaders/compute_wave.vert.glsl");
-
-const FRAGMENT_SHADER: &str = include_str!("../assets/shaders/compute_wave.frag.glsl");
-
-const VERTICES: &[f32] = &[
-    -0.5, -0.5, -0.5, 0.6, 0.6, 0.6, 0.5, -0.5, -0.5, 0.6, 0.6, 0.6, 0.5, 0.5, -0.5, 1.0, 1.0, 1.0,
-    -0.5, 0.5, -0.5, 1.0, 1.0, 1.0, -0.5, -0.5, 0.5, 0.6, 0.6, 0.6, 0.5, -0.5, 0.5, 0.6, 0.6, 0.6,
-    0.5, 0.5, 0.5, 1.0, 1.0, 1.0, -0.5, 0.5, 0.5, 1.0, 1.0, 1.0,
-];
-
-const INDICES: &[u32] = &[
-    0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5, 0, 1, 5, 0, 5, 4, 3, 7,
-    6, 3, 6, 2,
-];
-
-struct Resources {
-    mesh: MeshId,
-    shader: ShaderId,
-    compute: ComputeShaderId,
-    buffer: ShaderStorageBufferId,
-}
-
-struct ComputeWindow {
-    resources: Option<Resources>,
-    camera: Camera,
-    controller: FpsCameraController,
+struct ShadowMappingExample {
+    scene: Scene,
+    shader: Option<ShaderId>,
+    floor: Option<ModelId>,
+    cube: Option<ModelId>,
+    light: Option<EntityId>,
     elapsed: f32,
-    speed: f32,
-    animated: bool,
-    dirty: bool,
-    fps_elapsed: f32,
-    fps_frames: u32,
 }
 
-impl Default for ComputeWindow {
-    fn default() -> Self {
+impl ShadowMappingExample {
+    fn new() -> Self {
+        Self {
+            scene: Scene::with_name("Shadow Mapping"),
+            shader: None,
+            floor: None,
+            cube: None,
+            light: None,
+            elapsed: 0.0,
+        }
+    }
+
+    fn assets_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets")
+    }
+}
+
+impl WindowHandler for ShadowMappingExample {
+    fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
+        let mut ctx = window.render_context();
+
+        let assets = Self::assets_path();
+
+        let shader = ctx.create_shader_from_files(
+            assets.join("shaders/lighting.vert.glsl"),
+            assets.join("shaders/lighting.frag.glsl"),
+        )?;
+
+        self.shader = Some(shader);
+
+        let floor = ctx.load_model(assets.join("models/shadow/floor.obj"), shader)?;
+
+        self.floor = Some(floor);
+
+        let cube = ctx.load_model(assets.join("models/shadow/cube.obj"), shader)?;
+
+        self.cube = Some(cube);
+
         let mut camera = Camera::default();
 
-        camera.set_position(Vector3::new(0.0, 65.0, 110.0));
+        camera.set_position(Vector3::new(18.0, 14.0, 22.0));
 
         camera.look_at(Vector3::ZERO, Vector3::UP);
 
-        let mut controller = FpsCameraController::default();
+        let camera_entity = self.scene.create_entity("Camera");
 
-        let mut config = controller.config();
+        self.scene.set_camera(camera_entity, camera)?;
 
-        config.movement_speed = 25.0;
+        self.scene.set_active_camera(camera_entity)?;
 
-        controller.set_config(config);
-        controller.sync_from_camera(&camera);
+        let floor_entity = self.scene.create_entity("Floor");
 
-        Self {
-            resources: None,
-            camera,
-            controller,
-            elapsed: 0.0,
-            speed: 1.0,
-            animated: true,
-            dirty: true,
-            fps_elapsed: 0.0,
-            fps_frames: 0,
-        }
-    }
-}
+        self.scene.set_model(floor_entity, floor)?;
 
-impl ComputeWindow {
-    fn update_statistics(&mut self, delta_time: f32) {
-        self.fps_elapsed += delta_time;
-        self.fps_frames += 1;
+        for x in -2..=2 {
+            for z in -2..=2 {
+                let entity = self.scene.create_entity(format!("Cube {x} {z}"));
 
-        if self.fps_elapsed >= 1.0 {
-            let fps = self.fps_frames as f32 / self.fps_elapsed;
+                self.scene.set_model(entity, cube)?;
 
-            println!(
-                "FPS: {:.1} | Instances: {} | Draw calls: 1 | Speed: {:.2}",
-                fps, INSTANCE_COUNT, self.speed,
-            );
-
-            self.fps_elapsed = 0.0;
-            self.fps_frames = 0;
-        }
-    }
-}
-
-impl WindowHandler for ComputeWindow {
-    fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
-        window.set_cursor_mode(CursorMode::Disabled);
-
-        let mut ctx = window.render_context();
-
-        let limits = ctx.compute_limits();
-
-        println!("{limits:#?}");
-
-        if !limits.supports_local_size([LOCAL_SIZE, 1, 1]) {
-            return Err(EngineError::InvalidWorkgroupCount);
+                self.scene.set_transform(
+                    entity,
+                    Transform::from_position(Vector3::new(x as f32 * 4.0, 1.0, z as f32 * 4.0)),
+                )?;
+            }
         }
 
-        let compute = ctx.create_compute_shader(COMPUTE_SHADER)?;
+        let light_entity = self.scene.create_entity("Sun");
 
-        let shader = ctx.create_shader(VERTEX_SHADER, FRAGMENT_SHADER)?;
-
-        ctx.bind_camera_uniform_block(shader)?;
-
-        let buffer = ctx.create_shader_storage_buffer(
-            INSTANCE_COUNT as usize * INSTANCE_SIZE,
-            BufferUsage::Dynamic,
+        self.scene.set_light(
+            light_entity,
+            LightComponent::directional(DirectionalLight {
+                direction: Vector3::new(-1.0, -1.0, -0.5),
+                color: Vector3::ONE,
+                intensity: 1.0,
+            }),
         )?;
 
-        ctx.bind_shader_storage_buffer(buffer, 0)?;
+        self.light = Some(light_entity);
 
-        ctx.set_compute_uniform_uint(compute, "uGridSize", GRID_SIZE)?;
+        self.scene.set_ambient_light(Vector3::ONE, 0.2);
 
-        ctx.set_compute_uniform_uint(compute, "uInstanceCount", INSTANCE_COUNT)?;
+        let config = ShadowMapConfig::new(2048)
+            .with_extent(25.0)
+            .with_distance(50.0)
+            .with_clip_planes(0.1, 100.0)
+            .with_bias(0.0005)
+            .with_normal_bias(0.005)
+            .with_pcf_radius(1);
 
-        let layout = VertexLayout {
-            stride: 24,
-            attributes: vec![
-                VertexAttribute {
-                    location: 0,
-                    components: 3,
-                    offset: 0,
-                },
-                VertexAttribute {
-                    location: 1,
-                    components: 3,
-                    offset: 12,
-                },
-            ],
-        };
+        let shadow_map = ShadowMap::new(&mut ctx, config)?;
 
-        let mesh = ctx.create_mesh(VERTICES, INDICES, &layout)?;
+        self.scene.set_shadow_map(shadow_map);
 
-        ctx.set_render_state(RenderState {
-            cull_mode: CullMode::Back,
-            depth_test: true,
-            depth_write: true,
-            ..RenderState::default()
-        });
-
-        self.resources = Some(Resources {
-            mesh,
-            shader,
-            compute,
-            buffer,
-        });
+        self.scene.set_shadow_target(Vector3::ZERO);
 
         Ok(())
     }
 
     fn on_render(&mut self, window: &mut Window, delta_time: f32) -> EngineResult<()> {
-        self.update_statistics(delta_time);
+        self.elapsed += delta_time;
 
-        let delta_time = delta_time.min(0.1);
+        if let Some(light) = self.light {
+            let angle = self.elapsed * 0.25;
 
-        if window.input().is_key_pressed(Key::Escape) {
-            window.close();
-
-            return Ok(());
+            self.scene.set_light(
+                light,
+                LightComponent::directional(DirectionalLight {
+                    direction: Vector3::new(angle.cos(), -1.0, angle.sin()),
+                    color: Vector3::ONE,
+                    intensity: 1.0,
+                }),
+            )?;
         }
-
-        if window.input().is_key_pressed(Key::Tab) {
-            let mode = match window.cursor_mode() {
-                CursorMode::Disabled => CursorMode::Normal,
-                _ => CursorMode::Disabled,
-            };
-
-            window.set_cursor_mode(mode);
-        }
-
-        if window.input().is_key_pressed(Key::F1) {
-            self.animated = !self.animated;
-        }
-
-        if window.input().is_key_pressed(Key::F2) {
-            self.speed = (self.speed * 0.5).max(0.125);
-        }
-
-        if window.input().is_key_pressed(Key::F3) {
-            self.speed = (self.speed * 2.0).min(16.0);
-        }
-
-        if window.input().is_key_pressed(Key::F4) {
-            self.elapsed = 0.0;
-            self.speed = 1.0;
-            self.dirty = true;
-        }
-
-        if window.cursor_mode() == CursorMode::Disabled {
-            self.controller
-                .update(&mut self.camera, window.input(), delta_time);
-        }
-
-        if self.animated {
-            self.elapsed =
-                (self.elapsed + delta_time * self.speed).rem_euclid(std::f32::consts::TAU);
-
-            self.dirty = true;
-        }
-
-        let Some(resources) = &self.resources else {
-            return Ok(());
-        };
 
         let mut ctx = window.render_context();
 
-        self.camera.set_aspect_ratio(ctx.viewport_aspect_ratio());
+        self.scene.render(&mut ctx)
+    }
 
-        ctx.update_camera_uniform_buffer(&self.camera)?;
+    fn on_destroy(&mut self, window: &mut Window) {
+        let mut ctx = window.render_context();
 
-        ctx.bind_shader_storage_buffer(resources.buffer, 0)?;
+        self.scene.clear();
 
-        if self.dirty {
-            let groups = WorkgroupCount::from_elements(INSTANCE_COUNT, LOCAL_SIZE)
-                .ok_or(EngineError::InvalidWorkgroupCount)?;
-
-            ctx.set_compute_uniform_float(resources.compute, "uTime", self.elapsed)?;
-
-            ctx.dispatch_compute_groups(resources.compute, groups)?;
-
-            ctx.compute_memory_barrier()?;
-
-            self.dirty = false;
+        if let Some(mut shadow_map) = self.scene.remove_shadow_map()
+            && let Err(error) = shadow_map.destroy(&mut ctx)
+        {
+            eprintln!("Shadow map cleanup failed: {error}");
         }
 
-        ctx.draw_mesh_instances(resources.mesh, resources.shader, INSTANCE_COUNT)?;
+        if let Some(model) = self.cube.take()
+            && let Err(error) = ctx.delete_model(model)
+        {
+            eprintln!("Cube cleanup failed: {error}");
+        }
 
-        Ok(())
+        if let Some(model) = self.floor.take()
+            && let Err(error) = ctx.delete_model(model)
+        {
+            eprintln!("Floor cleanup failed: {error}");
+        }
+
+        if let Some(shader) = self.shader.take()
+            && let Err(error) = ctx.delete_shader(shader)
+        {
+            eprintln!("Shader cleanup failed: {error}");
+        }
     }
 }
 
@@ -248,11 +170,11 @@ fn main() -> EngineResult<()> {
 
     engine.create_window(
         WindowConfig {
-            title: "Iron Engine - Compute Shaders".into(),
+            title: "Iron Engine - Shadow Mapping".into(),
             clear_color: [0.08, 0.08, 0.1, 1.0],
             ..Default::default()
         },
-        ComputeWindow::default(),
+        ShadowMappingExample::new(),
     )?;
     engine.run(|_dt| {})?;
 

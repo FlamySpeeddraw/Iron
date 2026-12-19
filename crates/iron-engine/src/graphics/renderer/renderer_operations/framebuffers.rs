@@ -18,6 +18,10 @@ impl Renderer {
             return Err(EngineError::EmptyFramebuffer);
         }
 
+        if config.has_conflicting_depth_attachments() {
+            return Err(EngineError::ConflictingDepthAttachments);
+        }
+
         let maximum = self
             .capabilities
             .max_color_attachments
@@ -44,6 +48,10 @@ impl Renderer {
                 .get(id)
                 .ok_or(EngineError::InvalidGraphicsResource)?;
 
+            if !texture.format().is_color() {
+                return Err(EngineError::InvalidFramebufferAttachmentFormat);
+            }
+
             let dimensions = (texture.width(), texture.height());
 
             Self::validate_attachment_size(&mut size, dimensions)?;
@@ -66,9 +74,40 @@ impl Renderer {
             None => None,
         };
 
+        let depth_texture = match config.depth_texture_attachment {
+            Some(id) => {
+                if !unique.insert(id) {
+                    return Err(EngineError::DuplicateFramebufferAttachment);
+                }
+
+                let texture = self
+                    .textures
+                    .get(id)
+                    .ok_or(EngineError::InvalidGraphicsResource)?;
+
+                if !texture.format().is_depth() {
+                    return Err(EngineError::InvalidFramebufferAttachmentFormat);
+                }
+
+                Self::validate_attachment_size(&mut size, (texture.width(), texture.height()))?;
+
+                Some(texture.handle())
+            }
+
+            None => None,
+        };
+
         let (width, height) = size.ok_or(EngineError::EmptyFramebuffer)?;
 
-        let framebuffer = Framebuffer::new(&self.gl, width, height, config, &colors, depth)?;
+        let framebuffer = Framebuffer::new(
+            &self.gl,
+            width,
+            height,
+            config,
+            &colors,
+            depth,
+            depth_texture,
+        )?;
 
         Ok(self.framebuffers.insert(framebuffer))
     }

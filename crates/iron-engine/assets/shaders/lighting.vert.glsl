@@ -6,6 +6,7 @@ layout(location = 2) in vec2 aTexCoord;
 
 uniform mat4 uModel;
 uniform mat3 uNormalMatrix;
+uniform mat4 uLightSpaceMatrix;
 
 layout(std140) uniform CameraData
 {
@@ -18,6 +19,7 @@ layout(std140) uniform CameraData
 out vec3 vWorldPosition;
 out vec3 vNormal;
 out vec2 vTexCoord;
+out vec4 vLightSpacePosition;
 
 void main() {
     vec4 worldPosition = uModel * vec4(aPosition, 1.0);
@@ -25,6 +27,9 @@ void main() {
     vWorldPosition = worldPosition.xyz;
     vNormal = uNormalMatrix * aNormal;
     vTexCoord = aTexCoord;
+
+    vLightSpacePosition =
+        uLightSpaceMatrix * worldPosition;
 
     gl_Position = uViewProjection * worldPosition;
 }

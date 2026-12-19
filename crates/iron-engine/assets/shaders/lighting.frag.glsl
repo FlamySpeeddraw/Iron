@@ -1,4 +1,3 @@
-
 #version 330 core
 
 struct DirectionalLight
@@ -34,6 +33,7 @@ struct SpotLight
 in vec3 vWorldPosition;
 in vec3 vNormal;
 in vec2 vTexCoord;
+in vec4 vLightSpacePosition;
 
 uniform DirectionalLight uDirectionalLight;
 uniform PointLight uPointLight;
@@ -48,6 +48,12 @@ uniform float uShininess;
 uniform vec3 uAmbientColor;
 uniform float uAmbientIntensity;
 
+uniform sampler2D uShadowMap;
+uniform bool uShadowsEnabled;
+uniform float uShadowBias;
+uniform float uShadowNormalBias;
+uniform int uShadowPcfRadius;
+
 layout(std140) uniform CameraData
 {
     mat4 uView;
@@ -58,7 +64,8 @@ layout(std140) uniform CameraData
 
 out vec4 FragColor;
 
-vec3 safeNormalize(vec3 value) {
+vec3 safeNormalize(vec3 value)
+{
     float magnitude = length(value);
 
     if (magnitude <= 0.000001)
@@ -82,6 +89,77 @@ float calculateAttenuation(
         + quadratic * distanceToLight * distanceToLight,
         0.000001
     );
+}
+
+float calculateShadow(
+    vec3 normal,
+    vec3 lightDirection
+)
+{
+    if (!uShadowsEnabled)
+    {
+        return 0.0;
+    }
+
+    if (vLightSpacePosition.w <= 0.0)
+    {
+        return 0.0;
+    }
+
+    vec3 projected =
+        vLightSpacePosition.xyz / vLightSpacePosition.w;
+
+    projected = projected * 0.5 + 0.5;
+
+    if (any(lessThan(projected, vec3(0.0))) ||
+        any(greaterThan(projected, vec3(1.0))))
+    {
+        return 0.0;
+    }
+
+    float alignment = clamp(
+        dot(normal, lightDirection),
+        0.0,
+        1.0
+    );
+
+    float bias = max(
+        uShadowBias,
+        uShadowNormalBias * (1.0 - alignment)
+    );
+
+    vec2 texelSize =
+        1.0 / vec2(textureSize(uShadowMap, 0));
+
+    int radius = clamp(uShadowPcfRadius, 0, 4);
+
+    float shadow = 0.0;
+    float samples = 0.0;
+
+    for (int x = -radius; x <= radius; ++x)
+    {
+        for (int y = -radius; y <= radius; ++y)
+        {
+            vec2 uv =
+                projected.xy + vec2(x, y) * texelSize;
+
+            if (all(greaterThanEqual(uv, vec2(0.0))) &&
+                all(lessThanEqual(uv, vec2(1.0))))
+            {
+                float closestDepth =
+                    texture(uShadowMap, uv).r;
+
+                shadow +=
+                    projected.z - bias > closestDepth
+                    ? 1.0
+                    : 0.0;
+            }
+
+            samples += 1.0;
+        }
+    }
+
+    return shadow / samples;
 }
 
 vec3 calculateLighting(
@@ -125,8 +203,18 @@ vec3 calculateDirectionalLight(
     vec3 albedo
 )
 {
+    if (uDirectionalLight.intensity <= 0.0)
+    {
+        return vec3(0.0);
+    }
+
     vec3 lightDirection = safeNormalize(
         -uDirectionalLight.direction
+    );
+
+    float shadow = calculateShadow(
+        normal,
+        lightDirection
     );
 
     return calculateLighting(
@@ -136,7 +224,7 @@ vec3 calculateDirectionalLight(
         albedo,
         uDirectionalLight.color,
         uDirectionalLight.intensity
-    );
+    ) * (1.0 - shadow);
 }
 
 vec3 calculatePointLight(

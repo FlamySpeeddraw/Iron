@@ -89,6 +89,10 @@ impl TextureConfig {
         }
     }
 
+    pub fn shadow_map() -> Self {
+        Self::pixel_art()
+    }
+
     pub const fn is_valid(&self) -> bool {
         self.generate_mipmaps || !self.min_filter.uses_mipmaps()
     }

@@ -187,6 +187,14 @@ pub enum EngineError {
     ComputeExecution(String),
     InvalidWorkgroupCount,
     InvalidComputeUniform(String),
+    InvalidTextureFormat,
+    InvalidFramebufferAttachmentFormat,
+    ConflictingDepthAttachments,
+    InvalidShadowMapConfig,
+    InvalidShadowLightDirection,
+    InvalidShadowCamera,
+    ShadowMapDestroyed,
+    ShadowMapAlreadyBound,
 }
 
 impl fmt::Display for EngineError {
@@ -657,6 +665,38 @@ impl fmt::Display for EngineError {
 
             Self::InvalidComputeUniform(name) => {
                 write!(f, "Invalid compute uniform: {name}")
+            }
+
+            Self::InvalidTextureFormat => {
+                write!(f, "Invalid texture format for this operation")
+            }
+
+            Self::InvalidFramebufferAttachmentFormat => {
+                write!(f, "Invalid framebuffer attachment format")
+            }
+
+            Self::ConflictingDepthAttachments => {
+                write!(f, "Framebuffer cannot have multiple depth attachments")
+            }
+
+            Self::InvalidShadowMapConfig => {
+                write!(f, "Invalid shadow map configuration")
+            }
+
+            Self::InvalidShadowLightDirection => {
+                write!(f, "Invalid shadow light direction")
+            }
+
+            Self::InvalidShadowCamera => {
+                write!(f, "Invalid shadow camera")
+            }
+
+            Self::ShadowMapDestroyed => {
+                write!(f, "Shadow map has been destroyed")
+            }
+
+            Self::ShadowMapAlreadyBound => {
+                write!(f, "Shadow map framebuffer is already bound")
             }
         }
     }

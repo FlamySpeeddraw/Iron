@@ -71,6 +71,10 @@ impl Texture2D {
             return Err(EngineError::InvalidTextureConfig);
         }
 
+        if format.is_depth() && config.generate_mipmaps {
+            return Err(EngineError::InvalidTextureConfig);
+        }
+
         let expected = format
             .data_size(width, height)
             .ok_or(EngineError::TextureSizeOverflow)?;
@@ -109,7 +113,7 @@ impl Texture2D {
                 height as i32,
                 0,
                 format.pixel_format(),
-                glow::UNSIGNED_BYTE,
+                format.pixel_type(),
                 glow::PixelUnpackData::Slice(data),
             );
 
@@ -136,6 +140,14 @@ impl Texture2D {
                 glow::TEXTURE_WRAP_T,
                 config.wrap_t.to_gl(),
             );
+
+            if format.is_depth() {
+                gl.tex_parameter_i32(
+                    glow::TEXTURE_2D,
+                    glow::TEXTURE_COMPARE_MODE,
+                    glow::NONE as i32,
+                );
+            }
 
             if config.generate_mipmaps {
                 gl.generate_mipmap(glow::TEXTURE_2D);
