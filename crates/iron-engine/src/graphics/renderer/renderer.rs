@@ -19,6 +19,8 @@ use crate::{
     },
 };
 
+use crate::graphics::instancing::{InstanceBuffer, InstanceBufferResource};
+
 use crate::graphics::camera::CameraUniformBuffer;
 
 use crate::graphics::framebuffers::{
@@ -67,6 +69,7 @@ pub(crate) struct Renderer {
     viewport: Option<Viewport>,
     scissor_rect: Option<ScissorRect>,
     camera_uniform_buffer: Option<CameraUniformBuffer>,
+    instance_buffers: ResourceStorage<InstanceBuffer, InstanceBufferResource>,
 }
 
 impl Renderer {
@@ -120,6 +123,7 @@ impl Renderer {
             viewport: None,
             scissor_rect: None,
             camera_uniform_buffer: None,
+            instance_buffers: ResourceStorage::new(owner),
         }
     }
 
@@ -216,6 +220,10 @@ impl Renderer {
             let (_, _, index_buffer) = mesh.into_parts();
 
             index_buffer.destroy(&self.gl);
+        }
+
+        for buffer in self.instance_buffers.drain() {
+            buffer.destroy(&self.gl);
         }
 
         for buffer in self.vertex_buffers.drain() {

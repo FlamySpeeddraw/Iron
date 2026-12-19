@@ -68,3 +68,5 @@ pub use graphics::{ScissorRect, Viewport};
 pub use graphics::{CameraClearMode, CameraView, MultiCameraRenderer, ViewportLayout};
 
 pub use graphics::CameraUniformData;
+
+pub use graphics::{InstanceBufferId, InstanceData};

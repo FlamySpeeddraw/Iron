@@ -32,3 +32,5 @@ mod renderbuffers;
 mod viewport;
 
 mod camera;
+
+mod instancing;

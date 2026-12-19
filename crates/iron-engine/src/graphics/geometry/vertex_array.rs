@@ -66,6 +66,7 @@ pub(crate) struct VertexArray {
     array: glow::NativeVertexArray,
     vertex_buffer: VertexBufferId,
     vertex_count: i32,
+    attribute_locations: Vec<u32>,
 }
 
 impl VertexArray {
@@ -136,6 +137,11 @@ impl VertexArray {
                 array,
                 vertex_buffer: buffer_id,
                 vertex_count: vertex_count as i32,
+                attribute_locations: layout
+                    .attributes
+                    .iter()
+                    .map(|attribute| attribute.location)
+                    .collect(),
             })
         }
     }
@@ -158,6 +164,14 @@ impl VertexArray {
         unsafe {
             gl.delete_vertex_array(self.array);
         }
+    }
+
+    pub(crate) fn handle(&self) -> glow::NativeVertexArray {
+        self.array
+    }
+
+    pub(crate) fn uses_attribute(&self, location: u32) -> bool {
+        self.attribute_locations.contains(&location)
     }
 }
 

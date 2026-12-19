@@ -173,6 +173,14 @@ pub enum EngineError {
     InvalidViewport,
     InvalidScissorRect,
     ViewportTooLarge,
+    InstanceBufferCreation(String),
+    InvalidInstanceCapacity,
+    InvalidInstanceData,
+    InstanceCapacityExceeded {
+        requested: usize,
+        capacity: usize,
+    },
+    InstanceAttributeConflict(u32),
 }
 
 impl fmt::Display for EngineError {
@@ -590,6 +598,35 @@ impl fmt::Display for EngineError {
 
             Self::ViewportTooLarge => {
                 write!(f, "Viewport exceeds graphics capabilities")
+            }
+
+            Self::InstanceBufferCreation(message) => {
+                write!(f, "Failed to create instance buffer: {message}")
+            }
+
+            Self::InvalidInstanceCapacity => {
+                write!(f, "Invalid instance buffer capacity")
+            }
+
+            Self::InvalidInstanceData => {
+                write!(f, "Invalid instance data")
+            }
+
+            Self::InstanceCapacityExceeded {
+                requested,
+                capacity,
+            } => {
+                write!(
+                    f,
+                    "Instance capacity exceeded: requested {requested}, capacity {capacity}"
+                )
+            }
+
+            Self::InstanceAttributeConflict(location) => {
+                write!(
+                    f,
+                    "Instance attribute conflicts with vertex attribute at location {location}"
+                )
             }
         }
     }

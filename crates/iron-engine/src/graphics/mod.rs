@@ -2,6 +2,7 @@ pub mod buffers;
 pub mod camera;
 pub mod framebuffers;
 pub mod geometry;
+pub mod instancing;
 pub mod lighting;
 pub mod materials;
 pub mod models;
@@ -71,3 +72,5 @@ pub use viewport::{ScissorRect, Viewport};
 pub use camera::{CameraClearMode, CameraView, MultiCameraRenderer, ViewportLayout};
 
 pub use camera::CameraUniformData;
+
+pub use instancing::{InstanceBufferId, InstanceBufferResource, InstanceData};
