@@ -304,4 +304,12 @@ impl RenderContext<'_> {
 
         self.renderer.delete_model(id)
     }
+
+    pub fn model_part(
+        &self,
+        id: crate::ModelId,
+        index: usize,
+    ) -> EngineResult<(crate::MeshId, crate::MaterialId)> {
+        self.renderer.model_part(id, index)
+    }
 }

@@ -10,6 +10,15 @@ use crate::{
 use super::super::Renderer;
 
 impl Renderer {
+    pub(crate) fn material_shader(&self, id: MaterialId) -> EngineResult<ShaderId> {
+        let material = self
+            .materials
+            .get(id)
+            .ok_or(EngineError::InvalidGraphicsResource)?;
+
+        Ok(material.shader())
+    }
+
     pub(crate) fn create_material(&mut self, shader: ShaderId) -> EngineResult<MaterialId> {
         if self.shaders.get(shader).is_none() {
             return Err(EngineError::InvalidGraphicsResource);

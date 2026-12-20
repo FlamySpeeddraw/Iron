@@ -1,11 +1,10 @@
-use std::collections::HashSet;
+use std::{collections::HashMap, mem};
 
 use crate::{
-    Camera, DirectionalLight, EngineError, EngineResult, Matrix4, PointLight, RenderContext,
+    Camera, CullingStats, DirectionalLight, EngineError, EngineResult, FrustumCuller, MaterialId,
+    Matrix4, MeshId, ModelId, PointLight, RenderCommand, RenderContext, RenderQueue, RenderState,
     ShaderId, ShadowMap, SpotLight, Transform, Vector3,
 };
-
-use crate::{CullingStats, FrustumCuller};
 
 use super::{LightComponent, Scene};
 
@@ -36,6 +35,18 @@ impl Default for SceneLights {
     }
 }
 
+struct CachedModelPart {
+    mesh: MeshId,
+    material: MaterialId,
+    shader: ShaderId,
+    render_state: RenderState,
+}
+
+struct CachedModel {
+    bounds: crate::Aabb,
+    parts: Vec<CachedModelPart>,
+}
+
 pub struct SceneRenderer;
 
 impl SceneRenderer {
@@ -53,6 +64,7 @@ impl SceneRenderer {
         hdr_output: bool,
     ) -> EngineResult<()> {
         scene.set_culling_stats(CullingStats::new());
+        scene.set_render_queue_stats(Default::default());
 
         scene.update_world_transforms()?;
 
@@ -76,16 +88,154 @@ impl SceneRenderer {
 
         ctx.update_camera_uniform_buffer(&camera)?;
 
-        let stats =
-            Self::render_lighting_pass(scene, ctx, &camera, &lights, shadows_enabled, hdr_output)?;
-
-        scene.set_culling_stats(stats);
+        Self::render_lighting_pass(scene, ctx, &camera, &lights, shadows_enabled, hdr_output)?;
 
         if let Some(skybox) = scene.skybox() {
             skybox.render(ctx, &camera)?;
         }
 
         Ok(())
+    }
+
+    fn cache_model(ctx: &RenderContext<'_>, id: ModelId) -> EngineResult<CachedModel> {
+        let bounds = ctx.model_bounds(id)?;
+        let mesh_count = ctx.model_mesh_count(id)?;
+
+        let mut parts = Vec::with_capacity(mesh_count);
+
+        for index in 0..mesh_count {
+            let (mesh, material) = ctx.model_part(id, index)?;
+
+            parts.push(CachedModelPart {
+                mesh,
+                material,
+                shader: ctx.material_shader(material)?,
+                render_state: ctx.material_render_state(material)?,
+            });
+        }
+
+        Ok(CachedModel { bounds, parts })
+    }
+
+    fn collect_render_commands(
+        scene: &Scene,
+        ctx: &RenderContext<'_>,
+        camera: &Camera,
+        queue: &mut RenderQueue,
+    ) -> EngineResult<CullingStats> {
+        queue.clear();
+
+        let mut stats = CullingStats::new();
+
+        let mut model_cache = HashMap::<ModelId, CachedModel>::new();
+
+        let culler = if scene.frustum_culling_enabled() {
+            FrustumCuller::new(camera)
+        } else {
+            None
+        };
+
+        let view = camera.view_matrix();
+
+        for entity in scene.entities() {
+            let Some(model) = entity.model() else {
+                continue;
+            };
+
+            if !model.visible || !scene.is_entity_enabled(entity.id()) {
+                continue;
+            }
+
+            let cached = match model_cache.entry(model.model) {
+                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    entry.insert(Self::cache_model(ctx, model.model)?)
+                }
+            };
+
+            let world = entity.transform().world_matrix();
+            let mesh_count = cached.parts.len();
+
+            if let Some(culler) = &culler
+                && culler.is_culled(cached.bounds, world)
+            {
+                stats.record_culled(mesh_count);
+
+                continue;
+            }
+
+            let center = world.transform_point_3d(cached.bounds.center());
+
+            let view_position = view.transform_point_3d(center);
+
+            let depth = -view_position.z;
+
+            for part in &cached.parts {
+                let command = RenderCommand::new(
+                    part.mesh,
+                    part.material,
+                    part.shader,
+                    world,
+                    part.render_state,
+                    depth,
+                );
+
+                if !queue.push(command) {
+                    return Err(EngineError::InvalidSceneTransform);
+                }
+            }
+
+            stats.record_rendered(mesh_count);
+        }
+
+        Ok(stats)
+    }
+
+    fn render_lighting_pass(
+        scene: &mut Scene,
+        ctx: &mut RenderContext<'_>,
+        camera: &Camera,
+        lights: &SceneLights,
+        shadows_enabled: bool,
+        hdr_output: bool,
+    ) -> EngineResult<()> {
+        let mut queue = mem::take(&mut scene.render_queue);
+
+        let mut executor = mem::take(&mut scene.render_queue_executor);
+
+        let result = (|| {
+            let culling_stats = Self::collect_render_commands(scene, ctx, camera, &mut queue)?;
+
+            scene.set_culling_stats(culling_stats);
+
+            let shadow_map = if shadows_enabled {
+                scene.shadow_map()
+            } else {
+                None
+            };
+
+            let stats = executor.execute_with(ctx, &mut queue, |ctx, shader| {
+                Self::configure_shader(ctx, shader, scene, camera, lights)?;
+
+                Self::configure_shadows(ctx, shader, shadow_map)?;
+
+                Self::configure_ibl(ctx, shader, scene)?;
+
+                Self::configure_hdr(ctx, shader, hdr_output)?;
+
+                Ok(())
+            })?;
+
+            scene.set_render_queue_stats(stats);
+
+            Ok(())
+        })();
+
+        scene.render_queue = queue;
+        scene.render_queue_executor = executor;
+
+        result
     }
 
     fn render_shadow_pass(scene: &Scene, ctx: &mut RenderContext<'_>) -> EngineResult<()> {
@@ -95,15 +245,11 @@ impl SceneRenderer {
 
         shadow_map.render(ctx, |ctx, shadow| {
             for entity in scene.entities() {
-                if !scene.is_entity_enabled(entity.id()) {
-                    continue;
-                }
-
                 let Some(model) = entity.model() else {
                     continue;
                 };
 
-                if !model.visible {
+                if !model.visible || !scene.is_entity_enabled(entity.id()) {
                     continue;
                 }
 
@@ -114,85 +260,6 @@ impl SceneRenderer {
 
             Ok(())
         })
-    }
-
-    fn render_lighting_pass(
-        scene: &Scene,
-        ctx: &mut RenderContext<'_>,
-        camera: &Camera,
-        lights: &SceneLights,
-        shadows_enabled: bool,
-        hdr_output: bool,
-    ) -> EngineResult<CullingStats> {
-        let mut configured_shaders = HashSet::new();
-        let mut stats = CullingStats::new();
-
-        let culler = if scene.frustum_culling_enabled() {
-            FrustumCuller::new(camera)
-        } else {
-            None
-        };
-
-        let shadow_map = if shadows_enabled {
-            scene.shadow_map()
-        } else {
-            None
-        };
-
-        for entity in scene.entities() {
-            if !scene.is_entity_enabled(entity.id()) {
-                continue;
-            }
-
-            let Some(model) = entity.model() else {
-                continue;
-            };
-
-            if !model.visible {
-                continue;
-            }
-
-            let world = entity.transform().world_matrix();
-            let mesh_count = ctx.model_mesh_count(model.model)?;
-
-            if let Some(culler) = &culler {
-                let bounds = ctx.model_bounds(model.model)?;
-
-                if culler.is_culled(bounds, world) {
-                    stats.record_culled(mesh_count);
-
-                    continue;
-                }
-            }
-
-            let shader = ctx.model_shader(model.model)?;
-
-            if configured_shaders.insert(shader) {
-                Self::configure_shader(ctx, shader, scene, camera, lights)?;
-
-                Self::configure_shadows(ctx, shader, shadow_map)?;
-
-                Self::configure_ibl(ctx, shader, scene)?;
-
-                Self::configure_hdr(ctx, shader, hdr_output)?;
-            }
-
-            let normal_matrix = world
-                .to_matrix3()
-                .try_inverse()
-                .ok_or(EngineError::InvalidNormalMatrix)?
-                .transpose();
-
-            ctx.set_uniform_mat4(shader, "uModel", world.to_array())?;
-
-            ctx.set_uniform_mat3(shader, "uNormalMatrix", normal_matrix.to_array())?;
-
-            ctx.draw_model(model.model)?;
-
-            stats.record_rendered(mesh_count);
-        }
-
-        Ok(stats)
     }
 
     fn configure_shadows(
@@ -302,13 +369,13 @@ impl SceneRenderer {
         let mut has_spot = false;
 
         for entity in scene.entities() {
-            if !scene.is_entity_enabled(entity.id()) {
-                continue;
-            }
-
             let Some(light) = entity.light() else {
                 continue;
             };
+
+            if !scene.is_entity_enabled(entity.id()) {
+                continue;
+            }
 
             let world = entity.transform().world_matrix();
 
@@ -344,16 +411,17 @@ impl SceneRenderer {
 
                 _ => {}
             }
+
+            if has_directional && has_point && has_spot {
+                break;
+            }
         }
 
         Ok(lights)
     }
 
     fn world_position(world: Matrix4, position: Vector3) -> EngineResult<Vector3> {
-        let position = world.x_axis.xyz() * position.x
-            + world.y_axis.xyz() * position.y
-            + world.z_axis.xyz() * position.z
-            + world.w_axis.xyz();
+        let position = world.transform_point_3d(position);
 
         if !position.is_finite() {
             return Err(EngineError::InvalidSceneTransform);

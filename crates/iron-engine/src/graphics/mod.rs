@@ -13,6 +13,7 @@ pub mod materials;
 pub mod models;
 pub mod pbr;
 pub mod post_processing;
+pub mod render_queue;
 pub mod render_targets;
 pub mod renderer;
 pub mod resources;
@@ -102,3 +103,8 @@ pub use hdr::{HdrConfig, HdrPipeline, ToneMapping};
 pub use bloom::{Bloom, BloomConfig};
 
 pub use culling::{CullingStats, FrustumCuller};
+
+pub use render_queue::{
+    AutomaticInstancing, RenderBatch, RenderBatcher, RenderCommand, RenderPhase, RenderQueue,
+    RenderQueueExecutor, RenderQueueStats, RenderSortKey, RenderSortMode,
+};

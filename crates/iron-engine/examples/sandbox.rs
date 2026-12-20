@@ -1,9 +1,14 @@
+mod common;
+
+use common::RenderBenchmark;
+
 use std::{path::PathBuf, time::Instant};
 
 use engine::{
     Camera, CameraController, DirectionalLight, Engine, EngineResult, EntityId,
     FpsCameraController, Key, LightComponent, ModelData, ModelId, ModelMeshData, ModelVertex,
-    Scene, ShaderId, Transform, VSync, Vector2, Vector3, Window, WindowConfig, WindowHandler,
+    RenderSortMode, Scene, ShaderId, Transform, VSync, Vector2, Vector3, Window, WindowConfig,
+    WindowHandler,
 };
 
 const GRID_SIZE: usize = 100;
@@ -72,30 +77,26 @@ fn create_cube_data() -> ModelData {
     }
 }
 
-struct FrustumCullingExample {
+struct RenderQueueExample {
     scene: Scene,
     camera: Camera,
     camera_entity: Option<EntityId>,
     controller: FpsCameraController,
     shader: Option<ShaderId>,
     model: Option<ModelId>,
-    elapsed: f32,
-    frames: u32,
-    render_time: f64,
+    benchmark: RenderBenchmark,
 }
 
-impl FrustumCullingExample {
+impl RenderQueueExample {
     fn new() -> Self {
         Self {
-            scene: Scene::with_name("Frustum Culling"),
+            scene: Scene::with_name("Render Queue Benchmark"),
             camera: Camera::default(),
             camera_entity: None,
             controller: FpsCameraController::default(),
             shader: None,
             model: None,
-            elapsed: 0.0,
-            frames: 0,
-            render_time: 0.0,
+            benchmark: RenderBenchmark::new(),
         }
     }
 
@@ -150,6 +151,8 @@ impl FrustumCullingExample {
             asset_path("shaders/pbr.frag.glsl"),
         )?;
 
+        self.scene.register_instancing_shader(shader);
+
         self.shader = Some(shader);
 
         let data = create_cube_data();
@@ -179,6 +182,14 @@ impl FrustumCullingExample {
         Ok(())
     }
 
+    fn initialize_render_queue(&mut self) {
+        self.scene.set_frustum_culling_enabled(true);
+        self.scene.set_automatic_instancing_enabled(true);
+        self.scene.set_minimum_instance_count(2);
+        self.scene
+            .set_render_sort_mode(RenderSortMode::StateOptimized);
+    }
+
     fn update_camera(&mut self, window: &Window, delta_time: f32) -> EngineResult<()> {
         self.controller
             .update(&mut self.camera, window.input(), delta_time);
@@ -193,84 +204,93 @@ impl FrustumCullingExample {
         Ok(())
     }
 
-    fn update_statistics(&mut self, delta_time: f32, render_time: f64) {
-        self.elapsed += delta_time;
-        self.frames += 1;
-        self.render_time += render_time;
-
-        if self.elapsed < 1.0 {
-            return;
-        }
-
-        let stats = self.scene.culling_stats();
-
-        let fps = self.frames as f32 / self.elapsed;
-        let average_render_time = self.render_time / f64::from(self.frames);
-
-        println!(
-            "Culling: {} | FPS: {:.1} | CPU render: {:.3} ms | Models: {}/{} | Culled: {} ({:.1}%) | Draw calls saved: {}",
-            self.scene.frustum_culling_enabled(),
-            fps,
-            average_render_time,
-            stats.rendered_models,
-            stats.tested_models,
-            stats.culled_models,
-            stats.culling_percentage(),
-            stats.saved_draw_calls,
-        );
-
-        self.elapsed = 0.0;
-        self.frames = 0;
-        self.render_time = 0.0;
-    }
-}
-
-impl WindowHandler for FrustumCullingExample {
-    fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
-        self.initialize_camera()?;
-        self.initialize_lighting()?;
-        self.initialize_models(window)?;
-
-        println!("F1: Toggle frustum culling");
-        println!("Escape: Close window");
-
-        Ok(())
-    }
-
-    fn on_render(&mut self, window: &mut Window, delta_time: f32) -> EngineResult<()> {
+    fn handle_input(&mut self, window: &mut Window) {
         if window.input().is_key_pressed(Key::F1) {
             self.scene.toggle_frustum_culling();
+            self.benchmark.reset();
 
-            self.elapsed = 0.0;
-            self.frames = 0;
-            self.render_time = 0.0;
+            println!("Frustum Culling: {}", self.scene.frustum_culling_enabled(),);
+        }
+
+        if window.input().is_key_pressed(Key::F2) {
+            self.scene.toggle_automatic_instancing();
+            self.benchmark.reset();
+
+            println!(
+                "Automatic Instancing: {}",
+                self.scene.automatic_instancing_enabled(),
+            );
+        }
+
+        if window.input().is_key_pressed(Key::F3) {
+            let mode = RenderBenchmark::next_sort_mode(self.scene.render_sort_mode());
+
+            self.scene.set_render_sort_mode(mode);
+            self.benchmark.reset();
+
+            println!("Sort Mode: {mode:?}");
+        }
+
+        if window.input().is_key_pressed(Key::F4) {
+            self.benchmark.reset();
+
+            println!("Benchmark reset");
         }
 
         if window.input().is_key_pressed(Key::Escape) {
             window.close();
         }
+    }
+}
 
+impl WindowHandler for RenderQueueExample {
+    fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
+        self.initialize_camera()?;
+        self.initialize_lighting()?;
+        self.initialize_models(window)?;
+        self.initialize_render_queue();
+
+        println!("========== IRON ENGINE RENDER QUEUE ==========");
+        println!("Models: {}", GRID_SIZE * GRID_SIZE);
+        println!("F1: Toggle Frustum Culling");
+        println!("F2: Toggle Automatic Instancing");
+        println!("F3: Change Render Sort Mode");
+        println!("F4: Reset Benchmark");
+        println!("Escape: Close Window");
+        println!("==============================================");
+
+        self.benchmark.reset();
+
+        Ok(())
+    }
+
+    fn on_render(&mut self, window: &mut Window, delta_time: f32) -> EngineResult<()> {
+        self.handle_input(window);
         self.update_camera(window, delta_time)?;
 
-        let start = Instant::now();
-
-        {
+        let render_time = {
             let mut ctx = window.render_context();
 
+            let started_at = Instant::now();
+
             self.scene.render(&mut ctx)?;
-        }
 
-        let render_time = start.elapsed().as_secs_f64() * 1000.0;
+            started_at.elapsed()
+        };
 
-        self.update_statistics(delta_time, render_time);
+        self.benchmark.record(&self.scene, render_time);
 
         Ok(())
     }
 
     fn on_destroy(&mut self, window: &mut Window) {
-        self.scene.clear();
-
         let mut ctx = window.render_context();
+
+        if let Err(error) = self.scene.destroy_render_queue(&mut ctx) {
+            eprintln!("{error}");
+        }
+
+        self.scene.clear();
 
         if let Some(model) = self.model.take()
             && let Err(error) = ctx.delete_model(model)
@@ -291,12 +311,12 @@ fn main() -> EngineResult<()> {
 
     engine.create_window(
         WindowConfig {
-            title: "Iron Engine - Frustum Culling".into(),
+            title: "Iron Engine - Render Queue Benchmark".into(),
             clear_color: [0.08, 0.08, 0.1, 1.0],
             vsync: VSync::Disabled,
             ..Default::default()
         },
-        FrustumCullingExample::new(),
+        RenderQueueExample::new(),
     )?;
     engine.run(|_dt| {})?;
 

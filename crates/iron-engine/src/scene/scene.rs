@@ -17,6 +17,8 @@ use crate::{ShadowMap, Skybox};
 
 use crate::{CameraView, MultiCameraRenderer};
 
+use crate::{RenderQueue, RenderQueueExecutor, RenderQueueStats, RenderSortMode, ShaderId};
+
 pub struct Scene {
     id: SceneId,
     name: String,
@@ -34,6 +36,9 @@ pub struct Scene {
     ibl_intensity: f32,
     frustum_culling_enabled: bool,
     culling_stats: CullingStats,
+    pub(crate) render_queue: RenderQueue,
+    pub(crate) render_queue_executor: RenderQueueExecutor,
+    render_queue_stats: RenderQueueStats,
 }
 
 impl Scene {
@@ -59,6 +64,9 @@ impl Scene {
             ibl_intensity: 1.0,
             frustum_culling_enabled: true,
             culling_stats: CullingStats::new(),
+            render_queue: RenderQueue::new(),
+            render_queue_executor: RenderQueueExecutor::new(),
+            render_queue_stats: RenderQueueStats::new(),
         }
     }
 
@@ -530,6 +538,79 @@ impl Scene {
         let restore_result = self.set_active_camera(restore_camera);
 
         result.and(restore_result)
+    }
+
+    pub fn render_queue(&self) -> &RenderQueue {
+        &self.render_queue
+    }
+
+    pub fn render_queue_stats(&self) -> RenderQueueStats {
+        self.render_queue_stats
+    }
+
+    pub(crate) fn set_render_queue_stats(&mut self, stats: RenderQueueStats) {
+        self.render_queue_stats = stats;
+    }
+
+    pub fn render_sort_mode(&self) -> RenderSortMode {
+        self.render_queue.sort_mode()
+    }
+
+    pub fn set_render_sort_mode(&mut self, mode: RenderSortMode) {
+        self.render_queue.set_sort_mode(mode);
+    }
+
+    pub fn automatic_instancing_enabled(&self) -> bool {
+        self.render_queue_executor.instancing_enabled()
+    }
+
+    pub fn set_automatic_instancing_enabled(&mut self, enabled: bool) {
+        self.render_queue_executor.set_instancing_enabled(enabled);
+    }
+
+    pub fn toggle_automatic_instancing(&mut self) {
+        self.render_queue_executor.toggle_instancing();
+    }
+
+    pub fn minimum_instance_count(&self) -> usize {
+        self.render_queue_executor.instancing().minimum_instances()
+    }
+
+    pub fn set_minimum_instance_count(&mut self, count: usize) {
+        self.render_queue_executor
+            .instancing_mut()
+            .set_minimum_instances(count);
+    }
+
+    pub fn register_instancing_shader(&mut self, shader: ShaderId) -> bool {
+        self.render_queue_executor
+            .register_instancing_shader(shader)
+    }
+
+    pub fn unregister_instancing_shader(&mut self, shader: ShaderId) -> bool {
+        self.render_queue_executor
+            .unregister_instancing_shader(shader)
+    }
+
+    pub fn supports_instancing(&self, shader: ShaderId) -> bool {
+        self.render_queue_executor.supports_instancing(shader)
+    }
+
+    pub fn instancing_shader_count(&self) -> usize {
+        self.render_queue_executor.instancing_shader_count()
+    }
+
+    pub fn instance_buffer_capacity(&self, ctx: &RenderContext<'_>) -> EngineResult<usize> {
+        self.render_queue_executor.instancing().capacity(ctx)
+    }
+
+    pub fn destroy_render_queue(&mut self, ctx: &mut RenderContext<'_>) -> EngineResult<()> {
+        self.render_queue_executor.destroy(ctx)?;
+
+        self.render_queue.clear();
+        self.render_queue_stats.reset();
+
+        Ok(())
     }
 }
 

@@ -92,3 +92,8 @@ pub use graphics::{Bloom, BloomConfig};
 pub use graphics::culling::{CullingStats, FrustumCuller};
 
 pub use iron_math::{Aabb, BoundingSphere, Frustum, Intersection, Plane};
+
+pub use graphics::render_queue::{
+    AutomaticInstancing, RenderBatch, RenderBatcher, RenderCommand, RenderPhase, RenderQueue,
+    RenderQueueExecutor, RenderQueueStats, RenderSortKey, RenderSortMode,
+};

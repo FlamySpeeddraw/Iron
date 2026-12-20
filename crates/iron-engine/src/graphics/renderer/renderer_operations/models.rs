@@ -182,4 +182,22 @@ impl Renderer {
 
         self.destroy_model(id)
     }
+
+    pub(crate) fn model_part(
+        &self,
+        id: crate::ModelId,
+        index: usize,
+    ) -> EngineResult<(crate::MeshId, crate::MaterialId)> {
+        let model = self
+            .models
+            .get(id)
+            .ok_or(EngineError::InvalidGraphicsResource)?;
+
+        let part = model
+            .parts
+            .get(index)
+            .ok_or(EngineError::InvalidGraphicsResource)?;
+
+        Ok((part.mesh, part.material))
+    }
 }

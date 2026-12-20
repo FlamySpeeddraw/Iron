@@ -3,6 +3,10 @@ use crate::{EngineResult, InstanceBufferId, InstanceData, MeshId, ShaderId};
 use super::super::RenderContext;
 
 impl RenderContext<'_> {
+    pub fn mesh_supports_instancing(&self, mesh: MeshId) -> EngineResult<bool> {
+        self.renderer.mesh_supports_instancing(mesh)
+    }
+
     pub fn create_instance_buffer(&mut self, capacity: usize) -> EngineResult<InstanceBufferId> {
         self.ensure_current();
 

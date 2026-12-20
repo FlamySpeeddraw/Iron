@@ -55,6 +55,21 @@ impl<T> PartialEq for ResourceId<T> {
 
 impl<T> Eq for ResourceId<T> {}
 
+impl<T> PartialOrd for ResourceId<T> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl<T> Ord for ResourceId<T> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.owner
+            .0
+            .cmp(&other.owner.0)
+            .then_with(|| self.index.cmp(&other.index))
+    }
+}
+
 impl<T> Hash for ResourceId<T> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.owner.hash(state);

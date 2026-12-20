@@ -10,6 +10,10 @@ use crate::{
 use super::super::RenderContext;
 
 impl RenderContext<'_> {
+    pub fn material_shader(&self, id: MaterialId) -> EngineResult<ShaderId> {
+        self.renderer.material_shader(id)
+    }
+
     pub fn create_material(&mut self, shader: ShaderId) -> EngineResult<MaterialId> {
         self.renderer.create_material(shader)
     }

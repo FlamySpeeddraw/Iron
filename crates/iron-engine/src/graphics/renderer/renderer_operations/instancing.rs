@@ -60,6 +60,23 @@ impl Renderer {
         self.check_gl_error()
     }
 
+    pub(crate) fn mesh_supports_instancing(&self, id: MeshId) -> EngineResult<bool> {
+        let mesh = self
+            .meshes
+            .get(id)
+            .ok_or(EngineError::InvalidGraphicsResource)?;
+
+        let array = self
+            .vertex_arrays
+            .get(mesh.vertex_array())
+            .ok_or(EngineError::InvalidGraphicsResource)?;
+
+        Ok(
+            (InstanceData::FIRST_ATTRIBUTE..=InstanceData::COLOR_ATTRIBUTE)
+                .all(|location| !array.uses_attribute(location)),
+        )
+    }
+
     pub(crate) fn draw_mesh_instanced(
         &mut self,
         mesh: MeshId,
