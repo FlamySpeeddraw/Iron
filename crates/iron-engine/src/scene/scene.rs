@@ -461,6 +461,14 @@ impl Scene {
         SceneRenderer::render(self, ctx)
     }
 
+    pub fn render_with_post_processing(
+        &mut self,
+        ctx: &mut crate::RenderContext<'_>,
+        pipeline: &mut crate::PostProcessPipeline,
+    ) -> crate::EngineResult<()> {
+        pipeline.render(ctx, |ctx| self.render(ctx))
+    }
+
     pub fn render_views(
         &mut self,
         ctx: &mut RenderContext<'_>,

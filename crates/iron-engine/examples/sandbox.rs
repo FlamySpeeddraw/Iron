@@ -1,408 +1,300 @@
-use std::{
-    f32::consts::{PI, TAU},
-    path::PathBuf,
-};
-
 use engine::{
-    Camera, CameraController, DirectionalLight, Engine, EngineResult, EntityId,
-    FpsCameraController, IblConfig, IblEnvironment, Key, LightComponent, MaterialId, ModelData,
-    ModelId, ModelMeshData, ModelVertex, PbrMaterialProperties, Scene, ShaderId, ShadowMap,
-    ShadowMapConfig, Skybox, Transform, Vector2, Vector3, Window, WindowConfig, WindowHandler,
+    Engine, EngineError, EngineResult, Key, MeshId, PostProcessEffect, PostProcessPipeline,
+    ShaderId, VertexAttribute, VertexLayout, Window, WindowConfig, WindowHandler,
 };
 
-const GRID_SIZE: usize = 7;
-const SPHERE_SPACING: f32 = 2.5;
-const SPHERE_SEGMENTS: u32 = 64;
-const SPHERE_RINGS: u32 = 32;
+const VERTEX_SOURCE: &str = r#"
+#version 330 core
 
-fn asset_path(path: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("assets")
-        .join(path)
+layout(location = 0) in vec3 aPosition;
+
+uniform float uTime;
+uniform vec2 uOffset;
+uniform float uAspect;
+
+out vec3 vPosition;
+
+void main()
+{
+    float angleX = uTime * 0.7 + uOffset.x;
+    float angleY = uTime * 0.9 + uOffset.y;
+
+    float cx = cos(angleX);
+    float sx = sin(angleX);
+    float cy = cos(angleY);
+    float sy = sin(angleY);
+
+    mat3 rotationX = mat3(
+        1.0, 0.0, 0.0,
+        0.0, cx, sx,
+        0.0, -sx, cx
+    );
+
+    mat3 rotationY = mat3(
+        cy, 0.0, -sy,
+        0.0, 1.0, 0.0,
+        sy, 0.0, cy
+    );
+
+    vec3 position = rotationY
+        * rotationX
+        * aPosition
+        * 0.22;
+
+    position.xy += uOffset;
+
+    position.x /= max(uAspect, 0.0001);
+
+    vPosition = aPosition;
+
+    gl_Position = vec4(position, 1.0);
 }
+"#;
 
-fn create_sphere_data(radius: f32, segments: u32, rings: u32) -> ModelData {
-    let mut vertices = Vec::new();
-    let mut indices = Vec::new();
+const FRAGMENT_SOURCE: &str = r#"
+#version 330 core
 
-    for ring in 0..=rings {
-        let v = ring as f32 / rings as f32;
-        let theta = v * PI;
+in vec3 vPosition;
 
-        let sin_theta = theta.sin();
-        let cos_theta = theta.cos();
+uniform vec3 uColor;
 
-        for segment in 0..=segments {
-            let u = segment as f32 / segments as f32;
-            let phi = u * TAU;
+out vec4 FragColor;
 
-            let normal = Vector3::new(sin_theta * phi.cos(), cos_theta, sin_theta * phi.sin());
+void main()
+{
+    vec3 normal = normalize(
+        cross(
+            dFdx(vPosition),
+            dFdy(vPosition)
+        )
+    );
 
-            vertices.push(ModelVertex::new(
-                normal * radius,
-                normal,
-                Vector2::new(u, 1.0 - v),
-            ));
-        }
-    }
+    vec3 lightDirection = normalize(
+        vec3(0.5, 1.0, 0.8)
+    );
 
-    let stride = segments + 1;
+    float lighting = 0.25 + 0.75 * max(
+        dot(normal, lightDirection),
+        0.0
+    );
 
-    for ring in 0..rings {
-        for segment in 0..segments {
-            let a = ring * stride + segment;
-            let b = a + stride;
-            let c = a + 1;
-            let d = b + 1;
-
-            if ring != 0 {
-                indices.extend_from_slice(&[a, c, b]);
-            }
-
-            if ring != rings - 1 {
-                indices.extend_from_slice(&[c, d, b]);
-            }
-        }
-    }
-
-    ModelData {
-        source: PathBuf::from("procedural_sphere"),
-        meshes: vec![ModelMeshData {
-            name: "Sphere".to_owned(),
-            vertices,
-            indices,
-            material_index: None,
-        }],
-        materials: Vec::new(),
-    }
+    FragColor = vec4(
+        uColor * lighting,
+        1.0
+    );
 }
+"#;
 
-struct PbrSphere {
-    model: ModelId,
-    material: MaterialId,
-    metallic: f32,
-    roughness: f32,
-}
+const VERTICES: [f32; 24] = [
+    -0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0.5, 0.5, -0.5, -0.5, 0.5, -0.5, -0.5, -0.5, 0.5, 0.5, -0.5,
+    0.5, 0.5, 0.5, 0.5, -0.5, 0.5, 0.5,
+];
 
-struct PbrExample {
-    scene: Scene,
+const INDICES: [u32; 36] = [
+    0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5, 3, 7, 6, 3, 6, 2, 0, 1,
+    5, 0, 5, 4,
+];
+
+const EFFECT_KEYS: [Key; 5] = [Key::F1, Key::F2, Key::F3, Key::F4, Key::F5];
+
+struct PostProcessingExample {
+    pipeline: Option<PostProcessPipeline>,
+    mesh: Option<MeshId>,
     shader: Option<ShaderId>,
-    camera: Camera,
-    camera_entity: Option<EntityId>,
-    controller: FpsCameraController,
-    light_entity: Option<EntityId>,
-    spheres: Vec<PbrSphere>,
-    albedo: Vector3,
+    elapsed: f32,
+    paused: bool,
 }
 
-impl PbrExample {
+impl PostProcessingExample {
     fn new() -> Self {
         Self {
-            scene: Scene::with_name("PBR Demonstration"),
+            pipeline: None,
+            mesh: None,
             shader: None,
-            camera: Camera::default(),
-            camera_entity: None,
-            controller: FpsCameraController::default(),
-            light_entity: None,
-            spheres: Vec::new(),
-            albedo: Vector3::new(1.0, 0.766, 0.336),
+            elapsed: 0.0,
+            paused: false,
         }
     }
 
-    fn initialize_camera(&mut self) -> EngineResult<()> {
-        self.camera.set_position(Vector3::new(0.0, 0.0, 24.0));
-
-        self.camera.look_at(Vector3::ZERO, Vector3::UP);
-
-        let mut config = self.controller.config();
-
-        config.movement_speed = 8.0;
-
-        self.controller.set_config(config);
-        self.controller.sync_from_camera(&self.camera);
-
-        let entity = self.scene.create_entity("Camera");
-
-        self.scene.set_camera(entity, self.camera.clone())?;
-        self.scene.set_active_camera(entity)?;
-
-        self.camera_entity = Some(entity);
-
-        Ok(())
-    }
-
-    fn initialize_lighting(&mut self) -> EngineResult<()> {
-        self.scene.set_ambient_light(Vector3::ONE, 0.03);
-
-        let entity = self.scene.create_entity("Directional Light");
-
-        let light = DirectionalLight {
-            direction: Vector3::new(-0.5, -1.0, -0.5),
-            color: Vector3::ONE,
-            intensity: 3.0,
-        };
-
-        self.scene
-            .set_light(entity, LightComponent::Directional(light))?;
-
-        self.light_entity = Some(entity);
-
-        Ok(())
-    }
-
-    fn initialize_environment(&mut self, window: &mut Window) -> EngineResult<()> {
+    fn initialize_pipeline(&mut self, window: &mut Window) -> EngineResult<()> {
         let mut ctx = window.render_context();
 
-        let mut environment = IblEnvironment::from_file(
-            &mut ctx,
-            asset_path("environments/studio.hdr"),
-            IblConfig::default(),
-        )?;
+        let (width, height) = ctx.framebuffer_size();
 
-        let skybox = match Skybox::new(&mut ctx, environment.environment()?) {
-            Ok(skybox) => skybox,
+        let pipeline =
+            PostProcessPipeline::new(&mut ctx, width.max(1) as u32, height.max(1) as u32)?;
 
-            Err(error) => {
-                let _ = environment.destroy(&mut ctx);
+        self.pipeline = Some(pipeline);
 
-                return Err(error);
-            }
-        };
+        let pipeline = self
+            .pipeline
+            .as_mut()
+            .ok_or(EngineError::PostProcessPipelineDestroyed)?;
 
-        self.scene.set_ibl_environment(environment);
-        self.scene.set_skybox(skybox);
-        self.scene.set_ibl_enabled(true);
-        self.scene.set_ibl_intensity(1.0);
+        for effect in PostProcessEffect::ALL {
+            let index = pipeline.add_effect(&mut ctx, effect)?;
+
+            pipeline.set_pass_enabled(index, false)?;
+        }
 
         Ok(())
     }
 
-    fn initialize_shadows(&mut self, window: &mut Window) -> EngineResult<()> {
+    fn initialize_geometry(&mut self, window: &mut Window) -> EngineResult<()> {
         let mut ctx = window.render_context();
 
-        let config = ShadowMapConfig::new(2048)
-            .with_extent(15.0)
-            .with_distance(40.0)
-            .with_clip_planes(0.1, 100.0)
-            .with_bias(0.0005)
-            .with_normal_bias(0.005)
-            .with_pcf_radius(1);
+        let layout = VertexLayout::new(
+            12,
+            vec![VertexAttribute {
+                location: 0,
+                components: 3,
+                offset: 0,
+            }],
+        );
 
-        let shadow_map = ShadowMap::new(&mut ctx, config)?;
+        self.mesh = Some(ctx.create_mesh(&VERTICES, &INDICES, &layout)?);
 
-        self.scene.set_shadow_map(shadow_map);
-        self.scene.set_shadow_target(Vector3::ZERO);
-        self.scene.set_shadows_enabled(true);
+        self.shader = Some(ctx.create_shader(VERTEX_SOURCE, FRAGMENT_SOURCE)?);
 
         Ok(())
     }
 
-    fn initialize_spheres(&mut self, window: &mut Window) -> EngineResult<()> {
-        let mut ctx = window.render_context();
+    fn update_input(&mut self, window: &mut Window) -> EngineResult<()> {
+        if window.input().is_key_pressed(Key::Escape) {
+            window.close();
+        }
 
-        let shader = ctx.create_shader_from_files(
-            asset_path("shaders/pbr.vert.glsl"),
-            asset_path("shaders/pbr.frag.glsl"),
-        )?;
+        if window.input().is_key_pressed(Key::Space) {
+            self.paused = !self.paused;
+        }
 
-        self.shader = Some(shader);
+        let pipeline = self
+            .pipeline
+            .as_mut()
+            .ok_or(EngineError::PostProcessPipelineDestroyed)?;
 
-        let data = create_sphere_data(1.0, SPHERE_SEGMENTS, SPHERE_RINGS);
+        for (index, key) in EFFECT_KEYS.iter().copied().enumerate() {
+            if window.input().is_key_pressed(key) {
+                pipeline.toggle_pass(index)?;
 
-        let center = (GRID_SIZE - 1) as f32 * 0.5;
-
-        for row in 0..GRID_SIZE {
-            let metallic = row as f32 / (GRID_SIZE - 1) as f32;
-
-            for column in 0..GRID_SIZE {
-                let roughness = column as f32 / (GRID_SIZE - 1) as f32;
-
-                let model = ctx.create_pbr_model(&data, shader)?;
-
-                let material = match ctx.model_material(model, 0) {
-                    Ok(material) => material,
-
-                    Err(error) => {
-                        let _ = ctx.delete_model(model);
-
-                        return Err(error);
-                    }
-                };
-
-                self.spheres.push(PbrSphere {
-                    model,
-                    material,
-                    metallic,
-                    roughness,
-                });
-
-                let properties = PbrMaterialProperties::new(self.albedo, metallic, roughness);
-
-                ctx.set_pbr_material_properties(material, properties)?;
-
-                let position = Vector3::new(
-                    (column as f32 - center) * SPHERE_SPACING,
-                    (row as f32 - center) * SPHERE_SPACING,
-                    0.0,
+                println!(
+                    "{}: {}",
+                    PostProcessEffect::ALL[index].name(),
+                    pipeline.pass(index)?.is_enabled(),
                 );
+            }
+        }
 
-                let entity = self.scene.create_entity(format!("Sphere {row}-{column}"));
+        if window.input().is_key_pressed(Key::F6) {
+            pipeline.toggle();
 
-                self.scene
-                    .set_transform(entity, Transform::from_position(position))?;
+            println!("Post-processing: {}", pipeline.is_enabled(),);
+        }
 
-                self.scene.set_model(entity, model)?;
+        if window.input().is_key_pressed(Key::F7) {
+            for index in 0..pipeline.pass_count() {
+                pipeline.set_pass_enabled(index, false)?;
             }
         }
 
         Ok(())
     }
 
-    fn set_albedo(&mut self, window: &mut Window, albedo: Vector3) -> EngineResult<()> {
+    fn render_scene(&mut self, window: &mut Window) -> EngineResult<()> {
+        let mesh = self.mesh.ok_or(EngineError::InvalidGraphicsResource)?;
+
+        let shader = self.shader.ok_or(EngineError::InvalidGraphicsResource)?;
+
+        let pipeline = self
+            .pipeline
+            .as_mut()
+            .ok_or(EngineError::PostProcessPipelineDestroyed)?;
+
+        let elapsed = self.elapsed;
+
         let mut ctx = window.render_context();
 
-        for sphere in &self.spheres {
-            let properties = PbrMaterialProperties::new(albedo, sphere.metallic, sphere.roughness);
+        pipeline.render(&mut ctx, |ctx| {
+            let aspect = ctx.viewport_aspect_ratio();
 
-            ctx.set_pbr_material_properties(sphere.material, properties)?;
-        }
+            ctx.set_uniform_float(shader, "uTime", elapsed)?;
 
-        self.albedo = albedo;
+            ctx.set_uniform_float(shader, "uAspect", aspect)?;
 
-        Ok(())
-    }
+            let scale = aspect.min(1.0);
 
-    fn toggle_ibl(&mut self) {
-        self.scene.set_ibl_enabled(!self.scene.ibl_enabled());
-    }
+            for row in 0..5 {
+                for column in 0..5 {
+                    let x = column as f32 / 4.0;
+                    let y = row as f32 / 4.0;
 
-    fn toggle_shadows(&mut self) {
-        self.scene
-            .set_shadows_enabled(!self.scene.shadows_enabled());
-    }
+                    let offset = [
+                        (column as f32 - 2.0) * 0.36 * scale,
+                        (row as f32 - 2.0) * 0.36,
+                    ];
 
-    fn toggle_light(&mut self) {
-        if let Some(id) = self.light_entity
-            && let Some(entity) = self.scene.entity_mut(id)
-        {
-            entity.set_enabled(!entity.is_enabled());
-        }
-    }
+                    let color = [0.2 + x * 0.8, 0.2 + y * 0.8, 1.0 - x * 0.6];
 
-    fn update_camera(&mut self, window: &Window, delta_time: f32) -> EngineResult<()> {
-        self.controller
-            .update(&mut self.camera, window.input(), delta_time);
+                    ctx.set_uniform_vec2(shader, "uOffset", offset)?;
 
-        if let Some(entity) = self.camera_entity {
-            self.scene.set_transform(
-                entity,
-                Transform::new(self.camera.position(), self.camera.rotation(), Vector3::ONE),
-            )?;
-        }
+                    ctx.set_uniform_vec3(shader, "uColor", color)?;
 
-        Ok(())
+                    ctx.draw_mesh(mesh, shader)?;
+                }
+            }
+
+            Ok(())
+        })
     }
 }
 
-impl WindowHandler for PbrExample {
+impl WindowHandler for PostProcessingExample {
     fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
-        self.initialize_camera()?;
-        self.initialize_lighting()?;
-        self.initialize_environment(window)?;
-        self.initialize_shadows(window)?;
-        self.initialize_spheres(window)?;
+        self.initialize_geometry(window)?;
+        self.initialize_pipeline(window)?;
+
+        println!("F1: Grayscale");
+        println!("F2: Inversion");
+        println!("F3: Gaussian Blur");
+        println!("F4: Edge Detection");
+        println!("F5: Vignette");
+        println!("F6: Toggle Post-processing");
+        println!("F7: Reset Effects");
+        println!("Space: Pause Animation");
+        println!("Escape: Exit");
 
         Ok(())
     }
 
     fn on_render(&mut self, window: &mut Window, delta_time: f32) -> EngineResult<()> {
-        let input = window.input();
+        self.update_input(window)?;
 
-        let toggle_ibl = input.is_key_pressed(Key::F1);
-        let toggle_light = input.is_key_pressed(Key::F2);
-        let toggle_shadows = input.is_key_pressed(Key::F3);
-
-        let gold = input.is_key_pressed(Key::F4);
-        let copper = input.is_key_pressed(Key::F5);
-        let silver = input.is_key_pressed(Key::F6);
-        let dielectric = input.is_key_pressed(Key::F7);
-
-        let close = input.is_key_pressed(Key::Escape);
-
-        if close {
-            window.close();
-
-            return Ok(());
+        if !self.paused {
+            self.elapsed += delta_time;
         }
 
-        if toggle_ibl {
-            self.toggle_ibl();
-        }
-
-        if toggle_light {
-            self.toggle_light();
-        }
-
-        if toggle_shadows {
-            self.toggle_shadows();
-        }
-
-        if gold {
-            self.set_albedo(window, Vector3::new(1.0, 0.766, 0.336))?;
-        }
-
-        if copper {
-            self.set_albedo(window, Vector3::new(0.955, 0.637, 0.538))?;
-        }
-
-        if silver {
-            self.set_albedo(window, Vector3::new(0.972, 0.960, 0.915))?;
-        }
-
-        if dielectric {
-            self.set_albedo(window, Vector3::new(0.5, 0.05, 0.05))?;
-        }
-
-        self.update_camera(window, delta_time)?;
-
-        let mut ctx = window.render_context();
-
-        self.scene.render(&mut ctx)
+        self.render_scene(window)
     }
 
     fn on_destroy(&mut self, window: &mut Window) {
         let mut ctx = window.render_context();
 
-        self.scene.clear();
-
-        if let Some(skybox) = self.scene.remove_skybox()
-            && let Err(error) = skybox.destroy(&mut ctx)
+        if let Some(mut pipeline) = self.pipeline.take()
+            && let Err(error) = pipeline.destroy(&mut ctx)
         {
-            eprintln!("Skybox cleanup failed: {error}");
+            eprintln!("{error}");
         }
 
-        if let Some(mut environment) = self.scene.remove_ibl_environment()
-            && let Err(error) = environment.destroy(&mut ctx)
+        if let Some(mesh) = self.mesh.take()
+            && let Err(error) = ctx.delete_mesh(mesh)
         {
-            eprintln!("IBL cleanup failed: {error}");
-        }
-
-        if let Some(mut shadow_map) = self.scene.remove_shadow_map()
-            && let Err(error) = shadow_map.destroy(&mut ctx)
-        {
-            eprintln!("Shadow map cleanup failed: {error}");
-        }
-
-        for sphere in self.spheres.drain(..) {
-            if let Err(error) = ctx.delete_model(sphere.model) {
-                eprintln!("Model cleanup failed: {error}");
-            }
+            eprintln!("{error}");
         }
 
         if let Some(shader) = self.shader.take()
             && let Err(error) = ctx.delete_shader(shader)
         {
-            eprintln!("Shader cleanup failed: {error}");
+            eprintln!("{error}");
         }
     }
 }
@@ -412,11 +304,11 @@ fn main() -> EngineResult<()> {
 
     engine.create_window(
         WindowConfig {
-            title: "Iron Engine - PBR Demonstration".into(),
+            title: "Iron Engine - Post-processing".into(),
             clear_color: [0.08, 0.08, 0.1, 1.0],
             ..Default::default()
         },
-        PbrExample::new(),
+        PostProcessingExample::new(),
     )?;
     engine.run(|_dt| {})?;
 

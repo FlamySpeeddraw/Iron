@@ -80,3 +80,7 @@ pub use graphics::{PbrMaterialProperties, PbrMaterialTextures, PbrTextureSlot};
 pub use graphics::ModelShading;
 
 pub use graphics::{IblConfig, IblEnvironment};
+
+pub use graphics::{
+    FullscreenTriangle, PingPongTargets, PostProcessEffect, PostProcessPass, PostProcessPipeline,
+};

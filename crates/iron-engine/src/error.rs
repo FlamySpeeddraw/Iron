@@ -201,6 +201,16 @@ pub enum EngineError {
     InvalidPbrTiling,
     InvalidIblConfig,
     IblEnvironmentDestroyed,
+    PostProcessPassDestroyed,
+    PostProcessFeedbackLoop,
+    InvalidPostProcessInput,
+    PingPongTargetsDestroyed,
+    InvalidPingPongTargetsConfig,
+    PostProcessPipelineDestroyed,
+    InvalidPostProcessPipelineConfig,
+    InvalidPostProcessPassIndex {
+        index: usize,
+    },
 }
 
 impl fmt::Display for EngineError {
@@ -727,6 +737,41 @@ impl fmt::Display for EngineError {
 
             Self::IblEnvironmentDestroyed => {
                 write!(f, "IBL environment has been destroyed")
+            }
+
+            Self::PostProcessPassDestroyed => {
+                write!(f, "Post-processing pass has been destroyed")
+            }
+
+            Self::PostProcessFeedbackLoop => {
+                write!(
+                    f,
+                    "Post-processing input texture is attached to the destination framebuffer"
+                )
+            }
+
+            Self::InvalidPostProcessInput => {
+                write!(f, "Invalid post-processing input texture")
+            }
+
+            Self::PingPongTargetsDestroyed => {
+                write!(f, "Ping-pong render targets have been destroyed")
+            }
+
+            Self::InvalidPingPongTargetsConfig => {
+                write!(f, "Invalid ping-pong render targets configuration")
+            }
+
+            Self::PostProcessPipelineDestroyed => {
+                write!(f, "Post-processing pipeline has been destroyed")
+            }
+
+            Self::InvalidPostProcessPipelineConfig => {
+                write!(f, "Invalid post-processing pipeline configuration")
+            }
+
+            Self::InvalidPostProcessPassIndex { index } => {
+                write!(f, "Invalid post-processing pass index: {index}")
             }
         }
     }

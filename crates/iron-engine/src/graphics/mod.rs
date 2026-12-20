@@ -9,6 +9,7 @@ pub mod lighting;
 pub mod materials;
 pub mod models;
 pub mod pbr;
+pub mod post_processing;
 pub mod render_targets;
 pub mod renderer;
 pub mod resources;
@@ -88,3 +89,7 @@ pub use pbr::{PbrMaterialProperties, PbrMaterialTextures, PbrTextureSlot};
 pub use models::ModelShading;
 
 pub use ibl::{IblConfig, IblEnvironment};
+
+pub use post_processing::{
+    FullscreenTriangle, PingPongTargets, PostProcessEffect, PostProcessPass, PostProcessPipeline,
+};
