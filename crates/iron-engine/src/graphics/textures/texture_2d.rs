@@ -76,7 +76,7 @@ impl Texture2D {
         }
 
         let expected = format
-            .data_size(width, height)
+            .upload_data_size(width, height)
             .ok_or(EngineError::TextureSizeOverflow)?;
 
         if let Some(data) = data

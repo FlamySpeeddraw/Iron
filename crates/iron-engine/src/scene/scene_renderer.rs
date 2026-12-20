@@ -7,7 +7,7 @@ use crate::{
 
 use super::{LightComponent, Scene};
 
-const SHADOW_TEXTURE_UNIT: u32 = 1;
+const SHADOW_TEXTURE_UNIT: u32 = 6;
 
 struct SceneLights {
     directional: DirectionalLight,
@@ -131,6 +131,8 @@ impl SceneRenderer {
                 Self::configure_shader(ctx, shader, scene, camera, lights)?;
 
                 Self::configure_shadows(ctx, shader, shadow_map)?;
+
+                Self::configure_ibl(ctx, shader, scene)?;
             }
 
             let world = entity.transform().world_matrix();
@@ -170,6 +172,38 @@ impl SceneRenderer {
 
         if let Some(shadow_map) = shadow_map {
             shadow_map.apply(ctx, shader, SHADOW_TEXTURE_UNIT)?;
+        }
+
+        Ok(())
+    }
+
+    fn configure_ibl(
+        ctx: &mut RenderContext<'_>,
+        shader: ShaderId,
+        scene: &Scene,
+    ) -> EngineResult<()> {
+        match ctx.set_uniform_bool(shader, "uIblEnabled", false) {
+            Ok(()) => {}
+
+            Err(EngineError::UniformNotFound { .. }) => {
+                return Ok(());
+            }
+
+            Err(error) => {
+                return Err(error);
+            }
+        }
+
+        ctx.set_uniform_int(shader, "uIrradianceMap", 7)?;
+
+        ctx.set_uniform_int(shader, "uPrefilterMap", 8)?;
+
+        ctx.set_uniform_int(shader, "uBrdfLut", 9)?;
+
+        if scene.has_ibl()
+            && let Some(environment) = scene.ibl_environment()
+        {
+            environment.apply(ctx, shader, scene.ibl_intensity())?;
         }
 
         Ok(())

@@ -52,7 +52,7 @@ impl TextureCube {
                     size as i32,
                     0,
                     format.pixel_format(),
-                    glow::UNSIGNED_BYTE,
+                    format.pixel_type(),
                     glow::PixelUnpackData::Slice(Some(faces[face.index()])),
                 );
             }
@@ -129,7 +129,7 @@ impl TextureCube {
         }
 
         let expected = format
-            .data_size(size, size)
+            .upload_data_size(size, size)
             .ok_or(EngineError::TextureSizeOverflow)?;
 
         for face in CubemapFace::ALL {
@@ -145,6 +145,116 @@ impl TextureCube {
         }
 
         Ok(())
+    }
+
+    pub(crate) fn handle(&self) -> glow::NativeTexture {
+        self.texture
+    }
+
+    pub(crate) fn mip_levels(&self) -> u32 {
+        if self.config.generate_mipmaps {
+            u32::BITS - self.size.leading_zeros()
+        } else {
+            1
+        }
+    }
+
+    pub(crate) fn empty(
+        gl: &glow::Context,
+        size: u32,
+        format: TextureFormat,
+        config: TextureConfig,
+        max_size: u32,
+    ) -> EngineResult<Self> {
+        if format.is_depth() {
+            return Err(EngineError::InvalidTextureFormat);
+        }
+
+        if size == 0 || size > max_size || size > i32::MAX as u32 {
+            return Err(EngineError::InvalidTextureDimensions {
+                width: size,
+                height: size,
+            });
+        }
+
+        if !config.is_valid() {
+            return Err(EngineError::InvalidTextureConfig);
+        }
+
+        let levels = if config.generate_mipmaps {
+            u32::BITS - size.leading_zeros()
+        } else {
+            1
+        };
+
+        unsafe {
+            let error = gl.get_error();
+
+            if error != glow::NO_ERROR {
+                return Err(EngineError::OpenGlError(error));
+            }
+
+            let texture = gl.create_texture().map_err(EngineError::TextureCreation)?;
+
+            let previous = gl.get_parameter_texture(glow::TEXTURE_BINDING_CUBE_MAP);
+
+            gl.bind_texture(glow::TEXTURE_CUBE_MAP, Some(texture));
+
+            gl.tex_storage_2d(
+                glow::TEXTURE_CUBE_MAP,
+                levels as i32,
+                format.internal_format() as u32,
+                size as i32,
+                size as i32,
+            );
+
+            gl.tex_parameter_i32(
+                glow::TEXTURE_CUBE_MAP,
+                glow::TEXTURE_MIN_FILTER,
+                config.min_filter.to_gl(),
+            );
+
+            gl.tex_parameter_i32(
+                glow::TEXTURE_CUBE_MAP,
+                glow::TEXTURE_MAG_FILTER,
+                config.mag_filter.to_gl(),
+            );
+
+            for parameter in [
+                glow::TEXTURE_WRAP_S,
+                glow::TEXTURE_WRAP_T,
+                glow::TEXTURE_WRAP_R,
+            ] {
+                gl.tex_parameter_i32(
+                    glow::TEXTURE_CUBE_MAP,
+                    parameter,
+                    glow::CLAMP_TO_EDGE as i32,
+                );
+            }
+
+            gl.tex_parameter_i32(
+                glow::TEXTURE_CUBE_MAP,
+                glow::TEXTURE_MAX_LEVEL,
+                levels as i32 - 1,
+            );
+
+            gl.bind_texture(glow::TEXTURE_CUBE_MAP, previous);
+
+            let error = gl.get_error();
+
+            if error != glow::NO_ERROR {
+                gl.delete_texture(texture);
+
+                return Err(EngineError::OpenGlError(error));
+            }
+
+            Ok(Self {
+                texture,
+                size,
+                format,
+                config,
+            })
+        }
     }
 
     pub(crate) fn size(&self) -> u32 {

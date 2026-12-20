@@ -1,5 +1,5 @@
 use crate::{
-    EngineError, EngineResult,
+    EngineError, EngineResult, MaterialId,
     graphics::{
         models::{Model, ModelId},
         shaders::ShaderId,
@@ -38,6 +38,19 @@ impl Renderer {
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
         Ok(model.material_count())
+    }
+
+    pub(crate) fn model_material(&self, id: ModelId, index: usize) -> EngineResult<MaterialId> {
+        let model = self
+            .models
+            .get(id)
+            .ok_or(EngineError::InvalidGraphicsResource)?;
+
+        model
+            .materials
+            .get(index)
+            .copied()
+            .ok_or(EngineError::InvalidGraphicsResource)
     }
 
     pub(crate) fn model_texture_count(&self, id: ModelId) -> EngineResult<usize> {

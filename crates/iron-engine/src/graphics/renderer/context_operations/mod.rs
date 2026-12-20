@@ -36,3 +36,7 @@ mod camera;
 mod instancing;
 
 mod compute;
+
+mod pbr;
+
+mod images;

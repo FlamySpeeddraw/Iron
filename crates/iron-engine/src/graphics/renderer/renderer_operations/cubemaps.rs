@@ -29,13 +29,64 @@ impl Renderer {
         Ok(self.cubemaps.insert(cubemap))
     }
 
+    pub(crate) fn create_empty_cubemap(
+        &mut self,
+        size: u32,
+        format: TextureFormat,
+        config: TextureConfig,
+    ) -> EngineResult<CubemapId> {
+        let cubemap = TextureCube::empty(
+            &self.gl,
+            size,
+            format,
+            config,
+            self.capabilities.max_cubemap_size,
+        )?;
+
+        Ok(self.cubemaps.insert(cubemap))
+    }
+
+    pub(crate) fn cubemap_mip_levels(&self, id: CubemapId) -> EngineResult<u32> {
+        self.cubemaps
+            .get(id)
+            .map(TextureCube::mip_levels)
+            .ok_or(EngineError::InvalidGraphicsResource)
+    }
+
+    pub(crate) fn generate_cubemap_mipmaps(&mut self, id: CubemapId) -> EngineResult<()> {
+        let cubemap = self
+            .cubemaps
+            .get(id)
+            .ok_or(EngineError::InvalidGraphicsResource)?;
+
+        if !cubemap.config().generate_mipmaps {
+            return Err(EngineError::InvalidTextureConfig);
+        }
+
+        self.check_gl_error()?;
+
+        unsafe {
+            let previous = self
+                .gl
+                .get_parameter_texture(glow::TEXTURE_BINDING_CUBE_MAP);
+
+            cubemap.bind(&self.gl);
+
+            self.gl.generate_mipmap(glow::TEXTURE_CUBE_MAP);
+
+            self.gl.bind_texture(glow::TEXTURE_CUBE_MAP, previous);
+        }
+
+        self.check_gl_error()
+    }
+
     pub(crate) fn create_cubemap_from_files(
         &mut self,
         paths: [&Path; 6],
         format: TextureFormat,
         config: TextureConfig,
     ) -> EngineResult<CubemapId> {
-        if format.is_depth() {
+        if format.is_depth() || format.is_hdr() {
             return Err(EngineError::InvalidTextureFormat);
         }
 
@@ -85,7 +136,7 @@ impl Renderer {
 
                 TextureFormat::Rgba8 | TextureFormat::Srgb8Alpha8 => image.into_rgba8().into_raw(),
 
-                TextureFormat::Depth16 | TextureFormat::Depth24 | TextureFormat::Depth32F => {
+                _ => {
                     return Err(EngineError::InvalidTextureFormat);
                 }
             };

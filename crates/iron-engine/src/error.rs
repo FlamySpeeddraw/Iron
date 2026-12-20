@@ -195,6 +195,12 @@ pub enum EngineError {
     InvalidShadowCamera,
     ShadowMapDestroyed,
     ShadowMapAlreadyBound,
+    InvalidPbrMaterialProperties,
+    InvalidPbrTextureFormat,
+    InvalidPbrNormalStrength,
+    InvalidPbrTiling,
+    InvalidIblConfig,
+    IblEnvironmentDestroyed,
 }
 
 impl fmt::Display for EngineError {
@@ -697,6 +703,30 @@ impl fmt::Display for EngineError {
 
             Self::ShadowMapAlreadyBound => {
                 write!(f, "Shadow map framebuffer is already bound")
+            }
+
+            Self::InvalidPbrMaterialProperties => {
+                write!(f, "Invalid PBR material properties")
+            }
+
+            Self::InvalidPbrTextureFormat => {
+                write!(f, "Invalid PBR texture format")
+            }
+
+            Self::InvalidPbrNormalStrength => {
+                write!(f, "Invalid PBR normal strength")
+            }
+
+            Self::InvalidPbrTiling => {
+                write!(f, "Invalid PBR tiling")
+            }
+
+            Self::InvalidIblConfig => {
+                write!(f, "Invalid IBL configuration")
+            }
+
+            Self::IblEnvironmentDestroyed => {
+                write!(f, "IBL environment has been destroyed")
             }
         }
     }

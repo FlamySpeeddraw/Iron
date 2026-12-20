@@ -17,6 +17,27 @@ impl RenderContext<'_> {
         self.renderer.create_cubemap(size, format, faces, config)
     }
 
+    pub fn create_empty_cubemap(
+        &mut self,
+        size: u32,
+        format: TextureFormat,
+        config: TextureConfig,
+    ) -> EngineResult<CubemapId> {
+        self.ensure_current();
+
+        self.renderer.create_empty_cubemap(size, format, config)
+    }
+
+    pub fn cubemap_mip_levels(&self, id: CubemapId) -> EngineResult<u32> {
+        self.renderer.cubemap_mip_levels(id)
+    }
+
+    pub fn generate_cubemap_mipmaps(&mut self, id: CubemapId) -> EngineResult<()> {
+        self.ensure_current();
+
+        self.renderer.generate_cubemap_mipmaps(id)
+    }
+
     pub fn create_cubemap_from_files<P: AsRef<Path>>(
         &mut self,
         paths: [P; 6],

@@ -3,10 +3,12 @@ pub mod camera;
 pub mod compute;
 pub mod framebuffers;
 pub mod geometry;
+pub mod ibl;
 pub mod instancing;
 pub mod lighting;
 pub mod materials;
 pub mod models;
+pub mod pbr;
 pub mod render_targets;
 pub mod renderer;
 pub mod resources;
@@ -80,3 +82,9 @@ pub use instancing::{InstanceBufferId, InstanceBufferResource, InstanceData};
 pub use compute::{ComputeLimits, ComputeShaderId, ComputeShaderResource, WorkgroupCount};
 
 pub use shadows::{ShadowMap, ShadowMapConfig};
+
+pub use pbr::{PbrMaterialProperties, PbrMaterialTextures, PbrTextureSlot};
+
+pub use models::ModelShading;
+
+pub use ibl::{IblConfig, IblEnvironment};

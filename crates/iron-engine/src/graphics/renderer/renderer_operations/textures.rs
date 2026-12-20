@@ -62,17 +62,54 @@ impl Renderer {
 
         let image = image.flipv();
 
+        if format.is_hdr() {
+            let data = match format {
+                TextureFormat::Rgb16F | TextureFormat::Rgb32F => image.into_rgb32f().into_raw(),
+
+                TextureFormat::Rgba16F | TextureFormat::Rgba32F => image.into_rgba32f().into_raw(),
+
+                _ => {
+                    return Err(EngineError::InvalidTextureFormat);
+                }
+            };
+
+            return self.create_texture_2d_f32(width, height, format, &data, config);
+        }
+
         let data = match format {
             TextureFormat::R8 => image.into_luma8().into_raw(),
+
             TextureFormat::Rg8 => image.into_luma_alpha8().into_raw(),
+
             TextureFormat::Rgb8 | TextureFormat::Srgb8 => image.into_rgb8().into_raw(),
+
             TextureFormat::Rgba8 | TextureFormat::Srgb8Alpha8 => image.into_rgba8().into_raw(),
-            TextureFormat::Depth16 | TextureFormat::Depth24 | TextureFormat::Depth32F => {
+
+            _ => {
                 return Err(EngineError::InvalidTextureFormat);
             }
         };
 
         self.create_texture_2d(width, height, format, &data, config)
+    }
+
+    pub(crate) fn create_texture_2d_f32(
+        &mut self,
+        width: u32,
+        height: u32,
+        format: TextureFormat,
+        data: &[f32],
+        config: TextureConfig,
+    ) -> EngineResult<TextureId> {
+        if !format.is_hdr() && format != TextureFormat::Depth32F {
+            return Err(EngineError::InvalidTextureFormat);
+        }
+
+        let bytes = unsafe {
+            std::slice::from_raw_parts(data.as_ptr().cast::<u8>(), std::mem::size_of_val(data))
+        };
+
+        self.create_texture_2d(width, height, format, bytes, config)
     }
 
     pub(crate) fn texture_size(&self, id: TextureId) -> EngineResult<(u32, u32)> {

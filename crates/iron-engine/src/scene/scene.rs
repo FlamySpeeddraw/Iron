@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use crate::IblEnvironment;
+
 use crate::{
     Camera, EngineError, EngineResult, Matrix4, ModelId, RenderContext, Transform, Vector3,
 };
@@ -25,6 +27,9 @@ pub struct Scene {
     shadow_map: Option<ShadowMap>,
     shadows_enabled: bool,
     shadow_target: Vector3,
+    ibl_environment: Option<IblEnvironment>,
+    ibl_enabled: bool,
+    ibl_intensity: f32,
 }
 
 impl Scene {
@@ -45,6 +50,9 @@ impl Scene {
             shadow_map: None,
             shadows_enabled: true,
             shadow_target: Vector3::ZERO,
+            ibl_environment: None,
+            ibl_enabled: true,
+            ibl_intensity: 1.0,
         }
     }
 
@@ -78,6 +86,52 @@ impl Scene {
 
     pub fn remove_shadow_map(&mut self) -> Option<ShadowMap> {
         self.shadow_map.take()
+    }
+
+    pub fn ibl_environment(&self) -> Option<&IblEnvironment> {
+        self.ibl_environment.as_ref()
+    }
+
+    pub fn ibl_environment_mut(&mut self) -> Option<&mut IblEnvironment> {
+        self.ibl_environment.as_mut()
+    }
+
+    pub fn set_ibl_environment(&mut self, environment: IblEnvironment) -> Option<IblEnvironment> {
+        self.ibl_environment.replace(environment)
+    }
+
+    pub fn remove_ibl_environment(&mut self) -> Option<IblEnvironment> {
+        self.ibl_environment.take()
+    }
+
+    pub fn ibl_enabled(&self) -> bool {
+        self.ibl_enabled
+    }
+
+    pub fn set_ibl_enabled(&mut self, enabled: bool) {
+        self.ibl_enabled = enabled;
+    }
+
+    pub fn has_ibl(&self) -> bool {
+        self.ibl_enabled
+            && self
+                .ibl_environment
+                .as_ref()
+                .is_some_and(IblEnvironment::is_valid)
+    }
+
+    pub fn ibl_intensity(&self) -> f32 {
+        self.ibl_intensity
+    }
+
+    pub fn set_ibl_intensity(&mut self, intensity: f32) -> bool {
+        if !intensity.is_finite() || intensity < 0.0 {
+            return false;
+        }
+
+        self.ibl_intensity = intensity;
+
+        true
     }
 
     pub fn shadows_enabled(&self) -> bool {

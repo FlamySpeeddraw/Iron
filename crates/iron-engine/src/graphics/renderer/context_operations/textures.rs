@@ -37,6 +37,20 @@ impl RenderContext<'_> {
             .create_texture_2d(width, height, format, data, config)
     }
 
+    pub fn create_texture_2d_f32(
+        &mut self,
+        width: u32,
+        height: u32,
+        format: TextureFormat,
+        data: &[f32],
+        config: TextureConfig,
+    ) -> EngineResult<TextureId> {
+        self.ensure_current();
+
+        self.renderer
+            .create_texture_2d_f32(width, height, format, data, config)
+    }
+
     pub fn create_texture_2d_from_file(
         &mut self,
         path: impl AsRef<Path>,

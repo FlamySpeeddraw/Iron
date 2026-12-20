@@ -74,3 +74,9 @@ pub use graphics::{InstanceBufferId, InstanceData};
 pub use graphics::{ComputeLimits, ComputeShaderId, WorkgroupCount};
 
 pub use graphics::{ShadowMap, ShadowMapConfig};
+
+pub use graphics::{PbrMaterialProperties, PbrMaterialTextures, PbrTextureSlot};
+
+pub use graphics::ModelShading;
+
+pub use graphics::{IblConfig, IblEnvironment};
