@@ -211,6 +211,7 @@ pub enum EngineError {
     InvalidPostProcessPassIndex {
         index: usize,
     },
+    InvalidHdrConfig,
 }
 
 impl fmt::Display for EngineError {
@@ -772,6 +773,10 @@ impl fmt::Display for EngineError {
 
             Self::InvalidPostProcessPassIndex { index } => {
                 write!(f, "Invalid post-processing pass index: {index}")
+            }
+
+            Self::InvalidHdrConfig => {
+                write!(f, "Invalid HDR configuration")
             }
         }
     }

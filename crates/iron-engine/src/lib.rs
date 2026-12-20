@@ -84,3 +84,5 @@ pub use graphics::{IblConfig, IblEnvironment};
 pub use graphics::{
     FullscreenTriangle, PingPongTargets, PostProcessEffect, PostProcessPass, PostProcessPipeline,
 };
+
+pub use graphics::{HdrConfig, HdrPipeline, ToneMapping};

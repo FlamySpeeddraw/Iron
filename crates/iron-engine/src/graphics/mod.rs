@@ -3,6 +3,7 @@ pub mod camera;
 pub mod compute;
 pub mod framebuffers;
 pub mod geometry;
+pub mod hdr;
 pub mod ibl;
 pub mod instancing;
 pub mod lighting;
@@ -93,3 +94,5 @@ pub use ibl::{IblConfig, IblEnvironment};
 pub use post_processing::{
     FullscreenTriangle, PingPongTargets, PostProcessEffect, PostProcessPass, PostProcessPipeline,
 };
+
+pub use hdr::{HdrConfig, HdrPipeline, ToneMapping};

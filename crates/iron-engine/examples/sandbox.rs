@@ -1,162 +1,102 @@
 use engine::{
-    Engine, EngineError, EngineResult, Key, MeshId, PostProcessEffect, PostProcessPipeline,
-    ShaderId, VertexAttribute, VertexLayout, Window, WindowConfig, WindowHandler,
+    Engine, EngineError, EngineResult, FullscreenTriangle, HdrPipeline, Key, ShaderId, Window,
+    WindowConfig, WindowHandler,
 };
 
-const VERTEX_SOURCE: &str = r#"
-#version 330 core
-
-layout(location = 0) in vec3 aPosition;
-
-uniform float uTime;
-uniform vec2 uOffset;
-uniform float uAspect;
-
-out vec3 vPosition;
-
-void main()
-{
-    float angleX = uTime * 0.7 + uOffset.x;
-    float angleY = uTime * 0.9 + uOffset.y;
-
-    float cx = cos(angleX);
-    float sx = sin(angleX);
-    float cy = cos(angleY);
-    float sy = sin(angleY);
-
-    mat3 rotationX = mat3(
-        1.0, 0.0, 0.0,
-        0.0, cx, sx,
-        0.0, -sx, cx
-    );
-
-    mat3 rotationY = mat3(
-        cy, 0.0, -sy,
-        0.0, 1.0, 0.0,
-        sy, 0.0, cy
-    );
-
-    vec3 position = rotationY
-        * rotationX
-        * aPosition
-        * 0.22;
-
-    position.xy += uOffset;
-
-    position.x /= max(uAspect, 0.0001);
-
-    vPosition = aPosition;
-
-    gl_Position = vec4(position, 1.0);
-}
-"#;
+const VERTEX_SOURCE: &str = include_str!("../assets/shaders/post_processing/fullscreen.vert.glsl");
 
 const FRAGMENT_SOURCE: &str = r#"
 #version 330 core
 
-in vec3 vPosition;
+in vec2 vTexCoord;
 
-uniform vec3 uColor;
+uniform float uAspect;
 
 out vec4 FragColor;
 
+const float INTENSITIES[8] = float[](
+    0.1,
+    0.5,
+    1.0,
+    2.0,
+    4.0,
+    8.0,
+    16.0,
+    32.0
+);
+
 void main()
 {
-    vec3 normal = normalize(
-        cross(
-            dFdx(vPosition),
-            dFdy(vPosition)
-        )
-    );
+    vec2 position = vTexCoord * 2.0 - 1.0;
 
-    vec3 lightDirection = normalize(
-        vec3(0.5, 1.0, 0.8)
-    );
+    position.x *= uAspect;
 
-    float lighting = 0.25 + 0.75 * max(
-        dot(normal, lightDirection),
-        0.0
-    );
+    float scale = min(1.0, uAspect / 1.8);
 
-    FragColor = vec4(
-        uColor * lighting,
-        1.0
-    );
+    position /= scale;
+
+    vec3 color = vec3(0.015);
+
+    for (int i = 0; i < 8; ++i)
+    {
+        int row = i / 4;
+        int column = i % 4;
+
+        vec2 center = vec2(
+            (float(column) - 1.5) * 0.8,
+            (0.5 - float(row)) * 0.85
+        );
+
+        vec2 local = (position - center) / 0.32;
+
+        float distanceSquared = dot(local, local);
+
+        if (distanceSquared <= 1.0)
+        {
+            float z = sqrt(
+                max(1.0 - distanceSquared, 0.0)
+            );
+
+            vec3 normal = vec3(local, z);
+
+            vec3 lightDirection = normalize(
+                vec3(-0.4, 0.6, 1.0)
+            );
+
+            float lighting = 0.04 + 0.96 * max(
+                dot(normal, lightDirection),
+                0.0
+            );
+
+            vec3 baseColor = vec3(
+                1.0,
+                0.65,
+                0.25
+            );
+
+            color = baseColor
+                * INTENSITIES[i]
+                * lighting;
+        }
+    }
+
+    FragColor = vec4(color, 1.0);
 }
 "#;
 
-const VERTICES: [f32; 24] = [
-    -0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0.5, 0.5, -0.5, -0.5, 0.5, -0.5, -0.5, -0.5, 0.5, 0.5, -0.5,
-    0.5, 0.5, 0.5, 0.5, -0.5, 0.5, 0.5,
-];
-
-const INDICES: [u32; 36] = [
-    0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5, 3, 7, 6, 3, 6, 2, 0, 1,
-    5, 0, 5, 4,
-];
-
-const EFFECT_KEYS: [Key; 5] = [Key::F1, Key::F2, Key::F3, Key::F4, Key::F5];
-
-struct PostProcessingExample {
-    pipeline: Option<PostProcessPipeline>,
-    mesh: Option<MeshId>,
+struct HdrExample {
+    pipeline: Option<HdrPipeline>,
+    triangle: Option<FullscreenTriangle>,
     shader: Option<ShaderId>,
-    elapsed: f32,
-    paused: bool,
 }
 
-impl PostProcessingExample {
+impl HdrExample {
     fn new() -> Self {
         Self {
             pipeline: None,
-            mesh: None,
+            triangle: None,
             shader: None,
-            elapsed: 0.0,
-            paused: false,
         }
-    }
-
-    fn initialize_pipeline(&mut self, window: &mut Window) -> EngineResult<()> {
-        let mut ctx = window.render_context();
-
-        let (width, height) = ctx.framebuffer_size();
-
-        let pipeline =
-            PostProcessPipeline::new(&mut ctx, width.max(1) as u32, height.max(1) as u32)?;
-
-        self.pipeline = Some(pipeline);
-
-        let pipeline = self
-            .pipeline
-            .as_mut()
-            .ok_or(EngineError::PostProcessPipelineDestroyed)?;
-
-        for effect in PostProcessEffect::ALL {
-            let index = pipeline.add_effect(&mut ctx, effect)?;
-
-            pipeline.set_pass_enabled(index, false)?;
-        }
-
-        Ok(())
-    }
-
-    fn initialize_geometry(&mut self, window: &mut Window) -> EngineResult<()> {
-        let mut ctx = window.render_context();
-
-        let layout = VertexLayout::new(
-            12,
-            vec![VertexAttribute {
-                location: 0,
-                components: 3,
-                offset: 0,
-            }],
-        );
-
-        self.mesh = Some(ctx.create_mesh(&VERTICES, &INDICES, &layout)?);
-
-        self.shader = Some(ctx.create_shader(VERTEX_SOURCE, FRAGMENT_SOURCE)?);
-
-        Ok(())
     }
 
     fn update_input(&mut self, window: &mut Window) -> EngineResult<()> {
@@ -164,116 +104,106 @@ impl PostProcessingExample {
             window.close();
         }
 
-        if window.input().is_key_pressed(Key::Space) {
-            self.paused = !self.paused;
-        }
-
         let pipeline = self
             .pipeline
             .as_mut()
-            .ok_or(EngineError::PostProcessPipelineDestroyed)?;
+            .ok_or(EngineError::InvalidGraphicsResource)?;
 
-        for (index, key) in EFFECT_KEYS.iter().copied().enumerate() {
-            if window.input().is_key_pressed(key) {
-                pipeline.toggle_pass(index)?;
+        if window.input().is_key_pressed(Key::F1) {
+            pipeline.next_tone_mapping();
 
-                println!(
-                    "{}: {}",
-                    PostProcessEffect::ALL[index].name(),
-                    pipeline.pass(index)?.is_enabled(),
-                );
-            }
+            println!("Tone Mapping: {}", pipeline.tone_mapping().name(),);
         }
 
-        if window.input().is_key_pressed(Key::F6) {
-            pipeline.toggle();
+        if window.input().is_key_pressed(Key::F2) {
+            pipeline.set_tone_mapping_enabled(!pipeline.tone_mapping_enabled());
 
-            println!("Post-processing: {}", pipeline.is_enabled(),);
+            println!("Tone Mapping enabled: {}", pipeline.tone_mapping_enabled(),);
         }
 
-        if window.input().is_key_pressed(Key::F7) {
-            for index in 0..pipeline.pass_count() {
-                pipeline.set_pass_enabled(index, false)?;
-            }
+        if window.input().is_key_pressed(Key::F3) {
+            pipeline.set_gamma_correction_enabled(!pipeline.gamma_correction_enabled());
+
+            println!("Gamma Correction: {}", pipeline.gamma_correction_enabled(),);
+        }
+
+        if window.input().is_key_pressed(Key::Up) {
+            let exposure = (pipeline.exposure() * 1.25).min(32.0);
+
+            pipeline.set_exposure(exposure)?;
+
+            println!("Exposure: {exposure:.3}");
+        }
+
+        if window.input().is_key_pressed(Key::Down) {
+            let exposure = (pipeline.exposure() / 1.25).max(0.01);
+
+            pipeline.set_exposure(exposure)?;
+
+            println!("Exposure: {exposure:.3}");
+        }
+
+        if window.input().is_key_pressed(Key::R) {
+            pipeline.set_config(Default::default())?;
+
+            println!("HDR configuration reset");
         }
 
         Ok(())
     }
+}
 
-    fn render_scene(&mut self, window: &mut Window) -> EngineResult<()> {
-        let mesh = self.mesh.ok_or(EngineError::InvalidGraphicsResource)?;
+impl WindowHandler for HdrExample {
+    fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
+        let mut ctx = window.render_context();
 
-        let shader = self.shader.ok_or(EngineError::InvalidGraphicsResource)?;
+        let (width, height) = ctx.framebuffer_size();
+
+        self.pipeline = Some(HdrPipeline::new(
+            &mut ctx,
+            width.max(1) as u32,
+            height.max(1) as u32,
+        )?);
+
+        self.triangle = Some(FullscreenTriangle::new(&mut ctx)?);
+
+        self.shader = Some(ctx.create_shader(VERTEX_SOURCE, FRAGMENT_SOURCE)?);
+
+        println!("F1: Next Tone Mapping");
+        println!("F2: Toggle Tone Mapping");
+        println!("F3: Toggle Gamma Correction");
+        println!("Up: Increase Exposure");
+        println!("Down: Decrease Exposure");
+        println!("R: Reset HDR Configuration");
+        println!("Escape: Exit");
+
+        Ok(())
+    }
+
+    fn on_render(&mut self, window: &mut Window, _delta_time: f32) -> EngineResult<()> {
+        self.update_input(window)?;
 
         let pipeline = self
             .pipeline
             .as_mut()
-            .ok_or(EngineError::PostProcessPipelineDestroyed)?;
+            .ok_or(EngineError::InvalidGraphicsResource)?;
 
-        let elapsed = self.elapsed;
+        let triangle = self
+            .triangle
+            .as_ref()
+            .ok_or(EngineError::InvalidGraphicsResource)?;
+
+        let shader = self.shader.ok_or(EngineError::InvalidGraphicsResource)?;
 
         let mut ctx = window.render_context();
 
         pipeline.render(&mut ctx, |ctx| {
             let aspect = ctx.viewport_aspect_ratio();
 
-            ctx.set_uniform_float(shader, "uTime", elapsed)?;
-
             ctx.set_uniform_float(shader, "uAspect", aspect)?;
 
-            let scale = aspect.min(1.0);
-
-            for row in 0..5 {
-                for column in 0..5 {
-                    let x = column as f32 / 4.0;
-                    let y = row as f32 / 4.0;
-
-                    let offset = [
-                        (column as f32 - 2.0) * 0.36 * scale,
-                        (row as f32 - 2.0) * 0.36,
-                    ];
-
-                    let color = [0.2 + x * 0.8, 0.2 + y * 0.8, 1.0 - x * 0.6];
-
-                    ctx.set_uniform_vec2(shader, "uOffset", offset)?;
-
-                    ctx.set_uniform_vec3(shader, "uColor", color)?;
-
-                    ctx.draw_mesh(mesh, shader)?;
-                }
-            }
-
-            Ok(())
+            triangle.draw(ctx, shader)
         })
-    }
-}
-
-impl WindowHandler for PostProcessingExample {
-    fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
-        self.initialize_geometry(window)?;
-        self.initialize_pipeline(window)?;
-
-        println!("F1: Grayscale");
-        println!("F2: Inversion");
-        println!("F3: Gaussian Blur");
-        println!("F4: Edge Detection");
-        println!("F5: Vignette");
-        println!("F6: Toggle Post-processing");
-        println!("F7: Reset Effects");
-        println!("Space: Pause Animation");
-        println!("Escape: Exit");
-
-        Ok(())
-    }
-
-    fn on_render(&mut self, window: &mut Window, delta_time: f32) -> EngineResult<()> {
-        self.update_input(window)?;
-
-        if !self.paused {
-            self.elapsed += delta_time;
-        }
-
-        self.render_scene(window)
     }
 
     fn on_destroy(&mut self, window: &mut Window) {
@@ -285,8 +215,8 @@ impl WindowHandler for PostProcessingExample {
             eprintln!("{error}");
         }
 
-        if let Some(mesh) = self.mesh.take()
-            && let Err(error) = ctx.delete_mesh(mesh)
+        if let Some(mut triangle) = self.triangle.take()
+            && let Err(error) = triangle.destroy(&mut ctx)
         {
             eprintln!("{error}");
         }
@@ -304,11 +234,11 @@ fn main() -> EngineResult<()> {
 
     engine.create_window(
         WindowConfig {
-            title: "Iron Engine - Post-processing".into(),
+            title: "Iron Engine - HDR".into(),
             clear_color: [0.08, 0.08, 0.1, 1.0],
             ..Default::default()
         },
-        PostProcessingExample::new(),
+        HdrExample::new(),
     )?;
     engine.run(|_dt| {})?;
 

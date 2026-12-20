@@ -38,6 +38,18 @@ pub struct SceneRenderer;
 
 impl SceneRenderer {
     pub fn render(scene: &mut Scene, ctx: &mut RenderContext<'_>) -> EngineResult<()> {
+        Self::render_internal(scene, ctx, false)
+    }
+
+    pub fn render_hdr(scene: &mut Scene, ctx: &mut RenderContext<'_>) -> EngineResult<()> {
+        Self::render_internal(scene, ctx, true)
+    }
+
+    fn render_internal(
+        scene: &mut Scene,
+        ctx: &mut RenderContext<'_>,
+        hdr_output: bool,
+    ) -> EngineResult<()> {
         scene.update_world_transforms()?;
 
         let camera = Self::resolve_camera(scene, ctx.viewport_aspect_ratio())?;
@@ -60,7 +72,7 @@ impl SceneRenderer {
 
         ctx.update_camera_uniform_buffer(&camera)?;
 
-        Self::render_lighting_pass(scene, ctx, &camera, &lights, shadows_enabled)?;
+        Self::render_lighting_pass(scene, ctx, &camera, &lights, shadows_enabled, hdr_output)?;
 
         if let Some(skybox) = scene.skybox() {
             skybox.render(ctx, &camera)?;
@@ -103,6 +115,7 @@ impl SceneRenderer {
         camera: &Camera,
         lights: &SceneLights,
         shadows_enabled: bool,
+        hdr_output: bool,
     ) -> EngineResult<()> {
         let mut configured_shaders = HashSet::new();
 
@@ -133,6 +146,8 @@ impl SceneRenderer {
                 Self::configure_shadows(ctx, shader, shadow_map)?;
 
                 Self::configure_ibl(ctx, shader, scene)?;
+
+                Self::configure_hdr(ctx, shader, hdr_output)?;
             }
 
             let world = entity.transform().world_matrix();
@@ -207,6 +222,20 @@ impl SceneRenderer {
         }
 
         Ok(())
+    }
+
+    fn configure_hdr(
+        ctx: &mut RenderContext<'_>,
+        shader: ShaderId,
+        enabled: bool,
+    ) -> EngineResult<()> {
+        match ctx.set_uniform_bool(shader, "uHdrOutput", enabled) {
+            Ok(()) => Ok(()),
+
+            Err(EngineError::UniformNotFound { .. }) => Ok(()),
+
+            Err(error) => Err(error),
+        }
     }
 
     fn resolve_camera(scene: &Scene, aspect_ratio: f32) -> EngineResult<Camera> {

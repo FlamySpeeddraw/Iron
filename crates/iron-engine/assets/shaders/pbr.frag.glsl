@@ -98,6 +98,8 @@ uniform bool uIblEnabled = false;
 uniform float uIblIntensity = 1.0;
 uniform float uMaxReflectionLod = 7.0;
 
+uniform bool uHdrOutput = false;
+
 layout(std140) uniform CameraData
 {
     mat4 uView;
@@ -747,8 +749,13 @@ void main()
     color += calculateSpotLight(surface);
     color += surface.emissive;
 
-    color = toneMapping(max(color, vec3(0.0)));
-    color = gammaCorrection(color);
+    color = max(color, vec3(0.0));
+
+    if (!uHdrOutput)
+    {
+        color = toneMapping(color);
+        color = gammaCorrection(color);
+    }
 
     FragColor = vec4(color, surface.opacity);
 }

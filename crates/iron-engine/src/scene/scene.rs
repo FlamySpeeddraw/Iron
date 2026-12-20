@@ -469,6 +469,14 @@ impl Scene {
         pipeline.render(ctx, |ctx| self.render(ctx))
     }
 
+    pub fn render_with_hdr(
+        &mut self,
+        ctx: &mut crate::RenderContext<'_>,
+        pipeline: &mut crate::HdrPipeline,
+    ) -> crate::EngineResult<()> {
+        pipeline.render(ctx, |ctx| super::SceneRenderer::render_hdr(self, ctx))
+    }
+
     pub fn render_views(
         &mut self,
         ctx: &mut RenderContext<'_>,
