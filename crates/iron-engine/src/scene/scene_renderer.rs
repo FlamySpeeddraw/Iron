@@ -5,6 +5,8 @@ use crate::{
     ShaderId, ShadowMap, SpotLight, Transform, Vector3,
 };
 
+use crate::{CullingStats, FrustumCuller};
+
 use super::{LightComponent, Scene};
 
 const SHADOW_TEXTURE_UNIT: u32 = 6;
@@ -50,6 +52,8 @@ impl SceneRenderer {
         ctx: &mut RenderContext<'_>,
         hdr_output: bool,
     ) -> EngineResult<()> {
+        scene.set_culling_stats(CullingStats::new());
+
         scene.update_world_transforms()?;
 
         let camera = Self::resolve_camera(scene, ctx.viewport_aspect_ratio())?;
@@ -72,7 +76,10 @@ impl SceneRenderer {
 
         ctx.update_camera_uniform_buffer(&camera)?;
 
-        Self::render_lighting_pass(scene, ctx, &camera, &lights, shadows_enabled, hdr_output)?;
+        let stats =
+            Self::render_lighting_pass(scene, ctx, &camera, &lights, shadows_enabled, hdr_output)?;
+
+        scene.set_culling_stats(stats);
 
         if let Some(skybox) = scene.skybox() {
             skybox.render(ctx, &camera)?;
@@ -116,8 +123,15 @@ impl SceneRenderer {
         lights: &SceneLights,
         shadows_enabled: bool,
         hdr_output: bool,
-    ) -> EngineResult<()> {
+    ) -> EngineResult<CullingStats> {
         let mut configured_shaders = HashSet::new();
+        let mut stats = CullingStats::new();
+
+        let culler = if scene.frustum_culling_enabled() {
+            FrustumCuller::new(camera)
+        } else {
+            None
+        };
 
         let shadow_map = if shadows_enabled {
             scene.shadow_map()
@@ -138,6 +152,19 @@ impl SceneRenderer {
                 continue;
             }
 
+            let world = entity.transform().world_matrix();
+            let mesh_count = ctx.model_mesh_count(model.model)?;
+
+            if let Some(culler) = &culler {
+                let bounds = ctx.model_bounds(model.model)?;
+
+                if culler.is_culled(bounds, world) {
+                    stats.record_culled(mesh_count);
+
+                    continue;
+                }
+            }
+
             let shader = ctx.model_shader(model.model)?;
 
             if configured_shaders.insert(shader) {
@@ -150,8 +177,6 @@ impl SceneRenderer {
                 Self::configure_hdr(ctx, shader, hdr_output)?;
             }
 
-            let world = entity.transform().world_matrix();
-
             let normal_matrix = world
                 .to_matrix3()
                 .try_inverse()
@@ -163,9 +188,11 @@ impl SceneRenderer {
             ctx.set_uniform_mat3(shader, "uNormalMatrix", normal_matrix.to_array())?;
 
             ctx.draw_model(model.model)?;
+
+            stats.record_rendered(mesh_count);
         }
 
-        Ok(())
+        Ok(stats)
     }
 
     fn configure_shadows(

@@ -62,9 +62,11 @@ impl RenderContext<'_> {
             return Err(EngineError::InvalidModelData);
         }
 
+        let bounds = data.bounds().ok_or(EngineError::InvalidModelData)?;
+
         self.ensure_current();
 
-        let mut model = Model::new(shader);
+        let mut model = Model::new(shader, bounds);
 
         match self.upload_model(data, &mut model, shading) {
             Ok(()) => Ok(self.renderer.insert_model(model)),
@@ -255,6 +257,14 @@ impl RenderContext<'_> {
         model.materials.push(material);
 
         Ok(material)
+    }
+
+    pub fn model_bounds(&self, id: ModelId) -> EngineResult<iron_math::Aabb> {
+        self.renderer.model_bounds(id)
+    }
+
+    pub fn set_model_bounds(&mut self, id: ModelId, bounds: iron_math::Aabb) -> EngineResult<()> {
+        self.renderer.set_model_bounds(id, bounds)
     }
 
     pub fn model_shader(&self, id: ModelId) -> EngineResult<ShaderId> {

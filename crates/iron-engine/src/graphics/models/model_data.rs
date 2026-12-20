@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use iron_math::{Aabb, BoundingSphere};
+
 use crate::EngineResult;
 
 use super::{ModelMaterialData, ModelMeshData, ObjLoader};
@@ -34,6 +36,19 @@ impl ModelData {
 
     pub fn triangle_count(&self) -> usize {
         self.meshes.iter().map(ModelMeshData::triangle_count).sum()
+    }
+
+    pub fn bounds(&self) -> Option<Aabb> {
+        Aabb::from_points(
+            self.meshes
+                .iter()
+                .flat_map(|mesh| mesh.vertices.iter())
+                .map(|vertex| vertex.position),
+        )
+    }
+
+    pub fn bounding_sphere(&self) -> Option<BoundingSphere> {
+        BoundingSphere::from_aabb(self.bounds()?)
     }
 
     pub fn is_valid(&self) -> bool {

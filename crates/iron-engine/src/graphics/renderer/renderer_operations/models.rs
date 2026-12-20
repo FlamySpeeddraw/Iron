@@ -13,6 +13,30 @@ impl Renderer {
         self.models.insert(model)
     }
 
+    pub(crate) fn model_bounds(&self, id: ModelId) -> EngineResult<iron_math::Aabb> {
+        let model = self
+            .models
+            .get(id)
+            .ok_or(EngineError::InvalidGraphicsResource)?;
+
+        Ok(model.bounds)
+    }
+
+    pub(crate) fn set_model_bounds(
+        &mut self,
+        id: ModelId,
+        bounds: iron_math::Aabb,
+    ) -> EngineResult<()> {
+        let model = self
+            .models
+            .get_mut(id)
+            .ok_or(EngineError::InvalidGraphicsResource)?;
+
+        model.bounds = bounds;
+
+        Ok(())
+    }
+
     pub(crate) fn model_shader(&self, id: ModelId) -> EngineResult<ShaderId> {
         let model = self
             .models

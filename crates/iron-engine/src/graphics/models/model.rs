@@ -1,3 +1,5 @@
+use iron_math::Aabb;
+
 use crate::graphics::{
     geometry::MeshId, materials::MaterialId, resources::ResourceId, samplers::SamplerId,
     shaders::ShaderId, textures::TextureId,
@@ -20,10 +22,11 @@ pub(crate) struct Model {
     pub materials: Vec<MaterialId>,
     pub textures: Vec<TextureId>,
     pub sampler: Option<SamplerId>,
+    pub bounds: Aabb,
 }
 
 impl Model {
-    pub(crate) fn new(shader: ShaderId) -> Self {
+    pub(crate) fn new(shader: ShaderId, bounds: Aabb) -> Self {
         Self {
             shader,
             parts: Vec::new(),
@@ -31,6 +34,7 @@ impl Model {
             materials: Vec::new(),
             textures: Vec::new(),
             sampler: None,
+            bounds,
         }
     }
 

@@ -88,3 +88,7 @@ pub use graphics::{
 pub use graphics::{HdrConfig, HdrPipeline, ToneMapping};
 
 pub use graphics::{Bloom, BloomConfig};
+
+pub use graphics::culling::{CullingStats, FrustumCuller};
+
+pub use iron_math::{Aabb, BoundingSphere, Frustum, Intersection, Plane};

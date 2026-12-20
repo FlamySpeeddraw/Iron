@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 
 use crate::IblEnvironment;
 
+use crate::CullingStats;
+
 use crate::{
     Camera, EngineError, EngineResult, Matrix4, ModelId, RenderContext, Transform, Vector3,
 };
@@ -30,6 +32,8 @@ pub struct Scene {
     ibl_environment: Option<IblEnvironment>,
     ibl_enabled: bool,
     ibl_intensity: f32,
+    frustum_culling_enabled: bool,
+    culling_stats: CullingStats,
 }
 
 impl Scene {
@@ -53,7 +57,29 @@ impl Scene {
             ibl_environment: None,
             ibl_enabled: true,
             ibl_intensity: 1.0,
+            frustum_culling_enabled: true,
+            culling_stats: CullingStats::new(),
         }
+    }
+
+    pub fn frustum_culling_enabled(&self) -> bool {
+        self.frustum_culling_enabled
+    }
+
+    pub fn set_frustum_culling_enabled(&mut self, enabled: bool) {
+        self.frustum_culling_enabled = enabled;
+    }
+
+    pub fn toggle_frustum_culling(&mut self) {
+        self.frustum_culling_enabled = !self.frustum_culling_enabled;
+    }
+
+    pub fn culling_stats(&self) -> CullingStats {
+        self.culling_stats
+    }
+
+    pub(crate) fn set_culling_stats(&mut self, stats: CullingStats) {
+        self.culling_stats = stats;
     }
 
     pub fn skybox(&self) -> Option<&Skybox> {

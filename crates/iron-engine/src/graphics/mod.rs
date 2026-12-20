@@ -2,6 +2,7 @@ pub mod bloom;
 pub mod buffers;
 pub mod camera;
 pub mod compute;
+pub mod culling;
 pub mod framebuffers;
 pub mod geometry;
 pub mod hdr;
@@ -99,3 +100,5 @@ pub use post_processing::{
 pub use hdr::{HdrConfig, HdrPipeline, ToneMapping};
 
 pub use bloom::{Bloom, BloomConfig};
+
+pub use culling::{CullingStats, FrustumCuller};

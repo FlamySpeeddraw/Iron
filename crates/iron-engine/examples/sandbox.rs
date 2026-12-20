@@ -1,460 +1,279 @@
+use std::{path::PathBuf, time::Instant};
+
 use engine::{
-    Bloom, BloomConfig, Engine, EngineError, EngineResult, FullscreenTriangle, HdrPipeline, Key,
-    ShaderId, Window, WindowConfig, WindowHandler,
+    Camera, CameraController, DirectionalLight, Engine, EngineResult, EntityId,
+    FpsCameraController, Key, LightComponent, ModelData, ModelId, ModelMeshData, ModelVertex,
+    Scene, ShaderId, Transform, VSync, Vector2, Vector3, Window, WindowConfig, WindowHandler,
 };
 
-const VERTEX_SOURCE: &str = include_str!("../assets/shaders/post_processing/fullscreen.vert.glsl");
+const GRID_SIZE: usize = 100;
+const SPACING: f32 = 4.0;
 
-const FRAGMENT_SOURCE: &str = r#"
-#version 330 core
-
-in vec2 vTexCoord;
-
-uniform float uAspect;
-uniform float uTime;
-
-out vec4 FragColor;
-
-float segmentDistance(
-    vec2 position,
-    vec2 start,
-    vec2 end
-)
-{
-    vec2 offset = position - start;
-    vec2 segment = end - start;
-
-    float t = clamp(
-        dot(offset, segment)
-        / dot(segment, segment),
-        0.0,
-        1.0
-    );
-
-    return length(offset - segment * t);
+fn asset_path(path: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("assets")
+        .join(path)
 }
 
-float circleMask(
-    vec2 position,
-    vec2 center,
-    float radius
-)
-{
-    float distanceFromCenter = length(
-        position - center
-    );
+fn create_cube_data() -> ModelData {
+    let faces = [
+        (Vector3::X, Vector3::Y, Vector3::Z),
+        (Vector3::NEG_X, Vector3::Y, Vector3::NEG_Z),
+        (Vector3::Y, Vector3::Z, Vector3::X),
+        (Vector3::NEG_Y, Vector3::Z, Vector3::NEG_X),
+        (Vector3::Z, Vector3::X, Vector3::Y),
+        (Vector3::NEG_Z, Vector3::X, Vector3::NEG_Y),
+    ];
 
-    float aa = max(fwidth(distanceFromCenter), 0.0001);
+    let mut vertices = Vec::with_capacity(24);
+    let mut indices = Vec::with_capacity(36);
 
-    return 1.0 - smoothstep(
-        radius - aa,
-        radius + aa,
-        distanceFromCenter
-    );
-}
+    for (normal, tangent, bitangent) in faces {
+        let base = vertices.len() as u32;
 
-float ringMask(
-    vec2 position,
-    vec2 center,
-    float radius,
-    float thickness
-)
-{
-    float distanceFromRing = abs(
-        length(position - center) - radius
-    );
+        let center = normal * 0.5;
+        let tangent = tangent * 0.5;
+        let bitangent = bitangent * 0.5;
 
-    float aa = max(fwidth(distanceFromRing), 0.0001);
+        let positions = [
+            center - tangent - bitangent,
+            center + tangent - bitangent,
+            center + tangent + bitangent,
+            center - tangent + bitangent,
+        ];
 
-    return 1.0 - smoothstep(
-        thickness - aa,
-        thickness + aa,
-        distanceFromRing
-    );
-}
+        let tex_coords = [
+            Vector2::new(0.0, 0.0),
+            Vector2::new(1.0, 0.0),
+            Vector2::new(1.0, 1.0),
+            Vector2::new(0.0, 1.0),
+        ];
 
-float lineMask(
-    vec2 position,
-    vec2 start,
-    vec2 end,
-    float thickness
-)
-{
-    float distanceFromLine = segmentDistance(
-        position,
-        start,
-        end
-    );
-
-    float aa = max(fwidth(distanceFromLine), 0.0001);
-
-    return 1.0 - smoothstep(
-        thickness - aa,
-        thickness + aa,
-        distanceFromLine
-    );
-}
-
-void main()
-{
-    vec2 position = vTexCoord * 2.0 - 1.0;
-
-    position.x *= uAspect;
-
-    float scale = min(1.0, uAspect / 1.6);
-
-    position /= max(scale, 0.0001);
-
-    vec3 color = vec3(0.008, 0.012, 0.025);
-
-    vec2 grid = abs(
-        fract(position * 5.0) - 0.5
-    );
-
-    float gridMask = smoothstep(
-        0.47,
-        0.49,
-        max(grid.x, grid.y)
-    );
-
-    color += vec3(0.025) * gridMask;
-
-    const vec3 COLORS[5] = vec3[](
-        vec3(0.1, 0.4, 1.0),
-        vec3(0.1, 1.0, 0.4),
-        vec3(1.0, 0.7, 0.1),
-        vec3(1.0, 0.1, 0.2),
-        vec3(0.8, 0.1, 1.0)
-    );
-
-    const float INTENSITIES[5] = float[](
-        0.5,
-        1.0,
-        2.0,
-        5.0,
-        12.0
-    );
-
-    for (int i = 0; i < 5; ++i)
-    {
-        vec2 center = vec2(
-            (float(i) - 2.0) * 0.52,
-            0.42
-        );
-
-        float mask = circleMask(
-            position,
-            center,
-            0.13
-        );
-
-        vec2 local = (position - center) / 0.13;
-
-        float z = sqrt(
-            max(1.0 - dot(local, local), 0.0)
-        );
-
-        vec3 normal = normalize(
-            vec3(local, z)
-        );
-
-        float lighting = 0.2 + 0.8 * max(
-            dot(
+        for index in 0..4 {
+            vertices.push(ModelVertex {
+                position: positions[index],
                 normal,
-                normalize(vec3(-0.4, 0.6, 1.0))
-            ),
-            0.0
-        );
+                tex_coord: tex_coords[index],
+            });
+        }
 
-        vec3 sphere = COLORS[i]
-            * INTENSITIES[i]
-            * lighting;
-
-        color = mix(color, sphere, mask);
+        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
 
-    float pulse = 0.75
-        + 0.25 * sin(uTime * 2.0);
-
-    float ring = ringMask(
-        position,
-        vec2(-0.8, -0.35),
-        0.25,
-        0.012
-    );
-
-    color += vec3(0.1, 0.5, 1.0)
-        * ring * 8.0 * pulse;
-
-    float triangle = 0.0;
-
-    triangle += lineMask(
-        position,
-        vec2(0.0, -0.08),
-        vec2(-0.25, -0.58),
-        0.012
-    );
-
-    triangle += lineMask(
-        position,
-        vec2(-0.25, -0.58),
-        vec2(0.25, -0.58),
-        0.012
-    );
-
-    triangle += lineMask(
-        position,
-        vec2(0.25, -0.58),
-        vec2(0.0, -0.08),
-        0.012
-    );
-
-    color += vec3(1.0, 0.1, 0.4)
-        * clamp(triangle, 0.0, 1.0)
-        * 6.0;
-
-    float square = 0.0;
-
-    square += lineMask(
-        position,
-        vec2(0.6, -0.15),
-        vec2(1.0, -0.15),
-        0.012
-    );
-
-    square += lineMask(
-        position,
-        vec2(1.0, -0.15),
-        vec2(1.0, -0.55),
-        0.012
-    );
-
-    square += lineMask(
-        position,
-        vec2(1.0, -0.55),
-        vec2(0.6, -0.55),
-        0.012
-    );
-
-    square += lineMask(
-        position,
-        vec2(0.6, -0.55),
-        vec2(0.6, -0.15),
-        0.012
-    );
-
-    color += vec3(0.1, 1.0, 0.5)
-        * clamp(square, 0.0, 1.0)
-        * 4.0;
-
-    FragColor = vec4(color, 1.0);
+    ModelData {
+        source: PathBuf::from("procedural_cube"),
+        meshes: vec![ModelMeshData {
+            name: String::from("Cube"),
+            vertices,
+            indices,
+            material_index: None,
+        }],
+        materials: Vec::new(),
+    }
 }
-"#;
 
-struct BloomExample {
-    hdr: Option<HdrPipeline>,
-    bloom: Option<Bloom>,
-    triangle: Option<FullscreenTriangle>,
+struct FrustumCullingExample {
+    scene: Scene,
+    camera: Camera,
+    camera_entity: Option<EntityId>,
+    controller: FpsCameraController,
     shader: Option<ShaderId>,
+    model: Option<ModelId>,
     elapsed: f32,
-    paused: bool,
+    frames: u32,
+    render_time: f64,
 }
 
-impl BloomExample {
+impl FrustumCullingExample {
     fn new() -> Self {
         Self {
-            hdr: None,
-            bloom: None,
-            triangle: None,
+            scene: Scene::with_name("Frustum Culling"),
+            camera: Camera::default(),
+            camera_entity: None,
+            controller: FpsCameraController::default(),
             shader: None,
+            model: None,
             elapsed: 0.0,
-            paused: false,
+            frames: 0,
+            render_time: 0.0,
         }
     }
 
-    fn update_input(&mut self, window: &mut Window) -> EngineResult<()> {
-        if window.input().is_key_pressed(Key::Escape) {
-            window.close();
-        }
+    fn initialize_camera(&mut self) -> EngineResult<()> {
+        self.camera.set_position(Vector3::new(0.0, 8.0, 20.0));
 
-        if window.input().is_key_pressed(Key::Space) {
-            self.paused = !self.paused;
-        }
+        self.camera
+            .look_at(Vector3::new(0.0, 0.0, -40.0), Vector3::UP);
 
-        let bloom = self.bloom.as_mut().ok_or(EngineError::BloomDestroyed)?;
+        let mut config = self.controller.config();
 
-        let hdr = self
-            .hdr
-            .as_mut()
-            .ok_or(EngineError::InvalidGraphicsResource)?;
+        config.movement_speed = 30.0;
 
-        if window.input().is_key_pressed(Key::F1) {
-            bloom.toggle();
+        self.controller.set_config(config);
+        self.controller.sync_from_camera(&self.camera);
 
-            println!("Bloom: {}", bloom.is_enabled());
-        }
+        let entity = self.scene.create_entity("Camera");
 
-        if window.input().is_key_pressed(Key::F2) {
-            hdr.next_tone_mapping();
+        self.scene.set_camera(entity, self.camera.clone())?;
+        self.scene.set_active_camera(entity)?;
 
-            println!("Tone Mapping: {}", hdr.tone_mapping().name(),);
-        }
+        self.camera_entity = Some(entity);
 
-        if window.input().is_key_pressed(Key::F3) {
-            let factor = match bloom.downsample_factor() {
-                1 => 2,
-                2 => 4,
-                4 => 8,
-                _ => 1,
-            };
+        Ok(())
+    }
 
-            bloom.set_downsample_factor(factor)?;
+    fn initialize_lighting(&mut self) -> EngineResult<()> {
+        self.scene.set_ambient_light(Vector3::ONE, 0.2);
 
-            println!("Downsample Factor: {factor}");
-        }
+        let entity = self.scene.create_entity("Directional Light");
 
-        if window.input().is_key_pressed(Key::Up) {
-            let intensity = (bloom.intensity() + 0.05).min(2.0);
+        self.scene.set_light(
+            entity,
+            LightComponent::Directional(DirectionalLight {
+                direction: Vector3::new(-0.5, -1.0, -0.5),
+                color: Vector3::ONE,
+                intensity: 3.0,
+            }),
+        )?;
 
-            bloom.set_intensity(intensity)?;
+        self.scene.set_shadows_enabled(false);
+        self.scene.set_ibl_enabled(false);
 
-            println!("Bloom Intensity: {intensity:.2}");
-        }
+        Ok(())
+    }
 
-        if window.input().is_key_pressed(Key::Down) {
-            let intensity = (bloom.intensity() - 0.05).max(0.0);
+    fn initialize_models(&mut self, window: &mut Window) -> EngineResult<()> {
+        let mut ctx = window.render_context();
 
-            bloom.set_intensity(intensity)?;
+        let shader = ctx.create_shader_from_files(
+            asset_path("shaders/pbr.vert.glsl"),
+            asset_path("shaders/pbr.frag.glsl"),
+        )?;
 
-            println!("Bloom Intensity: {intensity:.2}");
-        }
+        self.shader = Some(shader);
 
-        if window.input().is_key_pressed(Key::Right) {
-            let threshold = (bloom.threshold() + 0.25).min(20.0);
+        let data = create_cube_data();
+        let model = ctx.create_pbr_model(&data, shader)?;
 
-            bloom.set_threshold(threshold)?;
+        self.model = Some(model);
 
-            println!("Bloom Threshold: {threshold:.2}");
-        }
+        let offset = (GRID_SIZE - 1) as f32 * SPACING * 0.5;
 
-        if window.input().is_key_pressed(Key::Left) {
-            let threshold = (bloom.threshold() - 0.25).max(0.0);
+        for row in 0..GRID_SIZE {
+            for column in 0..GRID_SIZE {
+                let position = Vector3::new(
+                    column as f32 * SPACING - offset,
+                    0.0,
+                    -(row as f32) * SPACING,
+                );
 
-            bloom.set_threshold(threshold)?;
+                let entity = self.scene.create_entity(format!("Cube {row}:{column}"));
 
-            println!("Bloom Threshold: {threshold:.2}");
-        }
+                self.scene
+                    .set_transform(entity, Transform::from_position(position))?;
 
-        if window.input().is_key_pressed(Key::PageUp) {
-            let iterations = (bloom.iterations() + 1).min(BloomConfig::MAX_ITERATIONS);
-
-            bloom.set_iterations(iterations)?;
-
-            println!("Blur Iterations: {iterations}");
-        }
-
-        if window.input().is_key_pressed(Key::PageDown) {
-            let iterations = bloom.iterations().saturating_sub(1).max(1);
-
-            bloom.set_iterations(iterations)?;
-
-            println!("Blur Iterations: {iterations}");
-        }
-
-        if window.input().is_key_pressed(Key::R) {
-            bloom.set_config(BloomConfig::default())?;
-            hdr.set_config(Default::default())?;
-
-            println!("Bloom and HDR configuration reset");
+                self.scene.set_model(entity, model)?;
+            }
         }
 
         Ok(())
     }
+
+    fn update_camera(&mut self, window: &Window, delta_time: f32) -> EngineResult<()> {
+        self.controller
+            .update(&mut self.camera, window.input(), delta_time);
+
+        if let Some(entity) = self.camera_entity {
+            self.scene.set_transform(
+                entity,
+                Transform::new(self.camera.position(), self.camera.rotation(), Vector3::ONE),
+            )?;
+        }
+
+        Ok(())
+    }
+
+    fn update_statistics(&mut self, delta_time: f32, render_time: f64) {
+        self.elapsed += delta_time;
+        self.frames += 1;
+        self.render_time += render_time;
+
+        if self.elapsed < 1.0 {
+            return;
+        }
+
+        let stats = self.scene.culling_stats();
+
+        let fps = self.frames as f32 / self.elapsed;
+        let average_render_time = self.render_time / f64::from(self.frames);
+
+        println!(
+            "Culling: {} | FPS: {:.1} | CPU render: {:.3} ms | Models: {}/{} | Culled: {} ({:.1}%) | Draw calls saved: {}",
+            self.scene.frustum_culling_enabled(),
+            fps,
+            average_render_time,
+            stats.rendered_models,
+            stats.tested_models,
+            stats.culled_models,
+            stats.culling_percentage(),
+            stats.saved_draw_calls,
+        );
+
+        self.elapsed = 0.0;
+        self.frames = 0;
+        self.render_time = 0.0;
+    }
 }
 
-impl WindowHandler for BloomExample {
+impl WindowHandler for FrustumCullingExample {
     fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
-        let mut ctx = window.render_context();
+        self.initialize_camera()?;
+        self.initialize_lighting()?;
+        self.initialize_models(window)?;
 
-        let (width, height) = ctx.framebuffer_size();
-
-        let width = width.max(1) as u32;
-        let height = height.max(1) as u32;
-
-        self.hdr = Some(HdrPipeline::new(&mut ctx, width, height)?);
-
-        self.bloom = Some(Bloom::new(&mut ctx, width, height)?);
-
-        self.triangle = Some(FullscreenTriangle::new(&mut ctx)?);
-
-        self.shader = Some(ctx.create_shader(VERTEX_SOURCE, FRAGMENT_SOURCE)?);
-
-        println!("F1: Toggle Bloom");
-        println!("F2: Next Tone Mapping");
-        println!("F3: Downsample Factor");
-        println!("Up/Down: Bloom Intensity");
-        println!("Left/Right: Bloom Threshold");
-        println!("Page Up/Down: Blur Iterations");
-        println!("Space: Pause Animation");
-        println!("R: Reset Configuration");
-        println!("Escape: Exit");
+        println!("F1: Toggle frustum culling");
+        println!("Escape: Close window");
 
         Ok(())
     }
 
     fn on_render(&mut self, window: &mut Window, delta_time: f32) -> EngineResult<()> {
-        self.update_input(window)?;
+        if window.input().is_key_pressed(Key::F1) {
+            self.scene.toggle_frustum_culling();
 
-        if !self.paused {
-            self.elapsed += delta_time;
+            self.elapsed = 0.0;
+            self.frames = 0;
+            self.render_time = 0.0;
         }
 
-        let hdr = self
-            .hdr
-            .as_mut()
-            .ok_or(EngineError::InvalidGraphicsResource)?;
+        if window.input().is_key_pressed(Key::Escape) {
+            window.close();
+        }
 
-        let bloom = self.bloom.as_mut().ok_or(EngineError::BloomDestroyed)?;
+        self.update_camera(window, delta_time)?;
 
-        let triangle = self
-            .triangle
-            .as_ref()
-            .ok_or(EngineError::InvalidGraphicsResource)?;
+        let start = Instant::now();
 
-        let shader = self.shader.ok_or(EngineError::InvalidGraphicsResource)?;
+        {
+            let mut ctx = window.render_context();
 
-        let elapsed = self.elapsed;
+            self.scene.render(&mut ctx)?;
+        }
 
-        let mut ctx = window.render_context();
+        let render_time = start.elapsed().as_secs_f64() * 1000.0;
 
-        hdr.render_with_bloom(&mut ctx, bloom, |ctx| {
-            let aspect = ctx.viewport_aspect_ratio();
+        self.update_statistics(delta_time, render_time);
 
-            ctx.set_uniform_float(shader, "uAspect", aspect)?;
-
-            ctx.set_uniform_float(shader, "uTime", elapsed)?;
-
-            triangle.draw(ctx, shader)
-        })
+        Ok(())
     }
 
     fn on_destroy(&mut self, window: &mut Window) {
+        self.scene.clear();
+
         let mut ctx = window.render_context();
 
-        if let Some(mut bloom) = self.bloom.take()
-            && let Err(error) = bloom.destroy(&mut ctx)
-        {
-            eprintln!("{error}");
-        }
-
-        if let Some(mut hdr) = self.hdr.take()
-            && let Err(error) = hdr.destroy(&mut ctx)
-        {
-            eprintln!("{error}");
-        }
-
-        if let Some(mut triangle) = self.triangle.take()
-            && let Err(error) = triangle.destroy(&mut ctx)
+        if let Some(model) = self.model.take()
+            && let Err(error) = ctx.delete_model(model)
         {
             eprintln!("{error}");
         }
@@ -472,11 +291,12 @@ fn main() -> EngineResult<()> {
 
     engine.create_window(
         WindowConfig {
-            title: "Iron Engine - Bloom".into(),
+            title: "Iron Engine - Frustum Culling".into(),
             clear_color: [0.08, 0.08, 0.1, 1.0],
+            vsync: VSync::Disabled,
             ..Default::default()
         },
-        BloomExample::new(),
+        FrustumCullingExample::new(),
     )?;
     engine.run(|_dt| {})?;
 
