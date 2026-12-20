@@ -13,3 +13,6 @@ glow = "0.18.0"
 iron-math = { path = "../iron-math" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "hdr"] }
 tobj = "4"
+
+[lints.clippy]
+module_inception = "allow"

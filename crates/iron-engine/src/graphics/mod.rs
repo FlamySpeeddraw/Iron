@@ -1,3 +1,4 @@
+pub mod bloom;
 pub mod buffers;
 pub mod camera;
 pub mod compute;
@@ -96,3 +97,5 @@ pub use post_processing::{
 };
 
 pub use hdr::{HdrConfig, HdrPipeline, ToneMapping};
+
+pub use bloom::{Bloom, BloomConfig};

@@ -197,6 +197,38 @@ impl HdrPipeline {
         self.pipeline.render(ctx, render)
     }
 
+    pub fn render_with_bloom<F>(
+        &mut self,
+        ctx: &mut RenderContext<'_>,
+        bloom: &mut crate::Bloom,
+        render: F,
+    ) -> EngineResult<()>
+    where
+        F: FnOnce(&mut RenderContext<'_>) -> EngineResult<()>,
+    {
+        let (width, height) = ctx.framebuffer_size();
+
+        if width <= 0 || height <= 0 {
+            return Ok(());
+        }
+
+        self.pipeline.resize(ctx, width as u32, height as u32)?;
+
+        self.pipeline.scene_target().render(ctx, |ctx| {
+            ctx.clear();
+
+            render(ctx)
+        })?;
+
+        let input = self.pipeline.scene_texture()?;
+
+        let output = bloom.apply(ctx, input)?;
+
+        let output = self.pipeline.process(ctx, output)?;
+
+        self.present(ctx, output)
+    }
+
     pub fn destroy(&mut self, ctx: &mut RenderContext<'_>) -> EngineResult<()> {
         self.pipeline.destroy(ctx)
     }

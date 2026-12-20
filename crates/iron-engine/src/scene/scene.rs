@@ -477,6 +477,17 @@ impl Scene {
         pipeline.render(ctx, |ctx| super::SceneRenderer::render_hdr(self, ctx))
     }
 
+    pub fn render_with_bloom(
+        &mut self,
+        ctx: &mut crate::RenderContext<'_>,
+        pipeline: &mut crate::HdrPipeline,
+        bloom: &mut crate::Bloom,
+    ) -> crate::EngineResult<()> {
+        pipeline.render_with_bloom(ctx, bloom, |ctx| {
+            super::SceneRenderer::render_hdr(self, ctx)
+        })
+    }
+
     pub fn render_views(
         &mut self,
         ctx: &mut RenderContext<'_>,

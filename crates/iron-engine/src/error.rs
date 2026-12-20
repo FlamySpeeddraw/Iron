@@ -212,6 +212,9 @@ pub enum EngineError {
         index: usize,
     },
     InvalidHdrConfig,
+    InvalidBloomConfig,
+    BloomDestroyed,
+    InvalidBloomInput,
 }
 
 impl fmt::Display for EngineError {
@@ -777,6 +780,18 @@ impl fmt::Display for EngineError {
 
             Self::InvalidHdrConfig => {
                 write!(f, "Invalid HDR configuration")
+            }
+
+            Self::InvalidBloomConfig => {
+                write!(f, "Invalid bloom configuration")
+            }
+
+            Self::BloomDestroyed => {
+                write!(f, "Bloom resources have been destroyed")
+            }
+
+            Self::InvalidBloomInput => {
+                write!(f, "Invalid bloom input texture")
             }
         }
     }

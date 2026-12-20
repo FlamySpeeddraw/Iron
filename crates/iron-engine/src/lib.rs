@@ -86,3 +86,5 @@ pub use graphics::{
 };
 
 pub use graphics::{HdrConfig, HdrPipeline, ToneMapping};
+
+pub use graphics::{Bloom, BloomConfig};
