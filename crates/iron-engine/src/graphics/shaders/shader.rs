@@ -78,6 +78,17 @@ impl Shader {
         }
     }
 
+    pub(crate) fn bind_visible_instances(&self, gl: &glow::Context) -> EngineResult<()> {
+        unsafe {
+            let index = gl
+                .get_shader_storage_block_index(self.program, "VisibleInstances")
+                .ok_or(EngineError::UnsupportedGraphicsFeature {
+                    feature: "VisibleInstances shader storage block",
+                })?;
+            gl.shader_storage_block_binding(self.program, index, 2);
+        }
+        Ok(())
+    }
     pub(crate) fn bind(&self, gl: &glow::Context) {
         unsafe {
             gl.use_program(Some(self.program));

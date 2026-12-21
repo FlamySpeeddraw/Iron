@@ -118,8 +118,8 @@ pub use bloom::{Bloom, BloomConfig};
 pub use culling::{CullingStats, FrustumCuller};
 
 pub use render_queue::{
-    AutomaticInstancing, RenderBatch, RenderBatcher, RenderCommand, RenderPhase, RenderQueue,
-    RenderQueueExecutor, RenderQueueStats, RenderSortKey, RenderSortMode,
+    AutomaticInstancing, GpuDrivenQueue, RenderBatch, RenderBatcher, RenderCommand, RenderPhase,
+    RenderQueue, RenderQueueExecutor, RenderQueueStats, RenderSortKey, RenderSortMode,
 };
 
 pub use render_graph::{

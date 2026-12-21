@@ -1,4 +1,6 @@
 mod automatic_instancing;
+mod gpu_driven;
+pub use gpu_driven::GpuDrivenQueue;
 mod render_batch;
 mod render_batcher;
 mod render_command;

@@ -104,8 +104,8 @@ pub use graphics::culling::{CullingStats, FrustumCuller};
 pub use iron_math::{Aabb, BoundingSphere, Frustum, Intersection, Plane};
 
 pub use graphics::render_queue::{
-    AutomaticInstancing, RenderBatch, RenderBatcher, RenderCommand, RenderPhase, RenderQueue,
-    RenderQueueExecutor, RenderQueueStats, RenderSortKey, RenderSortMode,
+    AutomaticInstancing, GpuDrivenQueue, RenderBatch, RenderBatcher, RenderCommand, RenderPhase,
+    RenderQueue, RenderQueueExecutor, RenderQueueStats, RenderSortKey, RenderSortMode,
 };
 
 pub use graphics::render_graph::{

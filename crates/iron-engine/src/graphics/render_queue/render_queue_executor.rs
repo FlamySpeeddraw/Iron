@@ -65,7 +65,10 @@ impl RenderQueueExecutor {
         self.instancing_shaders.clear();
     }
 
-    fn validate_command(ctx: &RenderContext<'_>, command: &RenderCommand) -> EngineResult<()> {
+    pub(super) fn validate_command(
+        ctx: &RenderContext<'_>,
+        command: &RenderCommand,
+    ) -> EngineResult<()> {
         if !command.is_valid()
             || ctx.material_shader(command.material)? != command.shader
             || ctx.material_render_state(command.material)? != command.render_state
