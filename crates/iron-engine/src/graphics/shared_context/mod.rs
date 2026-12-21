@@ -3,6 +3,8 @@ mod gpu_native_upload;
 mod gpu_native_worker;
 mod gpu_pending_upload;
 mod gpu_resource_transfer;
+mod gpu_transfer_statistics;
+mod gpu_upload_batch;
 mod gpu_upload_fence;
 mod gpu_upload_handle;
 mod gpu_upload_queue;
@@ -11,10 +13,14 @@ mod gpu_upload_result;
 mod gpu_upload_worker;
 mod shared_context_error;
 mod shared_gpu_context;
+mod staging_pool;
+mod staging_ring;
 
 #[cfg(test)]
 mod tests;
 
+pub use gpu_transfer_statistics::GpuTransferStatistics;
+pub use gpu_upload_batch::GpuUploadBatch;
 pub use gpu_upload_handle::GpuUploadHandle;
 
 pub use gpu_upload_queue::{GpuUploadQueue, GpuUploadTask};

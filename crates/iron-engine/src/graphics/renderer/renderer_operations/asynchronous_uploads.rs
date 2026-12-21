@@ -62,6 +62,42 @@ impl Renderer {
         Ok(handle)
     }
 
+    pub(crate) fn gpu_transfer_statistics(&self) -> Option<crate::GpuTransferStatistics> {
+        self.shared_gpu_context
+            .as_ref()
+            .map(SharedGpuContext::statistics)
+    }
+
+    pub(crate) fn submit_gpu_upload_batch(
+        &mut self,
+        batch: crate::GpuUploadBatch,
+    ) -> SharedContextResult<Vec<GpuUploadHandle>> {
+        let context = self
+            .shared_gpu_context
+            .as_ref()
+            .ok_or(SharedContextError::WorkerClosed)?;
+        let mut sizes = Vec::with_capacity(batch.commands().len());
+        let mut total = 0u64;
+        for request in batch.commands() {
+            if !request.is_valid() {
+                return Err(SharedContextError::InvalidUploadData);
+            }
+            let size = self.validate_gpu_upload_request(request)?;
+            total = total
+                .checked_add(size)
+                .ok_or(SharedContextError::InvalidUploadData)?;
+            sizes.push(size);
+        }
+        self.validate_resource_allocation(total)
+            .map_err(|error| SharedContextError::ResourceCreationFailed(error.to_string()))?;
+        let handles = context.submit_batch(batch, self.profiler.measures_resources())?;
+        for (handle, size) in handles.iter().zip(sizes) {
+            self.upload_reservations
+                .insert(handle.id(), (handle.clone(), size));
+        }
+        Ok(handles)
+    }
+
     fn validate_gpu_upload_request(&self, request: &GpuUploadRequest) -> SharedContextResult<u64> {
         match request {
             GpuUploadRequest::Buffer { kind, data, .. } => {
@@ -73,11 +109,13 @@ impl Renderer {
                     GpuBufferUploadKind::Index => false,
 
                     GpuBufferUploadKind::Uniform => {
-                        size <= self.capabilities.max_uniform_block_size
+                        self.capabilities.supports_ubo
+                            && size <= self.capabilities.max_uniform_block_size
                     }
 
                     GpuBufferUploadKind::ShaderStorage => {
-                        size <= self.capabilities.max_shader_storage_block_size
+                        self.capabilities.supports_ssbo
+                            && size <= self.capabilities.max_shader_storage_block_size
                     }
                 };
 

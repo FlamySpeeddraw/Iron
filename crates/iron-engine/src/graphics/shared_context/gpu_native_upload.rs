@@ -1,3 +1,4 @@
+use super::staging_pool::StagingSlice;
 use glow::HasContext;
 
 use super::{
@@ -8,9 +9,10 @@ use super::{
 pub(crate) struct GpuNativeUpload;
 
 impl GpuNativeUpload {
-    pub(crate) fn execute(
+    pub(super) fn execute(
         gl: &glow::Context,
         request: GpuUploadRequest,
+        staging: Option<StagingSlice>,
     ) -> SharedContextResult<GpuNativeResource> {
         if !request.is_valid() {
             return Err(SharedContextError::InvalidUploadData);
@@ -20,7 +22,7 @@ impl GpuNativeUpload {
 
         match request {
             GpuUploadRequest::Buffer { kind, usage, data } => {
-                Self::upload_buffer(gl, kind, usage, &data)
+                Self::upload_buffer(gl, kind, usage, &data, staging)
             }
 
             GpuUploadRequest::TextureRgba8 {
@@ -28,7 +30,7 @@ impl GpuNativeUpload {
                 height,
                 data,
                 generate_mipmaps,
-            } => Self::upload_texture(gl, width, height, &data, generate_mipmaps),
+            } => Self::upload_texture(gl, width, height, &data, generate_mipmaps, staging),
         }
     }
 
@@ -37,6 +39,7 @@ impl GpuNativeUpload {
         kind: GpuBufferUploadKind,
         usage: GpuUploadUsage,
         data: &[u8],
+        staging: Option<StagingSlice>,
     ) -> SharedContextResult<GpuNativeResource> {
         let handle =
             unsafe { gl.create_buffer() }.map_err(SharedContextError::ResourceCreationFailed)?;
@@ -50,7 +53,20 @@ impl GpuNativeUpload {
         unsafe {
             gl.bind_buffer(glow::COPY_WRITE_BUFFER, Some(handle));
 
-            gl.buffer_data_u8_slice(glow::COPY_WRITE_BUFFER, data, gl_usage);
+            if let Some(slice) = staging {
+                gl.buffer_data_size(glow::COPY_WRITE_BUFFER, data.len() as i32, gl_usage);
+                gl.bind_buffer(glow::COPY_READ_BUFFER, Some(slice.buffer));
+                gl.copy_buffer_sub_data(
+                    glow::COPY_READ_BUFFER,
+                    glow::COPY_WRITE_BUFFER,
+                    slice.offset,
+                    0,
+                    data.len() as i32,
+                );
+                gl.bind_buffer(glow::COPY_READ_BUFFER, None);
+            } else {
+                gl.buffer_data_u8_slice(glow::COPY_WRITE_BUFFER, data, gl_usage);
+            }
 
             gl.bind_buffer(glow::COPY_WRITE_BUFFER, None);
         }
@@ -76,6 +92,7 @@ impl GpuNativeUpload {
         height: u32,
         data: &[u8],
         generate_mipmaps: bool,
+        staging: Option<StagingSlice>,
     ) -> SharedContextResult<GpuNativeResource> {
         let handle =
             unsafe { gl.create_texture() }.map_err(SharedContextError::ResourceCreationFailed)?;
@@ -89,7 +106,13 @@ impl GpuNativeUpload {
         unsafe {
             gl.bind_texture(glow::TEXTURE_2D, Some(handle));
 
-            gl.bind_buffer(glow::PIXEL_UNPACK_BUFFER, None);
+            gl.bind_buffer(glow::PIXEL_UNPACK_BUFFER, staging.map(|s| s.buffer));
+            if let Err(error) = Self::check_error(gl) {
+                gl.bind_buffer(glow::PIXEL_UNPACK_BUFFER, None);
+                gl.bind_texture(glow::TEXTURE_2D, None);
+                gl.delete_texture(handle);
+                return Err(error);
+            }
 
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
 
@@ -102,7 +125,10 @@ impl GpuNativeUpload {
                 0,
                 glow::RGBA,
                 glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(data)),
+                match staging {
+                    Some(slice) => glow::PixelUnpackData::BufferOffset(slice.offset as u32),
+                    None => glow::PixelUnpackData::Slice(Some(data)),
+                },
             );
 
             gl.tex_parameter_i32(
@@ -129,6 +155,7 @@ impl GpuNativeUpload {
                 gl.generate_mipmap(glow::TEXTURE_2D);
             }
 
+            gl.bind_buffer(glow::PIXEL_UNPACK_BUFFER, None);
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
 
             gl.bind_texture(glow::TEXTURE_2D, None);
@@ -150,7 +177,7 @@ impl GpuNativeUpload {
         })
     }
 
-    fn check_error(gl: &glow::Context) -> SharedContextResult<()> {
+    pub(super) fn check_error(gl: &glow::Context) -> SharedContextResult<()> {
         let error = unsafe { gl.get_error() };
 
         if error == glow::NO_ERROR {

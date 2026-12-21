@@ -1,62 +1,77 @@
 use super::{
-    GpuUploadHandle, SharedContextResult, gpu_native_resource::GpuNativeResource,
+    SharedContextError, SharedContextResult,
+    gpu_resource_transfer::{GpuResourceTransfer, GpuResourceTransferSender},
     gpu_upload_fence::GpuUploadFence,
 };
-
-pub(crate) struct GpuPendingUpload {
-    handle: GpuUploadHandle,
-    resource: GpuNativeResource,
+use std::time::Instant;
+pub(super) struct GpuPendingUpload {
+    transfers: Vec<GpuResourceTransfer>,
+    start: Option<Instant>,
     fence: GpuUploadFence,
-    uploaded_bytes: usize,
 }
-
 impl GpuPendingUpload {
-    pub(crate) fn new(
+    pub fn new(
         gl: &glow::Context,
-        handle: GpuUploadHandle,
-        resource: GpuNativeResource,
-        uploaded_bytes: usize,
+        transfers: Vec<GpuResourceTransfer>,
+        start: Option<Instant>,
     ) -> SharedContextResult<Self> {
-        let fence = match GpuUploadFence::new(gl) {
-            Ok(fence) => fence,
-
+        match GpuUploadFence::new(gl) {
+            Ok(fence) => Ok(Self {
+                transfers,
+                start,
+                fence,
+            }),
             Err(error) => {
-                resource.destroy(gl);
-
-                return Err(error);
+                Self::discard(gl, transfers, &error);
+                Err(error)
             }
-        };
-
-        handle.synchronize();
-
-        Ok(Self {
-            handle,
-            resource,
-            fence,
-            uploaded_bytes,
-        })
+        }
     }
-
-    pub(crate) fn handle(&self) -> &GpuUploadHandle {
-        &self.handle
+    pub fn ready(&self, gl: &glow::Context, wait: bool) -> SharedContextResult<bool> {
+        if wait {
+            self.fence.wait(gl, 1_000_000)
+        } else {
+            self.fence.poll(gl)
+        }
     }
-
-    pub(crate) fn uploaded_bytes(&self) -> usize {
-        self.uploaded_bytes
-    }
-
-    pub(crate) fn is_ready(&self, gl: &glow::Context) -> SharedContextResult<bool> {
-        self.fence.poll(gl)
-    }
-
-    pub(crate) fn into_resource(self, gl: &glow::Context) -> GpuNativeResource {
+    pub fn complete(self, gl: &glow::Context, sender: &GpuResourceTransferSender) {
         self.fence.destroy(gl);
-
-        self.resource
+        let timing = self.start.map(|start| {
+            let bytes = self
+                .transfers
+                .iter()
+                .filter(|t| t.handle.measure_transfer)
+                .map(|t| t.uploaded_bytes)
+                .sum::<usize>();
+            (start.elapsed(), bytes)
+        });
+        for mut transfer in self.transfers {
+            if transfer.handle.measure_transfer
+                && let Some((elapsed, total)) = timing
+            {
+                transfer.elapsed =
+                    Some(elapsed.mul_f64(transfer.uploaded_bytes as f64 / total as f64));
+            }
+            if let Err(transfer) = sender.send(transfer) {
+                transfer.resource.destroy(gl);
+                transfer
+                    .handle
+                    .complete(Err(SharedContextError::WorkerClosed));
+            }
+        }
     }
-
-    pub(crate) fn destroy(self, gl: &glow::Context) {
+    pub fn cancel(self, gl: &glow::Context, error: &SharedContextError) {
         self.fence.destroy(gl);
-        self.resource.destroy(gl);
+        Self::discard(gl, self.transfers, error);
+    }
+    fn discard(
+        gl: &glow::Context,
+        transfers: Vec<GpuResourceTransfer>,
+        error: &SharedContextError,
+    ) {
+        for transfer in transfers {
+            transfer.resource.destroy(gl);
+            transfer.handle.complete(Err(error.clone()));
+        }
     }
 }

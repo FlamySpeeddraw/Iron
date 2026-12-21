@@ -148,3 +148,55 @@ fn upload_worker_execution() {
 
     worker.shutdown();
 }
+
+#[test]
+fn staging_ring_preserves_in_flight_slots() {
+    let mut ring = staging_ring::StagingRing::new();
+    for i in 0..staging_pool::SLOTS {
+        assert_eq!(ring.next_slot(), Some(i));
+        ring.push(i);
+    }
+    assert_eq!(ring.next_slot(), None);
+    for i in 0..staging_pool::SLOTS {
+        assert_eq!(ring.pop(), Some(i));
+        assert_eq!(ring.next_slot(), Some(i));
+        ring.push(i + 10);
+    }
+    assert_eq!(ring.front(), Some(&10));
+}
+
+#[test]
+fn upload_batch_validation_is_atomic() {
+    let queue = GpuUploadQueue::new();
+    assert!(queue.submit_batch(GpuUploadBatch::new()).is_err());
+    let mut batch = GpuUploadBatch::new();
+    batch
+        .push(GpuUploadRequest::texture_rgba8(1, 1, vec![1; 4], false))
+        .push(GpuUploadRequest::texture_rgba8(2, 2, vec![1; 4], false));
+    assert!(queue.submit_batch(batch).is_err());
+    assert!(queue.is_empty());
+}
+
+#[test]
+fn transfer_groups_respect_alignment_cancellation_and_capacity() {
+    let queue = GpuUploadQueue::new();
+    let batch = [4, 5, 4, 12, 4]
+        .into_iter()
+        .map(|size| {
+            GpuUploadRequest::buffer(
+                GpuBufferUploadKind::Vertex,
+                GpuUploadUsage::Static,
+                vec![1; size],
+            )
+        })
+        .collect();
+    let handles = queue.submit_batch(batch).unwrap();
+    assert!(handles[0].cancel());
+    let mut tasks = Vec::new();
+    for handle in &handles[1..] {
+        queue.receive_group(&mut tasks, false, 10);
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks.pop().unwrap().handle.id(), handle.id());
+    }
+    assert!(queue.is_empty());
+}

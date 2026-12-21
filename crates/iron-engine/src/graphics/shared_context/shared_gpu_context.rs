@@ -52,11 +52,19 @@ impl SharedGpuContext {
                         })
                     };
 
+                    let pool = match super::staging_pool::StagingPool::new(&gl) {
+                        Ok(pool) => pool,
+                        Err(error) => {
+                            let _ = startup_sender.send(Err(error));
+                            return;
+                        }
+                    };
+                    worker_queue.publish(pool.statistics());
                     if startup_sender.send(Ok(())).is_err() {
                         return;
                     }
 
-                    GpuNativeWorker::run(&gl, &worker_queue, &sender);
+                    GpuNativeWorker::run(&pool, &worker_queue, &sender);
                 }));
 
                 worker_queue.close();
@@ -103,6 +111,18 @@ impl SharedGpuContext {
         measure_transfer: bool,
     ) -> SharedContextResult<GpuUploadHandle> {
         self.queue.submit_measured(request, measure_transfer)
+    }
+
+    pub(crate) fn submit_batch(
+        &self,
+        batch: super::GpuUploadBatch,
+        measure_transfer: bool,
+    ) -> SharedContextResult<Vec<GpuUploadHandle>> {
+        self.queue.submit_batch_measured(batch, measure_transfer)
+    }
+
+    pub(crate) fn statistics(&self) -> super::GpuTransferStatistics {
+        self.queue.statistics()
     }
 
     pub(crate) fn receive(&self) -> SharedContextResult<Option<GpuResourceTransfer>> {

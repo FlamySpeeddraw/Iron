@@ -27,6 +27,18 @@ impl RenderContext<'_> {
         self.renderer.submit_gpu_upload(request)
     }
 
+    pub fn gpu_transfer_statistics(&self) -> Option<crate::GpuTransferStatistics> {
+        self.renderer.gpu_transfer_statistics()
+    }
+
+    pub fn submit_gpu_upload_batch(
+        &mut self,
+        batch: crate::GpuUploadBatch,
+    ) -> SharedContextResult<Vec<GpuUploadHandle>> {
+        self.ensure_current();
+        self.renderer.submit_gpu_upload_batch(batch)
+    }
+
     pub fn collect_gpu_uploads(&mut self) -> usize {
         self.ensure_current();
 

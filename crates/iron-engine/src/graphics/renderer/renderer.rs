@@ -241,7 +241,9 @@ impl Renderer {
 
     pub(crate) fn resource_statistics(&self) -> crate::ResourceStatistics {
         use crate::graphics::resources::image_bytes;
-        let mut bytes = 0u64;
+        let mut bytes = self
+            .gpu_transfer_statistics()
+            .map_or(0, |s| s.staging_bytes);
         let mut measured = 0usize;
         for value in self.vertex_buffers.values() {
             bytes = bytes.saturating_add(value.size() as u64);

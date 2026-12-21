@@ -42,10 +42,14 @@ impl GpuUploadRequest {
         }
     }
 
-    pub fn byte_count(&self) -> usize {
+    pub(crate) fn data(&self) -> &[u8] {
         match self {
-            Self::Buffer { data, .. } | Self::TextureRgba8 { data, .. } => data.len(),
+            Self::Buffer { data, .. } | Self::TextureRgba8 { data, .. } => data,
         }
+    }
+
+    pub fn byte_count(&self) -> usize {
+        self.data().len()
     }
 
     pub fn is_valid(&self) -> bool {

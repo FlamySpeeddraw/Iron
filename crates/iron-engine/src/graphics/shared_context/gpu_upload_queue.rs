@@ -17,6 +17,7 @@ struct QueueState {
     tasks: VecDeque<GpuUploadTask>,
     next_id: u64,
     closed: bool,
+    statistics: super::GpuTransferStatistics,
 }
 
 #[derive(Default)]
@@ -91,6 +92,87 @@ impl GpuUploadQueue {
         self.available.notify_one();
 
         Ok(handle)
+    }
+
+    pub fn submit_batch(
+        &self,
+        batch: super::GpuUploadBatch,
+    ) -> SharedContextResult<Vec<GpuUploadHandle>> {
+        self.submit_batch_measured(batch, false)
+    }
+
+    pub(crate) fn submit_batch_measured(
+        &self,
+        batch: super::GpuUploadBatch,
+        measure_transfer: bool,
+    ) -> SharedContextResult<Vec<GpuUploadHandle>> {
+        let commands = batch.commands;
+        if commands.is_empty() || commands.iter().any(|request| !request.is_valid()) {
+            return Err(SharedContextError::InvalidUploadData);
+        }
+        let mut handles = Vec::with_capacity(commands.len());
+        let mut state = self.state.lock().unwrap();
+        if state.closed {
+            return Err(SharedContextError::WorkerClosed);
+        }
+        let end = state
+            .next_id
+            .checked_add(commands.len() as u64)
+            .ok_or(SharedContextError::WorkerClosed)?;
+        for (id, request) in (state.next_id..end).zip(commands) {
+            let handle = GpuUploadHandle::new(GpuUploadId(id), measure_transfer);
+            state.tasks.push_back(GpuUploadTask {
+                handle: handle.clone(),
+                request,
+            });
+            handles.push(handle);
+        }
+        state.next_id = end;
+        drop(state);
+        self.available.notify_all();
+        Ok(handles)
+    }
+
+    pub(crate) fn publish(&self, statistics: super::GpuTransferStatistics) {
+        self.state.lock().unwrap().statistics = statistics;
+    }
+
+    pub(crate) fn statistics(&self) -> super::GpuTransferStatistics {
+        self.state.lock().unwrap().statistics
+    }
+
+    pub(crate) fn receive_group(
+        &self,
+        group: &mut Vec<GpuUploadTask>,
+        wait: bool,
+        capacity: usize,
+    ) {
+        let mut state = self.state.lock().unwrap();
+        let mut used = 0usize;
+        loop {
+            if group.is_empty() && wait {
+                state = self
+                    .available
+                    .wait_while(state, |state| state.tasks.is_empty() && !state.closed)
+                    .unwrap();
+            }
+            let Some(task) = state.tasks.front() else {
+                break;
+            };
+            let size = task.request.byte_count();
+            let offset = used.next_multiple_of(4);
+            if !group.is_empty() && (group.len() >= 32 || size > capacity.saturating_sub(offset)) {
+                break;
+            }
+            let task = state.tasks.pop_front().unwrap();
+            if task.handle.start() {
+                group.push(task);
+                if size >= capacity {
+                    break;
+                }
+                used = offset + size;
+            }
+        }
     }
 
     pub fn receive(&self) -> Option<GpuUploadTask> {
