@@ -4,6 +4,7 @@ pub mod assets;
 pub mod core;
 pub mod graphics;
 pub mod input;
+pub mod profiling;
 pub mod scene;
 pub mod threading;
 
@@ -141,3 +142,9 @@ pub use graphics::{
 };
 
 pub use graphics::GpuUploadedResource;
+
+pub use profiling::{
+    CpuProfiler, DrawStatistics, FrameSample, FrameStatistics, GpuProfiler, GpuProfilerConfig,
+    GpuProfilerStatistics, GpuSample, GpuTimerId, PerformanceHistory, PerformanceSnapshot,
+    ProfileSample, ProfileScope, ProfileStatistics, ProfilerConfig, ResourcePerformanceMetrics,
+};

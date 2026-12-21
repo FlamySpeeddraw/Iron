@@ -81,6 +81,7 @@ pub(crate) struct Renderer {
     deferred_resources: DeferredResourceQueue,
     resource_budget: Option<crate::ResourceBudget>,
     shared_gpu_context: Option<crate::graphics::shared_context::SharedGpuContext>,
+    pub(super) profiler: crate::profiling::RendererProfiler,
 }
 
 impl Renderer {
@@ -142,6 +143,7 @@ impl Renderer {
             deferred_resources: DeferredResourceQueue::new(),
             resource_budget: None,
             shared_gpu_context: None,
+            profiler: crate::profiling::RendererProfiler::new(),
         }
     }
 
@@ -354,16 +356,21 @@ impl Renderer {
 
         self.set_viewport(Viewport::full(width, height))?;
 
+        self.profiler.begin_frame(&self.gl);
+
         self.clear();
 
         Ok(())
     }
 
-    pub(crate) fn end_frame(&self) {
+    pub(crate) fn end_frame(&mut self) {
+        self.profiler.end_frame(&self.gl);
+
         self.debug.check_errors(&self.gl, "End frame");
     }
 
     pub(crate) fn shutdown(&mut self) {
+        self.profiler.shutdown(&self.gl);
         self.shutdown_shared_gpu_context();
         self.finish_deferred_resources();
 

@@ -294,9 +294,16 @@ impl Window {
 
         let (width, height) = self.framebuffer_size();
 
-        self.renderer.begin_frame(width, height)?;
+        let profiler = self.renderer.cpu_profiler().clone();
+        let _frame_scope = profiler.scope("render_frame");
+
+        {
+            let _scope = profiler.scope("begin_frame");
+            self.renderer.begin_frame(width, height)?;
+        }
 
         let result = if let Some(mut handler) = self.handler.take() {
+            let _scope = profiler.scope("on_render");
             let result = handler.on_render(self, delta_time);
 
             self.handler = Some(handler);
@@ -308,6 +315,7 @@ impl Window {
 
         self.make_current();
 
+        let _scope = profiler.scope("end_frame");
         self.renderer.end_frame();
 
         result
@@ -316,7 +324,18 @@ impl Window {
     pub(crate) fn swap_buffers(&mut self) {
         self.make_current();
 
-        self.window.swap_buffers();
+        if self.renderer.profiling_enabled() {
+            let profiler = self.renderer.cpu_profiler().clone();
+            let _scope = profiler.scope("presentation");
+
+            let start = std::time::Instant::now();
+
+            self.window.swap_buffers();
+
+            self.renderer.record_presentation(start.elapsed());
+        } else {
+            self.window.swap_buffers();
+        }
     }
 
     pub(crate) fn shutdown(&mut self) {

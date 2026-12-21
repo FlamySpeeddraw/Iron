@@ -50,11 +50,12 @@ impl Renderer {
 
         let buffer = ShaderStorageBuffer::new(&self.gl, size, usage)?;
 
+        self.profiler.record_resource_creation();
         Ok(self.shader_storage_buffers.insert(buffer))
     }
 
     pub(crate) fn update_shader_storage_buffer(
-        &self,
+        &mut self,
         id: ShaderStorageBufferId,
         offset: usize,
         data: &[u8],
@@ -68,7 +69,10 @@ impl Renderer {
 
         self.check_gl_error()?;
 
-        buffer.update(&self.gl, offset, data)
+        buffer.update(&self.gl, offset, data)?;
+        self.profiler.record_buffer_upload(data.len() as u64);
+
+        Ok(())
     }
 
     pub(crate) fn read_shader_storage_buffer(
@@ -165,6 +169,7 @@ impl Renderer {
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
         buffer.destroy(&self.gl);
+        self.profiler.record_resource_destruction();
 
         Ok(())
     }

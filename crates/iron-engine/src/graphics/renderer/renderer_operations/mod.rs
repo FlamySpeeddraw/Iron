@@ -50,3 +50,5 @@ mod resource_diagnostics;
 mod native_resources;
 
 mod asynchronous_uploads;
+
+mod profiling;

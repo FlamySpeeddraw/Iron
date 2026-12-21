@@ -26,13 +26,17 @@ impl Renderer {
             .get(array_id)
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
+        let vertex_count = array.vertex_count();
+
         array.bind(&self.gl);
 
         unsafe {
-            self.gl
-                .draw_arrays(glow::TRIANGLES, 0, array.vertex_count());
+            self.gl.draw_arrays(glow::TRIANGLES, 0, vertex_count);
+
             self.gl.bind_vertex_array(None);
         }
+
+        self.profiler.record_draw(vertex_count.max(0) as u64);
 
         Ok(())
     }
@@ -45,18 +49,24 @@ impl Renderer {
             .meshes
             .get(mesh_id)
             .ok_or(EngineError::InvalidGraphicsResource)?;
+
         let array = self
             .vertex_arrays
             .get(mesh.vertex_array())
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
+        let index_count = mesh.index_count();
+
         array.bind(&self.gl);
 
         unsafe {
             self.gl
-                .draw_elements(glow::TRIANGLES, mesh.index_count(), glow::UNSIGNED_INT, 0);
+                .draw_elements(glow::TRIANGLES, index_count, glow::UNSIGNED_INT, 0);
+
             self.gl.bind_vertex_array(None);
         }
+
+        self.profiler.record_indexed_draw(index_count.max(0) as u64);
 
         Ok(())
     }

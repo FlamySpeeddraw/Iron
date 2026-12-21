@@ -207,6 +207,9 @@ impl RenderGpuExecutor {
                 index,
             };
 
+            let profiler = ctx.cpu_profiler().clone();
+            let _scope = profiler.scope(pass.name());
+            let timer = ctx.begin_gpu_profile("render_graph_pass");
             let result = execute_pass(ctx, pass, &resources);
 
             let barrier = if pass.accesses().iter().any(|access| access.is_write()) {
@@ -214,6 +217,10 @@ impl RenderGpuExecutor {
             } else {
                 Ok(())
             };
+
+            if let Some(timer) = timer {
+                ctx.end_gpu_profile(timer);
+            }
 
             result.and(barrier)
         })

@@ -194,7 +194,16 @@ impl Renderer {
             self.gl.bind_buffer(glow::ARRAY_BUFFER, previous_buffer);
         }
 
-        result.and(self.check_gl_error())
+        let result = result.and(self.check_gl_error());
+
+        if result.is_ok() {
+            self.profiler.record_indexed_instanced_draw(
+                index_count.max(0) as u64,
+                instance_count.max(0) as u64,
+            );
+        }
+
+        result
     }
 
     pub(crate) fn draw_mesh_instances(
@@ -257,6 +266,15 @@ impl Renderer {
             self.gl.bind_vertex_array(previous);
         }
 
-        result.and(self.check_gl_error())
+        let result = result.and(self.check_gl_error());
+
+        if result.is_ok() {
+            self.profiler.record_indexed_instanced_draw(
+                index_count.max(0) as u64,
+                instance_count.max(0) as u64,
+            );
+        }
+
+        result
     }
 }

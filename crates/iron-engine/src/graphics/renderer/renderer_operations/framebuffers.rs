@@ -109,6 +109,7 @@ impl Renderer {
             depth_texture,
         )?;
 
+        self.profiler.record_resource_creation();
         Ok(self.framebuffers.insert(framebuffer))
     }
 
@@ -204,6 +205,7 @@ impl Renderer {
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
         framebuffer.destroy(&self.gl);
+        self.profiler.record_resource_destruction();
 
         self.check_gl_error()
     }

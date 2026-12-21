@@ -45,12 +45,19 @@ impl Renderer {
                 let texture =
                     Texture2D::from_native(handle, width, height, TextureFormat::Rgba8, config);
 
+                self.profiler.record_resource_creation();
+                self.profiler
+                    .record_texture_upload(u64::from(width) * u64::from(height) * 4);
+
                 Ok(GpuUploadedResource::Texture(self.textures.insert(texture)))
             }
 
             GpuNativeResource::Buffer { handle, kind, size } => match kind {
                 GpuBufferUploadKind::Vertex => {
                     let buffer = VertexBuffer::from_native(handle, size);
+
+                    self.profiler.record_resource_creation();
+                    self.profiler.record_buffer_upload(size as u64);
 
                     Ok(GpuUploadedResource::VertexBuffer(
                         self.vertex_buffers.insert(buffer),
@@ -60,6 +67,9 @@ impl Renderer {
                 GpuBufferUploadKind::Uniform => {
                     let buffer = UniformBuffer::from_native(handle, size);
 
+                    self.profiler.record_resource_creation();
+                    self.profiler.record_buffer_upload(size as u64);
+
                     Ok(GpuUploadedResource::UniformBuffer(
                         self.uniform_buffers.insert(buffer),
                     ))
@@ -67,6 +77,9 @@ impl Renderer {
 
                 GpuBufferUploadKind::ShaderStorage => {
                     let buffer = ShaderStorageBuffer::from_native(handle, size);
+
+                    self.profiler.record_resource_creation();
+                    self.profiler.record_buffer_upload(size as u64);
 
                     Ok(GpuUploadedResource::ShaderStorageBuffer(
                         self.shader_storage_buffers.insert(buffer),

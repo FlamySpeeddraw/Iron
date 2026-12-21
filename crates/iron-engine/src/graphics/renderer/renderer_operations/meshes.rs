@@ -42,6 +42,10 @@ impl Renderer {
             }
         };
 
+        self.profiler.record_resource_creation();
+        self.profiler
+            .record_buffer_upload(std::mem::size_of_val(indices) as u64);
+
         let array = self
             .vertex_arrays
             .get(vertex_array)
@@ -62,6 +66,7 @@ impl Renderer {
             let _ = self.delete_vertex_array(vertex_array);
 
             index_buffer.destroy(&self.gl);
+            self.profiler.record_resource_destruction();
 
             let _ = self.delete_vertex_buffer(vertex_buffer);
 
@@ -82,6 +87,7 @@ impl Renderer {
 
         self.delete_vertex_array(vertex_array)?;
         index_buffer.destroy(&self.gl);
+        self.profiler.record_resource_destruction();
         self.delete_vertex_buffer(vertex_buffer)?;
 
         Ok(())

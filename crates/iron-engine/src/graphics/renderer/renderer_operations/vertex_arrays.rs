@@ -21,6 +21,7 @@ impl Renderer {
 
         let array = VertexArray::new(&self.gl, buffer_id, buffer, layout)?;
 
+        self.profiler.record_resource_creation();
         Ok(self.vertex_arrays.insert(array))
     }
 
@@ -31,6 +32,7 @@ impl Renderer {
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
         array.destroy(&self.gl);
+        self.profiler.record_resource_destruction();
 
         Ok(())
     }

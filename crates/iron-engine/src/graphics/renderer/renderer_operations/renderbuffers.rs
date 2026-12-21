@@ -20,6 +20,7 @@ impl Renderer {
             self.capabilities.max_renderbuffer_size,
         )?;
 
+        self.profiler.record_resource_creation();
         Ok(self.renderbuffers.insert(renderbuffer))
     }
 
@@ -61,6 +62,7 @@ impl Renderer {
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
         renderbuffer.destroy(&self.gl);
+        self.profiler.record_resource_destruction();
 
         self.check_gl_error()
     }

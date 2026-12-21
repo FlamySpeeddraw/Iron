@@ -27,6 +27,8 @@ impl Renderer {
             self.capabilities.max_texture_size,
         )?;
 
+        self.profiler.record_texture_upload(data.len() as u64);
+        self.profiler.record_resource_creation();
         Ok(self.textures.insert(texture))
     }
 
@@ -269,6 +271,7 @@ impl Renderer {
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
         texture.destroy(&self.gl);
+        self.profiler.record_resource_destruction();
 
         for binding in &mut self.texture_bindings {
             if *binding == Some(id) {
@@ -313,6 +316,7 @@ impl Renderer {
             self.capabilities.max_texture_size,
         )?;
 
+        self.profiler.record_resource_creation();
         Ok(self.textures.insert(texture))
     }
 }

@@ -26,6 +26,9 @@ impl Renderer {
             self.capabilities.max_cubemap_size,
         )?;
 
+        self.profiler
+            .record_texture_upload(faces.iter().map(|face| face.len() as u64).sum());
+        self.profiler.record_resource_creation();
         Ok(self.cubemaps.insert(cubemap))
     }
 
@@ -43,6 +46,7 @@ impl Renderer {
             self.capabilities.max_cubemap_size,
         )?;
 
+        self.profiler.record_resource_creation();
         Ok(self.cubemaps.insert(cubemap))
     }
 
@@ -230,6 +234,7 @@ impl Renderer {
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
         cubemap.destroy(&self.gl);
+        self.profiler.record_resource_destruction();
 
         for binding in &mut self.cubemap_bindings {
             if *binding == Some(id) {

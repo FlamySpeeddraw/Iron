@@ -14,6 +14,7 @@ impl Renderer {
     pub(crate) fn create_sampler(&mut self, config: SamplerConfig) -> EngineResult<SamplerId> {
         let sampler = Sampler::new(&self.gl, config)?;
 
+        self.profiler.record_resource_creation();
         Ok(self.samplers.insert(sampler))
     }
 
@@ -120,6 +121,7 @@ impl Renderer {
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
         sampler.destroy(&self.gl);
+        self.profiler.record_resource_destruction();
 
         for binding in &mut self.sampler_bindings {
             if *binding == Some(id) {

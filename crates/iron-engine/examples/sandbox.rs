@@ -293,6 +293,15 @@ impl WindowHandler for Sandbox {
     fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
         let mut ctx = window.render_context();
 
+        ctx.configure_profiler(engine::ProfilerConfig {
+            enabled: true,
+            ..Default::default()
+        })
+        .map_err(|error| {
+            eprintln!("[Profiler] {error}");
+            EngineError::InvalidGraphicsResource
+        })?;
+
         println!();
         println!("========= ASYNCHRONOUS GPU UPLOADS =========");
         println!("Shared Context: {}", ctx.asynchronous_uploads_enabled(),);
@@ -422,7 +431,7 @@ fn main() -> EngineResult<()> {
 
     engine.create_window(
         WindowConfig {
-            title: "Iron Engine - Asynchronous GPU Uploads".into(),
+            title: "Iron Engine - Profiling".into(),
             clear_color: [0.08, 0.08, 0.1, 1.0],
             vsync: VSync::Disabled,
             asynchronous_uploads: true,

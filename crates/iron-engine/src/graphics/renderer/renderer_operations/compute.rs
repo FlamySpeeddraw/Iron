@@ -73,7 +73,14 @@ impl Renderer {
             self.gl.use_program(previous);
         }
 
-        result.and(self.check_gl_error())
+        let result = result.and(self.check_gl_error());
+
+        if result.is_ok() {
+            self.profiler
+                .record_compute_dispatch(groups.x, groups.y, groups.z);
+        }
+
+        result
     }
 
     fn compute_uniform(

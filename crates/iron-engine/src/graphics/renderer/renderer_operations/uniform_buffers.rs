@@ -54,11 +54,12 @@ impl Renderer {
 
         let buffer = UniformBuffer::new(&self.gl, size, usage)?;
 
+        self.profiler.record_resource_creation();
         Ok(self.uniform_buffers.insert(buffer))
     }
 
     pub(crate) fn update_uniform_buffer(
-        &self,
+        &mut self,
         id: UniformBufferId,
         offset: usize,
         data: &[u8],
@@ -70,7 +71,10 @@ impl Renderer {
 
         self.check_gl_error()?;
 
-        buffer.update(&self.gl, offset, data)
+        buffer.update(&self.gl, offset, data)?;
+        self.profiler.record_buffer_upload(data.len() as u64);
+
+        Ok(())
     }
 
     pub(crate) fn bind_uniform_buffer(
@@ -144,6 +148,7 @@ impl Renderer {
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
         buffer.destroy(&self.gl);
+        self.profiler.record_resource_destruction();
 
         Ok(())
     }

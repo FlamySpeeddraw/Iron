@@ -14,6 +14,9 @@ impl Renderer {
     ) -> EngineResult<VertexBufferId> {
         let buffer = VertexBuffer::new(&self.gl, data, usage)?;
 
+        self.profiler
+            .record_buffer_upload(std::mem::size_of_val(data) as u64);
+        self.profiler.record_resource_creation();
         Ok(self.vertex_buffers.insert(buffer))
     }
 
@@ -32,6 +35,7 @@ impl Renderer {
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
         buffer.destroy(&self.gl);
+        self.profiler.record_resource_destruction();
 
         Ok(())
     }

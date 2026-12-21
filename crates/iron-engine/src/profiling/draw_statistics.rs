@@ -1,0 +1,154 @@
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DrawStatistics {
+    draw_calls: u64,
+    indexed_draw_calls: u64,
+    instanced_draw_calls: u64,
+    submitted_vertices: u64,
+    submitted_indices: u64,
+    submitted_instances: u64,
+    compute_dispatches: u64,
+    compute_workgroups: u64,
+}
+
+impl DrawStatistics {
+    pub fn record_draw(&mut self, vertex_count: u64) {
+        self.record_submission(vertex_count, 1, false, false);
+    }
+
+    pub fn record_indexed_draw(&mut self, index_count: u64) {
+        self.record_submission(index_count, 1, true, false);
+    }
+
+    pub fn record_instanced_draw(&mut self, vertex_count: u64, instance_count: u64) {
+        self.record_submission(vertex_count, instance_count, false, true);
+    }
+
+    pub fn record_indexed_instanced_draw(&mut self, index_count: u64, instance_count: u64) {
+        self.record_submission(index_count, instance_count, true, true);
+    }
+
+    fn record_submission(
+        &mut self,
+        element_count: u64,
+        instance_count: u64,
+        indexed: bool,
+        instanced: bool,
+    ) {
+        self.draw_calls = self.draw_calls.saturating_add(1);
+
+        if indexed {
+            self.indexed_draw_calls = self.indexed_draw_calls.saturating_add(1);
+
+            self.submitted_indices = self
+                .submitted_indices
+                .saturating_add(element_count.saturating_mul(instance_count));
+        } else {
+            self.submitted_vertices = self
+                .submitted_vertices
+                .saturating_add(element_count.saturating_mul(instance_count));
+        }
+
+        if instanced {
+            self.instanced_draw_calls = self.instanced_draw_calls.saturating_add(1);
+        }
+
+        self.submitted_instances = self.submitted_instances.saturating_add(instance_count);
+    }
+
+    pub fn record_compute_dispatch(&mut self, groups_x: u32, groups_y: u32, groups_z: u32) {
+        self.compute_dispatches = self.compute_dispatches.saturating_add(1);
+
+        let workgroups = u64::from(groups_x)
+            .saturating_mul(u64::from(groups_y))
+            .saturating_mul(u64::from(groups_z));
+
+        self.compute_workgroups = self.compute_workgroups.saturating_add(workgroups);
+    }
+
+    pub const fn draw_calls(&self) -> u64 {
+        self.draw_calls
+    }
+
+    pub const fn indexed_draw_calls(&self) -> u64 {
+        self.indexed_draw_calls
+    }
+
+    pub const fn instanced_draw_calls(&self) -> u64 {
+        self.instanced_draw_calls
+    }
+
+    pub const fn submitted_vertices(&self) -> u64 {
+        self.submitted_vertices
+    }
+
+    pub const fn submitted_indices(&self) -> u64 {
+        self.submitted_indices
+    }
+
+    pub const fn submitted_instances(&self) -> u64 {
+        self.submitted_instances
+    }
+
+    pub const fn compute_dispatches(&self) -> u64 {
+        self.compute_dispatches
+    }
+
+    pub const fn compute_workgroups(&self) -> u64 {
+        self.compute_workgroups
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn records_draw_calls() {
+        let mut statistics = DrawStatistics::default();
+
+        statistics.record_draw(3);
+        statistics.record_indexed_draw(6);
+
+        assert_eq!(statistics.draw_calls(), 2);
+        assert_eq!(statistics.indexed_draw_calls(), 1);
+        assert_eq!(statistics.submitted_vertices(), 3);
+        assert_eq!(statistics.submitted_indices(), 6);
+    }
+
+    #[test]
+    fn records_instanced_draws() {
+        let mut statistics = DrawStatistics::default();
+
+        statistics.record_indexed_instanced_draw(36, 100);
+
+        assert_eq!(statistics.draw_calls(), 1);
+        assert_eq!(statistics.indexed_draw_calls(), 1);
+        assert_eq!(statistics.instanced_draw_calls(), 1);
+        assert_eq!(statistics.submitted_indices(), 3600);
+        assert_eq!(statistics.submitted_instances(), 100);
+    }
+
+    #[test]
+    fn records_compute_dispatches() {
+        let mut statistics = DrawStatistics::default();
+
+        statistics.record_compute_dispatch(8, 8, 2);
+
+        assert_eq!(statistics.compute_dispatches(), 1);
+        assert_eq!(statistics.compute_workgroups(), 128);
+    }
+
+    #[test]
+    fn resets_statistics() {
+        let mut statistics = DrawStatistics::default();
+
+        statistics.record_draw(3);
+        statistics.reset();
+
+        assert_eq!(statistics, DrawStatistics::default());
+    }
+}

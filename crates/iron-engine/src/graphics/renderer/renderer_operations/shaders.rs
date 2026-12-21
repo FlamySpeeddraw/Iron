@@ -17,6 +17,7 @@ impl Renderer {
     ) -> EngineResult<ShaderId> {
         let shader = Shader::new(&self.gl, vertex_source, fragment_source)?;
 
+        self.profiler.record_resource_creation();
         Ok(self.shaders.insert(shader))
     }
 
@@ -27,6 +28,7 @@ impl Renderer {
     ) -> EngineResult<ShaderId> {
         let shader = Shader::from_files(&self.gl, vertex_path, fragment_path)?;
 
+        self.profiler.record_resource_creation();
         Ok(self.shaders.insert(shader))
     }
 
@@ -82,6 +84,7 @@ impl Renderer {
         }
 
         shader.destroy(&self.gl);
+        self.profiler.record_resource_destruction();
 
         Ok(())
     }
