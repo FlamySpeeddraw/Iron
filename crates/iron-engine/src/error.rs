@@ -11,6 +11,8 @@ pub enum EngineError {
         height: u32,
     },
     OpenGlContextCreation,
+    ShaderPreprocessing(String),
+    UnsupportedShaderLanguage(crate::ShaderLanguage),
     ShaderCreation(String),
     ShaderCompilation {
         stage: &'static str,
@@ -240,6 +242,12 @@ impl fmt::Display for EngineError {
                 write!(f, "Unable to initialize OpenGL context")
             }
 
+            Self::ShaderPreprocessing(message) => {
+                write!(f, "Shader preprocessing failed: {message}")
+            }
+            Self::UnsupportedShaderLanguage(language) => {
+                write!(f, "Unsupported shader language: {language:?}")
+            }
             Self::ShaderCreation(error) => {
                 write!(f, "Unable to create shader: {}", error)
             }

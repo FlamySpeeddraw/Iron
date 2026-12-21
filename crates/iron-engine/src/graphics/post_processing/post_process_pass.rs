@@ -47,12 +47,7 @@ impl PostProcessPass {
     pub fn from_file(ctx: &mut RenderContext<'_>, path: impl AsRef<Path>) -> EngineResult<Self> {
         let path = path.as_ref();
 
-        let source =
-            std::fs::read_to_string(path).map_err(|source| EngineError::ShaderFileRead {
-                path: path.to_path_buf(),
-                source,
-            })?;
-
+        let source = crate::ShaderVariant::default().preprocess_file(path)?;
         Self::new(ctx, &source)
     }
 

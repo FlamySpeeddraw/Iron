@@ -343,6 +343,7 @@ fn main() -> EngineResult<()> {
             ..Default::default()
         },
         Demo {
+            verify: std::env::args().any(|arg| arg == "--verify"),
             ..Default::default()
         },
     )?;

@@ -48,7 +48,8 @@ pub use geometry::{
 };
 
 pub use shaders::{
-    ShaderId, ShaderResource, UniformBlockInfo, UniformInfo, UniformType, UniformValue,
+    ShaderCacheStatistics, ShaderId, ShaderLanguage, ShaderPermutations, ShaderResource,
+    ShaderVariant, UniformBlockInfo, UniformInfo, UniformType, UniformValue,
 };
 
 pub use materials::{MaterialId, MaterialResource, MaterialTexture};

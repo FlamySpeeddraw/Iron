@@ -1,10 +1,9 @@
 use std::{
-    fs,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
-use crate::error::{EngineError, EngineResult};
+use crate::{EngineResult, ShaderVariant};
 
 const CHECK_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -15,6 +14,7 @@ pub(crate) struct ShaderSources {
 }
 
 pub(crate) struct ShaderFiles {
+    variant: ShaderVariant,
     vertex_path: PathBuf,
     fragment_path: PathBuf,
     last_attempted_sources: ShaderSources,
@@ -23,8 +23,14 @@ pub(crate) struct ShaderFiles {
 }
 
 impl ShaderFiles {
-    pub(crate) fn new(vertex_path: &Path, fragment_path: &Path, sources: ShaderSources) -> Self {
+    pub(crate) fn new(
+        vertex_path: &Path,
+        fragment_path: &Path,
+        sources: ShaderSources,
+        variant: ShaderVariant,
+    ) -> Self {
         Self {
+            variant,
             vertex_path: vertex_path.to_path_buf(),
             fragment_path: fragment_path.to_path_buf(),
             last_attempted_sources: sources,
@@ -33,22 +39,19 @@ impl ShaderFiles {
         }
     }
 
-    pub(crate) fn read(vertex_path: &Path, fragment_path: &Path) -> EngineResult<ShaderSources> {
+    pub(crate) fn read(
+        vertex_path: &Path,
+        fragment_path: &Path,
+        variant: &ShaderVariant,
+    ) -> EngineResult<ShaderSources> {
         Ok(ShaderSources {
-            vertex: Self::read_file(vertex_path)?,
-            fragment: Self::read_file(fragment_path)?,
-        })
-    }
-
-    fn read_file(path: &Path) -> EngineResult<String> {
-        fs::read_to_string(path).map_err(|source| EngineError::ShaderFileRead {
-            path: path.to_path_buf(),
-            source,
+            vertex: variant.preprocess_file(vertex_path)?,
+            fragment: variant.preprocess_file(fragment_path)?,
         })
     }
 
     pub(crate) fn read_sources(&self) -> EngineResult<ShaderSources> {
-        Self::read(&self.vertex_path, &self.fragment_path)
+        Self::read(&self.vertex_path, &self.fragment_path, &self.variant)
     }
 
     pub(crate) fn set_hot_reload(&mut self, enabled: bool) {
@@ -95,6 +98,7 @@ mod tests {
             Path::new("vertex.glsl"),
             Path::new("fragment.glsl"),
             sources(),
+            ShaderVariant::default(),
         )
     }
 

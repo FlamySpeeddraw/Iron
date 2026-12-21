@@ -49,6 +49,7 @@ pub(crate) struct Renderer {
     debug: DebugOutput,
     clear_color: [f32; 4],
     render_state: RenderState,
+    shader_cache: crate::graphics::shaders::ShaderCache,
     active_shader: Option<ShaderId>,
     shaders: ResourceStorage<Shader, ShaderResource>,
     vertex_buffers: ResourceStorage<VertexBuffer, VertexBufferResource>,
@@ -115,6 +116,7 @@ impl Renderer {
             vertex_arrays: ResourceStorage::new(owner, ResourceKind::VertexArray),
             meshes: ResourceStorage::new(owner, ResourceKind::Mesh),
             render_state,
+            shader_cache: Default::default(),
             active_shader: None,
             uniform_buffers: ResourceStorage::new(owner, ResourceKind::UniformBuffer),
             uniform_buffer_bindings: HashMap::new(),
@@ -376,6 +378,7 @@ impl Renderer {
     }
 
     pub(crate) fn shutdown(&mut self) {
+        self.shader_cache.clear(&self.gl);
         self.profiler.shutdown(&self.gl);
         self.shutdown_shared_gpu_context();
         self.finish_deferred_resources();

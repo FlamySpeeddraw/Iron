@@ -13,14 +13,15 @@ impl Renderer {
         &mut self,
         vertex: &Path,
         fragment: &Path,
+        variant: &crate::ShaderVariant,
     ) -> EngineResult<ShaderId> {
-        let key = ShaderAssetKey::new(vertex, fragment)?;
+        let key = ShaderAssetKey::new(vertex, fragment, variant)?;
 
         if let Some(id) = self.assets.shaders.acquire(&key)? {
             return Ok(id);
         }
 
-        let id = self.create_shader_from_files(&key.vertex, &key.fragment)?;
+        let id = self.create_shader_from_files(&key.vertex, &key.fragment, &key.variant)?;
 
         self.assets.shaders.insert(key, id);
 

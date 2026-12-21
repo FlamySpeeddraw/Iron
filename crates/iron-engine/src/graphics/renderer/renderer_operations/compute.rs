@@ -14,7 +14,7 @@ impl Renderer {
     pub(crate) fn create_compute_shader(&mut self, source: &str) -> EngineResult<ComputeShaderId> {
         self.check_gl_error()?;
 
-        let shader = ComputeShader::new(&self.gl, source)?;
+        let shader = ComputeShader::new(&self.gl, &mut self.shader_cache, source)?;
 
         if let Err(error) = self.check_gl_error() {
             shader.destroy(&self.gl);

@@ -15,39 +15,22 @@ pub(crate) struct ComputeShader {
 }
 
 impl ComputeShader {
-    pub(crate) fn new(gl: &glow::Context, source: &str) -> EngineResult<Self> {
+    pub(crate) fn new(
+        gl: &glow::Context,
+        cache: &mut crate::graphics::shaders::ShaderCache,
+        source: &str,
+    ) -> EngineResult<Self> {
+        let shader = cache.compile(gl, crate::graphics::shaders::ShaderStage::Compute, source)?;
         unsafe {
-            let shader = gl
-                .create_shader(glow::COMPUTE_SHADER)
+            let program = gl
+                .create_program()
                 .map_err(EngineError::ComputeShaderCreation)?;
-
-            gl.shader_source(shader, source);
-            gl.compile_shader(shader);
-
-            if !gl.get_shader_compile_status(shader) {
-                let message = gl.get_shader_info_log(shader);
-
-                gl.delete_shader(shader);
-
-                return Err(EngineError::ComputeShaderCompilation(message));
-            }
-
-            let program = match gl.create_program() {
-                Ok(program) => program,
-                Err(message) => {
-                    gl.delete_shader(shader);
-
-                    return Err(EngineError::ComputeShaderCreation(message));
-                }
-            };
-
             gl.attach_shader(program, shader);
             gl.link_program(program);
 
             let linked = gl.get_program_link_status(program);
 
             gl.detach_shader(program, shader);
-            gl.delete_shader(shader);
 
             if !linked {
                 let message = gl.get_program_info_log(program);

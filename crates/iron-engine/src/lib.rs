@@ -25,7 +25,10 @@ pub use graphics::{BufferUsage, ShaderStorageBufferId, UniformBufferId, VertexBu
 
 pub use graphics::{MeshId, VertexArrayId, VertexAttribute, VertexLayout};
 
-pub use graphics::{ShaderId, UniformBlockInfo, UniformInfo, UniformType, UniformValue};
+pub use graphics::{
+    ShaderCacheStatistics, ShaderId, ShaderLanguage, ShaderPermutations, ShaderVariant,
+    UniformBlockInfo, UniformInfo, UniformType, UniformValue,
+};
 
 pub use graphics::MaterialId;
 

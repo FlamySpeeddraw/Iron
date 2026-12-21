@@ -14,8 +14,11 @@ impl Renderer {
         &mut self,
         vertex_source: &str,
         fragment_source: &str,
+        variant: &crate::ShaderVariant,
     ) -> EngineResult<ShaderId> {
-        let shader = Shader::new(&self.gl, vertex_source, fragment_source)?;
+        let vertex = variant.preprocess(vertex_source)?;
+        let fragment = variant.preprocess(fragment_source)?;
+        let shader = Shader::new(&self.gl, &mut self.shader_cache, &vertex, &fragment)?;
 
         self.profiler.record_resource_creation();
         Ok(self.shaders.insert(shader))
@@ -25,11 +28,26 @@ impl Renderer {
         &mut self,
         vertex_path: &Path,
         fragment_path: &Path,
+        variant: &crate::ShaderVariant,
     ) -> EngineResult<ShaderId> {
-        let shader = Shader::from_files(&self.gl, vertex_path, fragment_path)?;
+        let shader = Shader::from_files(
+            &self.gl,
+            &mut self.shader_cache,
+            vertex_path,
+            fragment_path,
+            variant,
+        )?;
 
         self.profiler.record_resource_creation();
         Ok(self.shaders.insert(shader))
+    }
+
+    pub(crate) fn shader_cache_statistics(&self) -> crate::ShaderCacheStatistics {
+        self.shader_cache.statistics()
+    }
+
+    pub(crate) fn clear_shader_cache(&mut self) {
+        self.shader_cache.clear(&self.gl);
     }
 
     pub(crate) fn bind_shader(&mut self, id: ShaderId) -> EngineResult<()> {
@@ -159,7 +177,12 @@ impl Renderer {
 
         self.check_gl_error()?;
 
-        let mut replacement = Shader::new(&self.gl, &sources.vertex, &sources.fragment)?;
+        let mut replacement = Shader::new(
+            &self.gl,
+            &mut self.shader_cache,
+            &sources.vertex,
+            &sources.fragment,
+        )?;
         let restore_result = {
             let previous = self
                 .shaders

@@ -13,8 +13,22 @@ impl RenderContext<'_> {
         vertex_source: &str,
         fragment_source: &str,
     ) -> EngineResult<ShaderId> {
+        self.create_shader_variant(
+            vertex_source,
+            fragment_source,
+            &crate::ShaderVariant::default(),
+        )
+    }
+
+    pub fn create_shader_variant(
+        &mut self,
+        vertex_source: &str,
+        fragment_source: &str,
+        variant: &crate::ShaderVariant,
+    ) -> EngineResult<ShaderId> {
         self.ensure_current();
-        self.renderer.create_shader(vertex_source, fragment_source)
+        self.renderer
+            .create_shader(vertex_source, fragment_source, variant)
     }
 
     pub fn create_shader_from_files(
@@ -22,12 +36,34 @@ impl RenderContext<'_> {
         vertex_path: impl AsRef<Path>,
         fragment_path: impl AsRef<Path>,
     ) -> EngineResult<ShaderId> {
+        self.create_shader_variant_from_files(
+            vertex_path,
+            fragment_path,
+            &crate::ShaderVariant::default(),
+        )
+    }
+
+    pub fn create_shader_variant_from_files(
+        &mut self,
+        vertex_path: impl AsRef<Path>,
+        fragment_path: impl AsRef<Path>,
+        variant: &crate::ShaderVariant,
+    ) -> EngineResult<ShaderId> {
         let vertex_path = vertex_path.as_ref();
         let fragment_path = fragment_path.as_ref();
 
         self.ensure_current();
         self.renderer
-            .create_shader_from_files(vertex_path, fragment_path)
+            .create_shader_from_files(vertex_path, fragment_path, variant)
+    }
+
+    pub fn shader_cache_statistics(&self) -> crate::ShaderCacheStatistics {
+        self.renderer.shader_cache_statistics()
+    }
+
+    pub fn clear_shader_cache(&mut self) {
+        self.ensure_current();
+        self.renderer.clear_shader_cache();
     }
 
     pub fn bind_shader(&mut self, id: ShaderId) -> EngineResult<()> {

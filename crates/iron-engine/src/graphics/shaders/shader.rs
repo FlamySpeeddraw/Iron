@@ -8,6 +8,7 @@ use crate::{
 };
 
 use super::{
+    ShaderCache, ShaderStage, ShaderVariant,
     shader_reflection::{ShaderReflection, UniformBlockInfo, UniformInfo, UniformType},
     shader_source::{ShaderFiles, ShaderSources},
     uniform::UniformValue,
@@ -36,30 +37,14 @@ pub(crate) struct Shader {
 impl Shader {
     pub(crate) fn new(
         gl: &glow::Context,
+        cache: &mut ShaderCache,
         vertex_source: &str,
         fragment_source: &str,
     ) -> EngineResult<Self> {
+        let vertex = cache.compile(gl, ShaderStage::Vertex, vertex_source)?;
+        let fragment = cache.compile(gl, ShaderStage::Fragment, fragment_source)?;
         unsafe {
-            let vertex = Self::compile(gl, glow::VERTEX_SHADER, "Vertex", vertex_source)?;
-            let fragment =
-                match Self::compile(gl, glow::FRAGMENT_SHADER, "fragment", fragment_source) {
-                    Ok(shader) => shader,
-                    Err(error) => {
-                        gl.delete_shader(vertex);
-                        return Err(error);
-                    }
-                };
-
-            let program = match gl.create_program() {
-                Ok(program) => program,
-                Err(error) => {
-                    gl.delete_shader(vertex);
-                    gl.delete_shader(fragment);
-
-                    return Err(EngineError::ShaderCreation(error));
-                }
-            };
-
+            let program = gl.create_program().map_err(EngineError::ShaderCreation)?;
             gl.attach_shader(program, vertex);
             gl.attach_shader(program, fragment);
             gl.link_program(program);
@@ -73,9 +58,6 @@ impl Shader {
 
             gl.detach_shader(program, vertex);
             gl.detach_shader(program, fragment);
-
-            gl.delete_shader(vertex);
-            gl.delete_shader(fragment);
 
             if !success {
                 gl.delete_program(program);
@@ -96,30 +78,6 @@ impl Shader {
         }
     }
 
-    fn compile(
-        gl: &glow::Context,
-        shader_type: u32,
-        stage: &'static str,
-        source: &str,
-    ) -> EngineResult<glow::NativeShader> {
-        unsafe {
-            let shader = gl
-                .create_shader(shader_type)
-                .map_err(EngineError::ShaderCreation)?;
-            gl.shader_source(shader, source);
-            gl.compile_shader(shader);
-
-            if !gl.get_shader_compile_status(shader) {
-                let log = gl.get_shader_info_log(shader);
-                gl.delete_shader(shader);
-
-                return Err(EngineError::ShaderCompilation { stage, log });
-            }
-
-            Ok(shader)
-        }
-    }
-
     pub(crate) fn bind(&self, gl: &glow::Context) {
         unsafe {
             gl.use_program(Some(self.program));
@@ -128,13 +86,19 @@ impl Shader {
 
     pub(crate) fn from_files(
         gl: &glow::Context,
+        cache: &mut ShaderCache,
         vertex_path: &Path,
         fragment_path: &Path,
+        variant: &ShaderVariant,
     ) -> EngineResult<Self> {
-        let sources = ShaderFiles::read(vertex_path, fragment_path)?;
-        let mut shader = Self::new(gl, &sources.vertex, &sources.fragment)?;
-
-        shader.files = Some(ShaderFiles::new(vertex_path, fragment_path, sources));
+        let sources = ShaderFiles::read(vertex_path, fragment_path, variant)?;
+        let mut shader = Self::new(gl, cache, &sources.vertex, &sources.fragment)?;
+        shader.files = Some(ShaderFiles::new(
+            vertex_path,
+            fragment_path,
+            sources,
+            variant.clone(),
+        ));
 
         Ok(shader)
     }

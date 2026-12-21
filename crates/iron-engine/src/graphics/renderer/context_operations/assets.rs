@@ -13,10 +13,18 @@ impl RenderContext<'_> {
         vertex: impl AsRef<Path>,
         fragment: impl AsRef<Path>,
     ) -> EngineResult<ShaderId> {
-        self.ensure_current();
+        self.load_shader_variant_asset(vertex, fragment, &crate::ShaderVariant::default())
+    }
 
+    pub fn load_shader_variant_asset(
+        &mut self,
+        vertex: impl AsRef<Path>,
+        fragment: impl AsRef<Path>,
+        variant: &crate::ShaderVariant,
+    ) -> EngineResult<ShaderId> {
+        self.ensure_current();
         self.renderer
-            .load_shader_asset(vertex.as_ref(), fragment.as_ref())
+            .load_shader_asset(vertex.as_ref(), fragment.as_ref(), variant)
     }
 
     pub fn load_texture_asset(

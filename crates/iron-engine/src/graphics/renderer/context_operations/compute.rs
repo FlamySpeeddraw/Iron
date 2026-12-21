@@ -8,9 +8,27 @@ impl RenderContext<'_> {
     }
 
     pub fn create_compute_shader(&mut self, source: &str) -> EngineResult<ComputeShaderId> {
-        self.ensure_current();
+        self.create_compute_shader_variant(source, &crate::ShaderVariant::default())
+    }
 
-        self.renderer.create_compute_shader(source)
+    pub fn create_compute_shader_variant(
+        &mut self,
+        source: &str,
+        variant: &crate::ShaderVariant,
+    ) -> EngineResult<ComputeShaderId> {
+        let source = variant.preprocess(source)?;
+        self.ensure_current();
+        self.renderer.create_compute_shader(&source)
+    }
+
+    pub fn create_compute_shader_variant_from_file(
+        &mut self,
+        path: impl AsRef<std::path::Path>,
+        variant: &crate::ShaderVariant,
+    ) -> EngineResult<ComputeShaderId> {
+        let source = variant.preprocess_file(path)?;
+        self.ensure_current();
+        self.renderer.create_compute_shader(&source)
     }
 
     pub fn delete_compute_shader(&mut self, id: ComputeShaderId) -> EngineResult<()> {
