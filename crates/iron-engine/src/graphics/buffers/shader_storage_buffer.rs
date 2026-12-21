@@ -118,6 +118,10 @@ impl ShaderStorageBuffer {
             gl.delete_buffer(self.buffer);
         }
     }
+
+    pub(crate) fn from_native(buffer: glow::NativeBuffer, size: usize) -> Self {
+        Self { buffer, size }
+    }
 }
 
 #[cfg(test)]

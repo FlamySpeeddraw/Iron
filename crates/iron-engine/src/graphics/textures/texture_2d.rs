@@ -206,4 +206,20 @@ impl Texture2D {
             gl.delete_texture(self.texture);
         }
     }
+
+    pub(crate) fn from_native(
+        texture: glow::NativeTexture,
+        width: u32,
+        height: u32,
+        format: TextureFormat,
+        config: TextureConfig,
+    ) -> Self {
+        Self {
+            texture,
+            width,
+            height,
+            format,
+            config,
+        }
+    }
 }

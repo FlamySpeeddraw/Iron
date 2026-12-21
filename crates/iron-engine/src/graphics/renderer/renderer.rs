@@ -80,6 +80,7 @@ pub(crate) struct Renderer {
     compute_limits: ComputeLimits,
     deferred_resources: DeferredResourceQueue,
     resource_budget: Option<crate::ResourceBudget>,
+    shared_gpu_context: Option<crate::graphics::shared_context::SharedGpuContext>,
 }
 
 impl Renderer {
@@ -140,6 +141,7 @@ impl Renderer {
             compute_limits,
             deferred_resources: DeferredResourceQueue::new(),
             resource_budget: None,
+            shared_gpu_context: None,
         }
     }
 
@@ -337,6 +339,7 @@ impl Renderer {
     }
 
     pub(crate) fn begin_frame(&mut self, width: i32, height: i32) -> EngineResult<()> {
+        self.collect_gpu_uploads();
         self.collect_deferred_resources()?;
 
         self.poll_shader_hot_reload();
@@ -361,6 +364,7 @@ impl Renderer {
     }
 
     pub(crate) fn shutdown(&mut self) {
+        self.shutdown_shared_gpu_context();
         self.finish_deferred_resources();
 
         if self.debug_context_enabled_for_diagnostics() {

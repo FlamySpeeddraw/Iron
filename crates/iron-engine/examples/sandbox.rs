@@ -1,321 +1,412 @@
-mod common;
-
-use std::{path::PathBuf, time::Instant};
-
-use common::RenderBenchmark;
+use std::time::Instant;
 
 use engine::{
-    Camera, Engine, EngineError, EngineResult, Key, ModelId, RenderSortMode, Scene,
-    SceneThreadingConfig, ShaderId, ThreadPool, Transform, VSync, Vector3, Window, WindowConfig,
-    WindowHandler,
+    Engine, EngineError, EngineResult, GpuUploadHandle, GpuUploadStatus, GpuUploadUsage,
+    GpuUploadedResource, Key, MeshId, RenderContext, ShaderId, SharedContextError, TextureId,
+    VSync, VertexAttribute, VertexLayout, Window, WindowConfig, WindowHandler,
 };
 
-const GRID_SIZE: usize = 100;
-const GRID_SPACING: f32 = 3.0;
+const VERTEX_SHADER: &str = r#"
+#version 430 core
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-enum ThreadingMode {
-    #[default]
-    Sequential,
-    Transforms,
-    RenderQueue,
-    Full,
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec2 aTexCoord;
+
+out vec2 vTexCoord;
+
+void main() {
+    vTexCoord = aTexCoord;
+    gl_Position = vec4(aPosition, 1.0);
+}
+"#;
+
+const FRAGMENT_SHADER: &str = r#"
+#version 430 core
+
+in vec2 vTexCoord;
+
+uniform sampler2D uTexture;
+
+out vec4 FragColor;
+
+void main() {
+    FragColor = texture(uTexture, vTexCoord);
+}
+"#;
+
+struct PendingUpload {
+    name: String,
+    handle: GpuUploadHandle,
+    started_at: Instant,
+    last_status: GpuUploadStatus,
 }
 
-impl ThreadingMode {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Sequential => "Sequential",
-            Self::Transforms => "Parallel Transforms",
-            Self::RenderQueue => "Parallel Render Queue",
-            Self::Full => "Full Multithreading",
-        }
-    }
-
-    fn config(self) -> SceneThreadingConfig {
-        SceneThreadingConfig {
-            worker_count: ThreadPool::recommended_worker_count(),
-            parallel_transforms: matches!(self, Self::Transforms | Self::Full),
-            parallel_render_queue: matches!(self, Self::RenderQueue | Self::Full),
-            minimum_transform_items: 1024,
-            minimum_render_items: 1024,
-        }
-    }
-}
-
-struct Sandbox {
-    scene: Scene,
-    benchmark: RenderBenchmark,
-    threading_mode: ThreadingMode,
-    model: Option<ModelId>,
-    shader: Option<ShaderId>,
-}
-
-impl Default for Sandbox {
-    fn default() -> Self {
+impl PendingUpload {
+    fn new(name: impl Into<String>, handle: GpuUploadHandle) -> Self {
         Self {
-            scene: Scene::with_name("Multithreading Benchmark"),
-            benchmark: RenderBenchmark::new(),
-            threading_mode: ThreadingMode::Sequential,
-            model: None,
-            shader: None,
+            name: name.into(),
+            handle,
+            started_at: Instant::now(),
+            last_status: GpuUploadStatus::Pending,
         }
     }
+}
+
+#[derive(Default)]
+struct Sandbox {
+    mesh: Option<MeshId>,
+    shader: Option<ShaderId>,
+    texture: Option<TextureId>,
+    uploads: Vec<PendingUpload>,
+    resources: Vec<GpuUploadedResource>,
 }
 
 impl Sandbox {
-    fn set_threading_mode(&mut self, mode: ThreadingMode) -> EngineResult<()> {
-        if self.threading_mode == mode {
-            return Ok(());
-        }
+    fn upload_error(error: SharedContextError) -> EngineError {
+        eprintln!("[GPU Upload] {error}");
 
-        match mode {
-            ThreadingMode::Sequential => {
-                self.scene.disable_multithreading();
-            }
+        EngineError::InvalidGraphicsResource
+    }
 
-            _ => {
-                self.scene
-                    .enable_multithreading(mode.config())
-                    .map_err(|error| {
-                        eprintln!("[Multithreading] {error}");
-                        EngineError::InvalidSceneTransform
-                    })?;
-            }
-        }
+    fn create_geometry(&mut self, ctx: &mut RenderContext<'_>) -> EngineResult<()> {
+        let vertices: [f32; 20] = [
+            -1.0, -1.0, 0.0, 0.0, 0.0, 1.0, -1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, -1.0,
+            1.0, 0.0, 0.0, 1.0,
+        ];
 
-        self.threading_mode = mode;
+        let indices: [u32; 6] = [0, 1, 2, 2, 3, 0];
 
-        self.benchmark.reset();
+        let layout = VertexLayout {
+            stride: 20,
+            attributes: vec![
+                VertexAttribute {
+                    location: 0,
+                    components: 3,
+                    offset: 0,
+                },
+                VertexAttribute {
+                    location: 1,
+                    components: 2,
+                    offset: 12,
+                },
+            ],
+        };
 
-        self.print_configuration();
+        self.mesh = Some(ctx.create_mesh(&vertices, &indices, &layout)?);
+
+        self.shader = Some(ctx.create_shader(VERTEX_SHADER, FRAGMENT_SHADER)?);
 
         Ok(())
     }
 
-    fn print_configuration(&self) {
-        println!();
-        println!("========== THREADING CONFIGURATION ==========");
-        println!("Mode                : {}", self.threading_mode.name(),);
-        println!("Workers             : {}", self.scene.worker_count(),);
-        println!(
-            "Parallel Transforms : {}",
-            self.scene
-                .threading_config()
-                .is_some_and(|config| config.parallel_transforms),
-        );
-        println!(
-            "Parallel Queue      : {}",
-            self.scene
-                .threading_config()
-                .is_some_and(|config| config.parallel_render_queue),
-        );
-        println!(
-            "Frustum Culling     : {}",
-            self.scene.frustum_culling_enabled(),
-        );
-        println!(
-            "Automatic Instancing: {}",
-            self.scene.automatic_instancing_enabled(),
-        );
-        println!("Sort Mode           : {:?}", self.scene.render_sort_mode(),);
-        println!("=============================================");
-    }
+    fn checkerboard(width: u32, height: u32) -> Vec<u8> {
+        let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
 
-    fn create_camera(&mut self) -> EngineResult<()> {
-        let mut camera = Camera::perspective(60.0_f32.to_radians(), 16.0 / 9.0, 0.1, 1000.0)
-            .ok_or(EngineError::InvalidSceneCameraTransform)?;
+        let tile_size = (width / 16).max(1);
 
-        if !camera.set_position(Vector3::new(0.0, 100.0, 180.0)) {
-            return Err(EngineError::InvalidSceneCameraTransform);
-        }
+        for y in 0..height {
+            for x in 0..width {
+                let checker = (x / tile_size + y / tile_size).is_multiple_of(2);
 
-        if !camera.look_at(Vector3::ZERO, Vector3::new(0.0, 1.0, 0.0)) {
-            return Err(EngineError::InvalidSceneCameraTransform);
-        }
+                let color = if checker {
+                    [56, 189, 248, 255]
+                } else {
+                    [25, 45, 73, 255]
+                };
 
-        let entity = self.scene.create_entity("Camera");
-
-        self.scene.set_camera(entity, camera)?;
-        self.scene.set_active_camera(entity)?;
-
-        Ok(())
-    }
-
-    fn create_grid(&mut self, model: ModelId) -> EngineResult<()> {
-        let offset = (GRID_SIZE - 1) as f32 * GRID_SPACING * 0.5;
-
-        for z in 0..GRID_SIZE {
-            for x in 0..GRID_SIZE {
-                let position = Vector3::new(
-                    x as f32 * GRID_SPACING - offset,
-                    0.0,
-                    z as f32 * GRID_SPACING - offset,
-                );
-
-                let entity = self.scene.create_entity(format!("Cube_{x}_{z}"));
-
-                self.scene
-                    .set_transform(entity, Transform::from_position(position))?;
-
-                self.scene.set_model(entity, model)?;
+                pixels.extend_from_slice(&color);
             }
         }
 
+        pixels
+    }
+
+    fn submit_texture(&mut self, ctx: &mut RenderContext<'_>, size: u32) -> EngineResult<()> {
+        let pixels = Self::checkerboard(size, size);
+
+        let handle = ctx
+            .upload_texture_async(size, size, pixels, true)
+            .map_err(Self::upload_error)?;
+
+        println!(
+            "[Submitted] Texture {}x{} | Upload {}",
+            size,
+            size,
+            handle.id().value(),
+        );
+
+        self.uploads
+            .push(PendingUpload::new(format!("Texture {size}x{size}"), handle));
+
         Ok(())
     }
 
-    fn process_input(&mut self, window: &mut Window) -> EngineResult<()> {
-        let input = window.input();
+    fn submit_vertex_buffer(&mut self, ctx: &mut RenderContext<'_>) -> EngineResult<()> {
+        let data = vec![1.0f32; 1_048_576];
 
-        if input.is_key_pressed(Key::F1) {
-            self.set_threading_mode(ThreadingMode::Sequential)?;
+        let handle = ctx
+            .upload_vertex_buffer_async(data, GpuUploadUsage::Static)
+            .map_err(Self::upload_error)?;
+
+        println!("[Submitted] Vertex Buffer | Upload {}", handle.id().value(),);
+
+        self.uploads
+            .push(PendingUpload::new("Vertex Buffer", handle));
+
+        Ok(())
+    }
+
+    fn submit_uniform_buffer(&mut self, ctx: &mut RenderContext<'_>) -> EngineResult<()> {
+        let data = vec![0u8; 1024];
+
+        let handle = ctx
+            .upload_uniform_buffer_async(data, GpuUploadUsage::Dynamic)
+            .map_err(Self::upload_error)?;
+
+        println!(
+            "[Submitted] Uniform Buffer | Upload {}",
+            handle.id().value(),
+        );
+
+        self.uploads
+            .push(PendingUpload::new("Uniform Buffer", handle));
+
+        Ok(())
+    }
+
+    fn submit_shader_storage_buffer(&mut self, ctx: &mut RenderContext<'_>) -> EngineResult<()> {
+        let data = vec![42u8; 4 * 1024 * 1024];
+
+        let handle = ctx
+            .upload_shader_storage_buffer_async(data, GpuUploadUsage::Dynamic)
+            .map_err(Self::upload_error)?;
+
+        println!(
+            "[Submitted] Shader Storage Buffer | Upload {}",
+            handle.id().value(),
+        );
+
+        self.uploads
+            .push(PendingUpload::new("Shader Storage Buffer", handle));
+
+        Ok(())
+    }
+
+    fn cancel_uploads(&self) {
+        let mut cancelled = 0;
+
+        for upload in &self.uploads {
+            if upload.handle.cancel() {
+                cancelled += 1;
+            }
         }
 
-        if input.is_key_pressed(Key::F2) {
-            self.set_threading_mode(ThreadingMode::Transforms)?;
-        }
+        println!("[GPU Upload] Cancelled {cancelled} requests",);
+    }
 
-        if input.is_key_pressed(Key::F3) {
-            self.set_threading_mode(ThreadingMode::RenderQueue)?;
-        }
+    fn collect_uploads(&mut self, ctx: &mut RenderContext<'_>) -> EngineResult<()> {
+        ctx.collect_gpu_uploads();
 
-        if input.is_key_pressed(Key::F4) {
-            self.set_threading_mode(ThreadingMode::Full)?;
-        }
+        let mut completed = Vec::new();
 
-        if input.is_key_pressed(Key::F5) {
-            self.scene.toggle_frustum_culling();
+        self.uploads.retain_mut(|upload| {
+            let status = upload.handle.status();
 
-            self.benchmark.reset();
-            self.print_configuration();
-        }
+            if status != upload.last_status {
+                println!("[Status] {}: {:?}", upload.name, status,);
 
-        if input.is_key_pressed(Key::F6) {
-            self.scene.toggle_automatic_instancing();
+                upload.last_status = status;
+            }
 
-            self.benchmark.reset();
-            self.print_configuration();
-        }
+            if !status.is_finished() {
+                return true;
+            }
 
-        if input.is_key_pressed(Key::F7) {
-            let mode = RenderBenchmark::next_sort_mode(self.scene.render_sort_mode());
+            let elapsed = upload.started_at.elapsed().as_secs_f64() * 1000.0;
 
-            self.scene.set_render_sort_mode(mode);
+            match upload.handle.result() {
+                Some(Ok(result)) => {
+                    let mib = result.uploaded_bytes as f64 / (1024.0 * 1024.0);
 
-            self.benchmark.reset();
-            self.print_configuration();
-        }
+                    println!(
+                        "[Ready] {} | {:.3} MiB | {:.3} ms",
+                        upload.name, mib, elapsed,
+                    );
 
-        if input.is_key_pressed(Key::F8) {
-            self.benchmark.reset();
+                    if let Some(resource) = result.resource {
+                        completed.push(resource);
+                    }
+                }
 
-            println!("[Benchmark] Reset");
-        }
+                Some(Err(error)) => {
+                    eprintln!("[Failed] {}: {}", upload.name, error,);
+                }
 
-        if input.is_key_pressed(Key::Escape) {
-            window.close();
+                None => {
+                    eprintln!("[GPU Upload] Missing result: {}", upload.name,);
+                }
+            }
+
+            false
+        });
+
+        for resource in completed {
+            match resource {
+                GpuUploadedResource::Texture(texture) => {
+                    let previous = self.texture.replace(texture);
+
+                    if let Some(previous) = previous {
+                        ctx.delete_texture(previous)?;
+                    }
+
+                    println!("[Texture] Active: {texture:?}",);
+                }
+
+                _ => {
+                    println!("[Resource] Registered: {resource:?}",);
+
+                    self.resources.push(resource);
+                }
+            }
         }
 
         Ok(())
+    }
+
+    fn destroy_resource(
+        ctx: &mut RenderContext<'_>,
+        resource: GpuUploadedResource,
+    ) -> EngineResult<()> {
+        match resource {
+            GpuUploadedResource::Texture(id) => ctx.delete_texture(id),
+
+            GpuUploadedResource::VertexBuffer(id) => ctx.delete_vertex_buffer(id),
+
+            GpuUploadedResource::UniformBuffer(id) => ctx.delete_uniform_buffer(id),
+
+            GpuUploadedResource::ShaderStorageBuffer(id) => ctx.delete_shader_storage_buffer(id),
+        }
     }
 }
 
 impl WindowHandler for Sandbox {
     fn on_init(&mut self, window: &mut Window) -> EngineResult<()> {
-        let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");
-
         let mut ctx = window.render_context();
 
-        let shader = ctx.create_shader_from_files(
-            assets.join("shaders/pbr.vert.glsl"),
-            assets.join("shaders/pbr.frag.glsl"),
-        )?;
-
-        self.shader = Some(shader);
-
-        let model = ctx.load_pbr_model(assets.join("models/shadow/cube.obj"), shader)?;
-
-        self.model = Some(model);
-
-        self.create_camera()?;
-        self.create_grid(model)?;
-
-        self.scene
-            .set_ambient_light(Vector3::new(1.0, 1.0, 1.0), 0.5);
-
-        self.scene.set_frustum_culling_enabled(true);
-
-        self.scene.set_automatic_instancing_enabled(true);
-
-        self.scene.set_minimum_instance_count(2);
-
-        self.scene.register_instancing_shader(shader);
-
-        self.scene
-            .set_render_sort_mode(RenderSortMode::StateOptimized);
-
-        self.scene.set_shadows_enabled(false);
-        self.scene.set_ibl_enabled(false);
-
         println!();
-        println!("========== IRON ENGINE MULTITHREADING ==========");
-        println!("Objects           : {}", GRID_SIZE * GRID_SIZE);
-        println!("Entities          : {}", self.scene.entity_count());
-        println!(
-            "Available Workers : {}",
-            ThreadPool::recommended_worker_count(),
-        );
-        println!("-------------------------------------------------");
-        println!("F1     : Sequential");
-        println!("F2     : Parallel Transforms");
-        println!("F3     : Parallel Render Queue");
-        println!("F4     : Full Multithreading");
-        println!("F5     : Toggle Frustum Culling");
-        println!("F6     : Toggle Automatic Instancing");
-        println!("F7     : Change Sort Mode");
-        println!("F8     : Reset Benchmark");
+        println!("========= ASYNCHRONOUS GPU UPLOADS =========");
+        println!("Shared Context: {}", ctx.asynchronous_uploads_enabled(),);
+        println!("F1     : Upload Texture 2048x2048");
+        println!("F2     : Upload Texture 4096x4096");
+        println!("F3     : Upload Vertex Buffer");
+        println!("F4     : Upload Uniform Buffer");
+        println!("F5     : Upload Shader Storage Buffer");
+        println!("F6     : Cancel Pending Uploads");
         println!("Escape : Exit");
-        println!("=================================================");
+        println!("============================================");
 
-        self.print_configuration();
+        if !ctx.asynchronous_uploads_enabled() {
+            return Err(EngineError::OpenGlContextCreation);
+        }
 
-        self.benchmark.reset();
+        self.create_geometry(&mut ctx)?;
+
+        self.submit_texture(&mut ctx, 2048)?;
 
         Ok(())
     }
 
     fn on_render(&mut self, window: &mut Window, _delta_time: f32) -> EngineResult<()> {
-        self.process_input(window)?;
+        let input = window.input();
+
+        let texture_small = input.is_key_pressed(Key::F1);
+
+        let texture_large = input.is_key_pressed(Key::F2);
+
+        let vertex_buffer = input.is_key_pressed(Key::F3);
+
+        let uniform_buffer = input.is_key_pressed(Key::F4);
+
+        let shader_storage_buffer = input.is_key_pressed(Key::F5);
+
+        let cancel = input.is_key_pressed(Key::F6);
+
+        let close = input.is_key_pressed(Key::Escape);
+
+        if close {
+            window.close();
+
+            return Ok(());
+        }
+
+        if cancel {
+            self.cancel_uploads();
+        }
 
         let mut ctx = window.render_context();
 
-        let start = Instant::now();
+        if texture_small {
+            self.submit_texture(&mut ctx, 2048)?;
+        }
 
-        self.scene.render(&mut ctx)?;
+        if texture_large {
+            self.submit_texture(&mut ctx, 4096)?;
+        }
 
-        let elapsed = start.elapsed();
+        if vertex_buffer {
+            self.submit_vertex_buffer(&mut ctx)?;
+        }
 
-        self.benchmark.record(&self.scene, elapsed);
+        if uniform_buffer {
+            self.submit_uniform_buffer(&mut ctx)?;
+        }
+
+        if shader_storage_buffer {
+            self.submit_shader_storage_buffer(&mut ctx)?;
+        }
+
+        self.collect_uploads(&mut ctx)?;
+
+        if let (Some(mesh), Some(shader), Some(texture)) = (self.mesh, self.shader, self.texture) {
+            ctx.bind_shader(shader)?;
+
+            ctx.set_uniform_int(shader, "uTexture", 0)?;
+
+            ctx.bind_texture(texture, 0)?;
+
+            ctx.draw_mesh(mesh, shader)?;
+
+            ctx.unbind_texture(0)?;
+        }
 
         Ok(())
     }
 
     fn on_destroy(&mut self, window: &mut Window) {
-        self.scene.disable_multithreading();
+        self.cancel_uploads();
 
         let mut ctx = window.render_context();
 
-        if let Err(error) = self.scene.destroy_render_queue(&mut ctx) {
-            eprintln!("[Render Queue Cleanup] {error}");
+        if let Err(error) = self.collect_uploads(&mut ctx) {
+            eprintln!("[Upload Collection] {error}");
         }
 
-        self.scene.clear();
-
-        if let Some(model) = self.model.take()
-            && let Err(error) = ctx.delete_model(model)
+        if let Some(texture) = self.texture.take()
+            && let Err(error) = ctx.delete_texture(texture)
         {
-            eprintln!("[Model Cleanup] {error}");
+            eprintln!("[Texture Cleanup] {error}");
+        }
+
+        for resource in self.resources.drain(..) {
+            if let Err(error) = Self::destroy_resource(&mut ctx, resource) {
+                eprintln!("[Resource Cleanup] {error}");
+            }
+        }
+
+        if let Some(mesh) = self.mesh.take()
+            && let Err(error) = ctx.delete_mesh(mesh)
+        {
+            eprintln!("[Mesh Cleanup] {error}");
         }
 
         if let Some(shader) = self.shader.take()
@@ -331,9 +422,10 @@ fn main() -> EngineResult<()> {
 
     engine.create_window(
         WindowConfig {
-            title: "Iron Engine - Multithreading Benchmark".into(),
+            title: "Iron Engine - Asynchronous GPU Uploads".into(),
             clear_color: [0.08, 0.08, 0.1, 1.0],
             vsync: VSync::Disabled,
+            asynchronous_uploads: true,
             ..Default::default()
         },
         Sandbox::default(),

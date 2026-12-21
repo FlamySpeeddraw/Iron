@@ -21,9 +21,11 @@ pub mod resources;
 pub mod samplers;
 pub mod shaders;
 pub mod shadows;
+pub mod shared_context;
 pub mod skybox;
 pub mod textures;
 pub mod viewport;
+
 pub use bloom::GraphBloom;
 pub use hdr::GraphToneMapping;
 
@@ -133,3 +135,11 @@ pub use resources::{DeferredResource, GpuSubmissionStatistics};
 pub use resources::{ResourceKind, ResourceMetadata, ResourceStatus, ResourceTracker};
 
 pub use resources::{ResourceBudgetError, ResourceHandle, ResourceLeakEntry, ResourceLeakReport};
+
+pub use shared_context::{
+    GpuBufferUploadKind, GpuUploadHandle, GpuUploadId, GpuUploadQueue, GpuUploadRequest,
+    GpuUploadResult, GpuUploadStatus, GpuUploadTask, GpuUploadUsage, GpuUploadWorker,
+    GpuUploadedResourceKind, SharedContextError, SharedContextResult,
+};
+
+pub use shared_context::GpuUploadedResource;

@@ -1,0 +1,137 @@
+use crate::{
+    GpuBufferUploadKind, GpuUploadHandle, GpuUploadRequest, GpuUploadResult, SharedContextError,
+    SharedContextResult,
+    graphics::{resources::image_bytes, shared_context::SharedGpuContext},
+};
+
+use super::super::Renderer;
+
+impl Renderer {
+    pub(crate) fn set_shared_gpu_context(&mut self, context: SharedGpuContext) {
+        self.shutdown_shared_gpu_context();
+
+        self.shared_gpu_context = Some(context);
+    }
+
+    pub(crate) fn shutdown_shared_gpu_context(&mut self) {
+        if let Some(mut context) = self.shared_gpu_context.take() {
+            context.shutdown(&self.gl);
+        }
+    }
+
+    pub(crate) fn asynchronous_uploads_enabled(&self) -> bool {
+        self.shared_gpu_context
+            .as_ref()
+            .is_some_and(SharedGpuContext::is_running)
+    }
+
+    pub(crate) fn pending_gpu_uploads(&self) -> usize {
+        self.shared_gpu_context
+            .as_ref()
+            .map_or(0, SharedGpuContext::pending_uploads)
+    }
+
+    pub(crate) fn pending_gpu_upload_bytes(&self) -> usize {
+        self.shared_gpu_context
+            .as_ref()
+            .map_or(0, SharedGpuContext::pending_bytes)
+    }
+
+    pub(crate) fn submit_gpu_upload(
+        &self,
+        request: GpuUploadRequest,
+    ) -> SharedContextResult<GpuUploadHandle> {
+        let context = self
+            .shared_gpu_context
+            .as_ref()
+            .ok_or(SharedContextError::WorkerClosed)?;
+
+        if !request.is_valid() {
+            return Err(SharedContextError::InvalidUploadData);
+        }
+
+        let estimated_bytes = self.validate_gpu_upload_request(&request)?;
+
+        self.validate_resource_allocation(estimated_bytes)
+            .map_err(|error| SharedContextError::ResourceCreationFailed(error.to_string()))?;
+
+        context.submit(request)
+    }
+
+    fn validate_gpu_upload_request(&self, request: &GpuUploadRequest) -> SharedContextResult<u64> {
+        match request {
+            GpuUploadRequest::Buffer { kind, data, .. } => {
+                let size = data.len();
+
+                let valid = match kind {
+                    GpuBufferUploadKind::Vertex => size.is_multiple_of(4),
+
+                    GpuBufferUploadKind::Index => false,
+
+                    GpuBufferUploadKind::Uniform => {
+                        size <= self.capabilities.max_uniform_block_size
+                    }
+
+                    GpuBufferUploadKind::ShaderStorage => {
+                        size <= self.capabilities.max_shader_storage_block_size
+                    }
+                };
+
+                if !valid {
+                    return Err(SharedContextError::InvalidUploadData);
+                }
+
+                Ok(size as u64)
+            }
+
+            GpuUploadRequest::TextureRgba8 {
+                width,
+                height,
+                generate_mipmaps,
+                ..
+            } => {
+                if *width > self.capabilities.max_texture_size
+                    || *height > self.capabilities.max_texture_size
+                {
+                    return Err(SharedContextError::InvalidUploadData);
+                }
+
+                let levels = if *generate_mipmaps {
+                    (*width).max(*height).ilog2() + 1
+                } else {
+                    1
+                };
+
+                Ok(image_bytes(*width, *height, levels, 4))
+            }
+        }
+    }
+
+    pub(crate) fn collect_gpu_uploads(&mut self) -> usize {
+        let mut collected = 0;
+
+        while let Some(context) = self.shared_gpu_context.as_ref() {
+            let transfer = match context.receive() {
+                Ok(Some(transfer)) => transfer,
+                Ok(None) | Err(_) => break,
+            };
+
+            let handle = transfer.handle;
+
+            let result = self
+                .adopt_native_resource(transfer.resource)
+                .map(|resource| GpuUploadResult {
+                    id: handle.id(),
+                    kind: resource.kind(),
+                    uploaded_bytes: transfer.uploaded_bytes,
+                    resource: Some(resource),
+                });
+
+            handle.complete(result);
+
+            collected += 1;
+        }
+
+        collected
+    }
+}

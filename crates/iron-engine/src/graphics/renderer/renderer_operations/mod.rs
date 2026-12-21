@@ -46,3 +46,7 @@ mod resource_budget;
 mod resource_metadata;
 
 mod resource_diagnostics;
+
+mod native_resources;
+
+mod asynchronous_uploads;

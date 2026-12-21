@@ -30,6 +30,7 @@ pub struct WindowConfig {
     pub vsync: VSync,
     pub clear_color: [f32; 4],
     pub debug_context: bool,
+    pub asynchronous_uploads: bool,
 }
 
 impl Default for WindowConfig {
@@ -41,6 +42,7 @@ impl Default for WindowConfig {
             vsync: VSync::Enabled,
             clear_color: [1.0, 1.0, 1.0, 1.0],
             debug_context: cfg!(debug_assertions),
+            asynchronous_uploads: false,
         }
     }
 }
@@ -66,13 +68,42 @@ impl Window {
     where
         H: WindowHandler + 'static,
     {
-        let (window, events, gl) = Self::init_window(glfw, &config)?;
-        let renderer = Renderer::new(gl, config.clear_color, config.debug_context);
+        let (mut window, events, gl) = Self::init_window(glfw, &config)?;
+
+        let mut renderer = Renderer::new(gl, config.clear_color, config.debug_context);
+
+        if config.asynchronous_uploads {
+            let result = Self::create_shared_window(glfw, &mut window).and_then(|shared_window| {
+                crate::graphics::shared_context::SharedGpuContext::new(shared_window).map_err(
+                    |error| {
+                        eprintln!("[Shared OpenGL Context] {error}");
+
+                        EngineError::OpenGlContextCreation
+                    },
+                )
+            });
+
+            window.make_current();
+
+            match result {
+                Ok(context) => {
+                    renderer.set_shared_gpu_context(context);
+                }
+
+                Err(error) => {
+                    renderer.shutdown();
+
+                    return Err(error);
+                }
+            }
+        }
 
         let mut input = InputManager::new();
+
         input.process_focus(window.is_focused());
 
         let (x, y) = window.get_cursor_pos();
+
         input.process_cursor_position(Vector2::new(x as f32, y as f32));
 
         let mut window = Self {
@@ -142,6 +173,21 @@ impl Window {
         });
 
         Ok((window, events, gl))
+    }
+
+    fn create_shared_window(glfw: &mut Glfw, parent: &mut PWindow) -> EngineResult<PWindow> {
+        glfw.window_hint(glfw::WindowHint::Visible(false));
+
+        let result =
+            parent.create_shared(1, 1, "Iron Engine GPU Worker", glfw::WindowMode::Windowed);
+
+        glfw.window_hint(glfw::WindowHint::Visible(true));
+
+        let (window, _) = result.ok_or(EngineError::OpenGlContextCreation)?;
+
+        parent.make_current();
+
+        Ok(window)
     }
 
     fn initialize(&mut self) -> EngineResult<()> {
