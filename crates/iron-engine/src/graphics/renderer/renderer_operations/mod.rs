@@ -54,3 +54,5 @@ mod native_resources;
 mod asynchronous_uploads;
 
 mod profiling;
+
+mod synchronization;

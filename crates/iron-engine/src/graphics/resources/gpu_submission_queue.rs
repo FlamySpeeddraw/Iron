@@ -38,6 +38,15 @@ impl GpuSubmissionQueue {
         Ok(submission)
     }
 
+    pub(crate) fn wait(&self, gl: &glow::Context, submission: u64, timeout: i32) -> GpuFenceStatus {
+        if submission <= self.completed_submission {
+            return GpuFenceStatus::Signaled;
+        }
+        self.fences
+            .iter()
+            .find(|f| f.submission() == submission)
+            .map_or(GpuFenceStatus::Failed, |f| f.wait(gl, timeout))
+    }
     pub(crate) fn poll(&mut self, gl: &glow::Context) -> Result<u64, String> {
         while let Some(fence) = self.fences.front() {
             match fence.poll(gl) {

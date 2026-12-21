@@ -1,6 +1,9 @@
 use engine::{
-    Engine, EngineError, EngineResult, GpuBufferUploadKind, GpuUploadBatch, GpuUploadHandle,
-    GpuUploadRequest, GpuUploadUsage, ResourceBudget, Window, WindowConfig, WindowHandler,
+    Engine, EngineError, EngineResult, GpuBufferUploadKind, GpuQueue, GpuUploadBatch,
+    GpuUploadHandle, GpuUploadRequest, GpuUploadUsage, RenderExternalResource,
+    RenderExternalResources, RenderGpuExecutor, RenderGraph, RenderGraphCompiler,
+    RenderPassDescriptor, RenderResourceDescriptor, ResourceBudget, Window, WindowConfig,
+    WindowHandler,
 };
 
 const SAMPLE: &str = r#"#version 430 core
@@ -53,6 +56,15 @@ impl WindowHandler for Transfers {
         }
         batch.push(storage(stats.slot_bytes + 4, 255));
         let bytes = batch.byte_count().unwrap();
+        let semaphore = ctx.signal_gpu_semaphore()?;
+        ctx.wait_gpu_semaphore(semaphore, GpuQueue::Transfer)?;
+        assert!(
+            ctx.wait_gpu_semaphore(semaphore, GpuQueue::Graphics)
+                .is_err()
+        );
+        let unused = ctx.signal_gpu_semaphore()?;
+        ctx.discard_gpu_semaphore(unused)?;
+        assert!(ctx.discard_gpu_semaphore(unused).is_err());
         self.handles = ctx.submit_gpu_upload_batch(batch).map_err(|error| {
             eprintln!("{error}");
             EngineError::InvalidGraphicsResource
@@ -72,6 +84,7 @@ impl WindowHandler for Transfers {
         assert_eq!(stats.completed_groups, stats.submitted_groups);
         assert_eq!(stats.submitted_groups, 2 * stats.slots as u64 + 2);
         assert_eq!(stats.direct_commands, 1);
+        assert_eq!(stats.queue_waits, 1);
         assert_eq!(stats.staged_commands, self.handles.len() as u64 - 1);
         assert!(stats.slot_reuses >= stats.slots as u64);
         let mut resources = self
@@ -81,12 +94,77 @@ impl WindowHandler for Transfers {
         let output = resources.next().unwrap().shader_storage_buffer().unwrap();
         let texture = resources.next().unwrap().texture().unwrap();
         let compute = ctx.create_compute_shader(SAMPLE)?;
-        ctx.bind_shader_storage_buffer(output, 0)?;
-        ctx.bind_texture(texture, 0)?;
-        ctx.dispatch_compute(compute, 1, 1, 1)?;
-        ctx.buffer_update_barrier()?;
+        let mut graph = RenderGraph::new();
+        let buffer = graph
+            .add_resource(
+                "Sample",
+                RenderResourceDescriptor::shader_storage_buffer(16).external(),
+            )
+            .unwrap();
+        let image = graph
+            .add_resource(
+                "Source mip",
+                RenderResourceDescriptor::texture(
+                    engine::RenderResourceSize::absolute(4, 4),
+                    ctx.texture_format(texture)?,
+                )
+                .external(),
+            )
+            .unwrap();
+        let sample = graph
+            .add_pass(
+                RenderPassDescriptor::compute("Sample mip")
+                    .read(image)
+                    .write(buffer),
+            )
+            .unwrap();
+        graph
+            .add_pass(RenderPassDescriptor::transfer("Read pixels").read(buffer))
+            .unwrap();
+        let compiled = RenderGraphCompiler::new().compile(&graph).unwrap();
+        let mut external = RenderExternalResources::new();
+        external
+            .bind(
+                &graph,
+                buffer,
+                RenderExternalResource::ShaderStorageBuffer(output),
+            )
+            .unwrap();
+        external
+            .bind(&graph, image, RenderExternalResource::Texture(texture))
+            .unwrap();
+        let mut executor = RenderGpuExecutor::new();
         let mut pixels = [0; 16];
-        ctx.read_shader_storage_buffer(output, 0, &mut pixels)?;
+        executor
+            .execute(
+                &mut ctx,
+                &graph,
+                &compiled,
+                &external,
+                |ctx, pass, resources| {
+                    let id = resources.shader_storage_buffer(buffer)?;
+                    if pass.id() == sample {
+                        ctx.bind_shader_storage_buffer(id, 0)?;
+                        ctx.bind_texture(resources.texture(image)?, 0)?;
+                        ctx.dispatch_compute(compute, 1, 1, 1)?;
+                    } else {
+                        ctx.read_shader_storage_buffer(id, 0, &mut pixels)?;
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert_eq!(executor.executor().executed_passes(), 2);
+        executor.destroy(&mut ctx).unwrap();
+        let point = ctx.signal_gpu_fence()?;
+        if ctx.poll_gpu_fence(point)?.is_pending() {
+            assert!(ctx.wait_gpu_fence(point, 1_000_000_000)?.is_signaled());
+        }
+        assert!(ctx.poll_gpu_fence(point)?.is_signaled());
+        println!(
+            "Verified graphics-to-transfer wait, compute-to-readback barrier and fence {}",
+            point.submission()
+        );
         assert_eq!(
             pixels,
             [17u32, 89, 201, 255].map(u32::to_ne_bytes).as_flattened()

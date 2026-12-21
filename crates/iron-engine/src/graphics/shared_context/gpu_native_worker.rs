@@ -23,7 +23,14 @@ impl GpuNativeWorker {
                 break SharedContextError::UploadCancelled;
             }
             if let Some(slot) = ring.next_slot() {
-                queue.receive_group(&mut tasks, ring.len() == 0, SLOT_BYTES);
+                if let Some(sync) = queue.receive_group(&mut tasks, ring.len() == 0, SLOT_BYTES) {
+                    if let Err(error) = sync.wait(pool.gl) {
+                        break SharedContextError::SynchronizationFailed(error.to_string());
+                    }
+                    stats.queue_waits += 1;
+                    queue.publish(stats);
+                    continue;
+                }
                 if !tasks.is_empty() {
                     if tasks[0].request.byte_count() <= SLOT_BYTES
                         && std::mem::replace(&mut used[slot], true)

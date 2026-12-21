@@ -81,6 +81,9 @@ pub(crate) struct Renderer {
     instance_buffers: ResourceStorage<InstanceBuffer, InstanceBufferResource>,
     compute_shaders: ResourceStorage<ComputeShader, ComputeShaderResource>,
     compute_limits: ComputeLimits,
+    owner: RendererId,
+    semaphore_serial: u64,
+    semaphores: std::collections::HashMap<u64, crate::graphics::synchronization::NativeSemaphore>,
     deferred_resources: DeferredResourceQueue,
     heaps:
         ResourceStorage<crate::graphics::memory::GpuHeap, crate::graphics::memory::GpuHeapResource>,
@@ -150,6 +153,9 @@ impl Renderer {
             instance_buffers: ResourceStorage::new(owner, ResourceKind::InstanceBuffer),
             compute_shaders: ResourceStorage::new(owner, ResourceKind::ComputeShader),
             compute_limits,
+            owner,
+            semaphore_serial: 0,
+            semaphores: Default::default(),
             deferred_resources: DeferredResourceQueue::new(),
             heaps: ResourceStorage::new(owner, ResourceKind::GpuHeap),
             allocations: ResourceStorage::new(owner, ResourceKind::GpuAllocation),
@@ -391,6 +397,9 @@ impl Renderer {
         self.shader_cache.clear(&self.gl);
         self.profiler.shutdown(&self.gl);
         self.shutdown_shared_gpu_context();
+        for (_, sync) in self.semaphores.drain() {
+            sync.destroy(&self.gl)
+        }
         self.finish_deferred_resources();
 
         if let Some(camera) = self.camera_uniform_buffer.take()

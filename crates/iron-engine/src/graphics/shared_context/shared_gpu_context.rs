@@ -145,6 +145,12 @@ impl SharedGpuContext {
         self.queue.pending_bytes()
     }
 
+    pub(crate) fn enqueue_wait(
+        &self,
+        sync: crate::graphics::synchronization::NativeSemaphore,
+    ) -> Result<(), crate::graphics::synchronization::NativeSemaphore> {
+        self.queue.enqueue_wait(sync)
+    }
     fn stop_worker(&mut self) {
         self.queue.close();
 
@@ -154,6 +160,7 @@ impl SharedGpuContext {
     }
 
     fn discard_transfers(&self, gl: &glow::Context) {
+        self.queue.discard_waits(gl);
         while let Ok(Some(transfer)) = self.receiver.receive() {
             transfer.resource.destroy(gl);
 

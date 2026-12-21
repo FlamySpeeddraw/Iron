@@ -126,7 +126,7 @@ impl RenderGraphCompiler {
         let allocations = self.plan_allocations(graph, &intervals)?;
 
         Ok(CompiledRenderGraph::new(
-            graph.id(),
+            graph,
             graph.revision(),
             dependencies,
             execution_order,

@@ -1,5 +1,6 @@
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct GpuTransferStatistics {
+    pub queue_waits: u64,
     pub staging_bytes: u64,
     pub slot_bytes: usize,
     pub slots: usize,

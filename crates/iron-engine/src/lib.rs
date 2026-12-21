@@ -157,3 +157,5 @@ pub use profiling::{
     GpuProfilerStatistics, GpuSample, GpuTimerId, PerformanceHistory, PerformanceSnapshot,
     ProfileSample, ProfileScope, ProfileStatistics, ProfilerConfig, ResourcePerformanceMetrics,
 };
+
+pub use graphics::{GpuFencePoint, GpuQueue, GpuSemaphore, ResourceBarrier, ResourceState};

@@ -24,6 +24,7 @@ mod render_resource_interval;
 mod render_resource_kind;
 mod render_resource_lifetime;
 mod render_resource_size;
+mod synchronization;
 mod transient_resource_pool;
 
 pub use compiled_render_graph::CompiledRenderGraph;

@@ -1,3 +1,4 @@
+use crate::graphics::synchronization::NativeSemaphore;
 use std::{
     collections::VecDeque,
     sync::{Condvar, Mutex},
@@ -15,6 +16,7 @@ pub struct GpuUploadTask {
 #[derive(Default)]
 struct QueueState {
     tasks: VecDeque<GpuUploadTask>,
+    waits: VecDeque<(u64, NativeSemaphore)>,
     next_id: u64,
     closed: bool,
     statistics: super::GpuTransferStatistics,
@@ -141,20 +143,49 @@ impl GpuUploadQueue {
         self.state.lock().unwrap().statistics
     }
 
+    pub(super) fn enqueue_wait(&self, sync: NativeSemaphore) -> Result<(), NativeSemaphore> {
+        let mut state = self.state.lock().unwrap();
+        if state.closed {
+            return Err(sync);
+        }
+        let boundary = state.next_id;
+        state.waits.push_back((boundary, sync));
+        drop(state);
+        self.available.notify_one();
+        Ok(())
+    }
+    pub(super) fn discard_waits(&self, gl: &glow::Context) {
+        for (_, sync) in self.state.lock().unwrap().waits.drain(..) {
+            sync.destroy(gl)
+        }
+    }
     pub(crate) fn receive_group(
         &self,
         group: &mut Vec<GpuUploadTask>,
         wait: bool,
         capacity: usize,
-    ) {
+    ) -> Option<NativeSemaphore> {
         let mut state = self.state.lock().unwrap();
         let mut used = 0usize;
         loop {
             if group.is_empty() && wait {
                 state = self
                     .available
-                    .wait_while(state, |state| state.tasks.is_empty() && !state.closed)
+                    .wait_while(state, |state| {
+                        state.tasks.is_empty() && state.waits.is_empty() && !state.closed
+                    })
                     .unwrap();
+            }
+            if let Some((boundary, _)) = state.waits.front()
+                && state
+                    .tasks
+                    .front()
+                    .is_none_or(|t| t.handle.id().value() >= *boundary)
+            {
+                if group.is_empty() {
+                    return state.waits.pop_front().map(|(_, sync)| sync);
+                }
+                break;
             }
             let Some(task) = state.tasks.front() else {
                 break;
@@ -173,6 +204,7 @@ impl GpuUploadQueue {
                 used = offset + size;
             }
         }
+        None
     }
 
     pub fn receive(&self) -> Option<GpuUploadTask> {

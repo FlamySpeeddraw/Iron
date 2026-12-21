@@ -202,7 +202,9 @@ impl RenderGpuExecutor {
         );
         let pool = &self.pool;
 
-        self.executor.execute(graph, compiled, |index, pass| {
+        let external_aliases = external.has_aliases();
+        let mut wrote = false;
+        let result = self.executor.execute(graph, compiled, |index, pass| {
             let resources = RenderGpuPassResources {
                 compiled,
                 pool,
@@ -212,17 +214,26 @@ impl RenderGpuExecutor {
             };
 
             ctx.profile_render_pass(pass.name(), |ctx| {
+                ctx.resource_barriers(
+                    compiled
+                        .pass_barriers(index)
+                        .ok_or(RenderGraphError::InvalidAllocation)?,
+                )?;
+                wrote |= pass.accesses().iter().any(|a| a.is_write());
                 let result = execute_pass(ctx, pass, &resources);
-
-                let barrier = if pass.accesses().iter().any(|access| access.is_write()) {
-                    ctx.all_memory_barriers().map_err(RenderGraphError::from)
+                if external_aliases && pass.writes().any(|id| external.get(id).is_some()) {
+                    result.and(ctx.all_memory_barriers().map_err(RenderGraphError::from))
                 } else {
-                    Ok(())
-                };
-
-                result.and(barrier)
+                    result
+                }
             })
-        })
+        });
+        let visibility = if wrote {
+            ctx.all_memory_barriers().map_err(RenderGraphError::from)
+        } else {
+            Ok(())
+        };
+        result.and(visibility)
     }
 
     pub fn destroy(&mut self, ctx: &mut RenderContext<'_>) -> RenderGraphResult<()> {

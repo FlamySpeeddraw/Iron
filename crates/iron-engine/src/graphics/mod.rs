@@ -152,3 +152,6 @@ pub use shared_context::{
 };
 
 pub use shared_context::GpuUploadedResource;
+
+mod synchronization;
+pub use synchronization::{GpuFencePoint, GpuQueue, GpuSemaphore, ResourceBarrier, ResourceState};

@@ -320,3 +320,82 @@ fn pool_reuses_allocations() {
 
     assert!(pool.is_empty());
 }
+
+#[test]
+fn synchronization_tracks_physical_aliases() {
+    use crate::ResourceState::*;
+    let mut graph = RenderGraph::new();
+    let a = create_resource(&mut graph, "A");
+    let b = create_resource(&mut graph, "B");
+    for pass in [
+        RenderPassDescriptor::transfer("Upload").write(a),
+        RenderPassDescriptor::graphics("Consume").read(a),
+        RenderPassDescriptor::transfer("Overwrite").write(b),
+    ] {
+        graph.add_pass(pass).unwrap();
+    }
+    let compiled = RenderGraphCompiler::new().compile(&graph).unwrap();
+    assert_eq!(compiled.allocation_count(), 1);
+    assert_eq!(compiled.pass_barriers(0).unwrap()[0].before, Undefined);
+    assert_eq!(
+        compiled.pass_barriers(1).unwrap()[0],
+        crate::ResourceBarrier::new(BufferCopyWrite, UniformRead)
+    );
+    assert_eq!(
+        compiled.pass_barriers(2).unwrap()[0],
+        crate::ResourceBarrier::new(UniformRead, BufferCopyWrite)
+    );
+    assert!(compiled.pass_barriers(3).is_none());
+}
+#[test]
+fn compute_visibility_follows_consumer_access() {
+    use crate::ResourceState::*;
+    let mut graph = RenderGraph::new();
+    let a = graph
+        .add_resource(
+            "Output",
+            RenderResourceDescriptor::shader_storage_buffer(64),
+        )
+        .unwrap();
+    for pass in [
+        RenderPassDescriptor::compute("Produce").write(a),
+        RenderPassDescriptor::graphics("Read").read(a),
+        RenderPassDescriptor::graphics("Read again").read(a),
+        RenderPassDescriptor::transfer("Download").read(a),
+    ] {
+        graph.add_pass(pass).unwrap();
+    }
+    let compiled = RenderGraphCompiler::new().compile(&graph).unwrap();
+    assert_eq!(
+        compiled.pass_barriers(1).unwrap()[0],
+        crate::ResourceBarrier::new(StorageWrite, StorageRead)
+    );
+    assert!(!compiled.pass_barriers(2).unwrap()[0].requires_ordering());
+    assert_eq!(
+        compiled.pass_barriers(3).unwrap()[0],
+        crate::ResourceBarrier::new(StorageWrite, BufferCopyRead)
+    );
+}
+
+#[test]
+fn external_aliases_follow_rebinding() {
+    use crate::graphics::resources::{RendererId, ResourceKind, ResourceStorage};
+    let mut storage = ResourceStorage::new(RendererId::new(), ResourceKind::ShaderStorageBuffer);
+    let mut graph = RenderGraph::new();
+    let descriptor = RenderResourceDescriptor::shader_storage_buffer(16).external();
+    let a = graph.add_resource("A", descriptor).unwrap();
+    let b = graph.add_resource("B", descriptor).unwrap();
+    let mut external = RenderExternalResources::new();
+    let shared = RenderExternalResource::ShaderStorageBuffer(storage.insert(()));
+    external.bind(&graph, a, shared).unwrap();
+    external.bind(&graph, b, shared).unwrap();
+    assert!(external.has_aliases());
+    external
+        .bind(
+            &graph,
+            b,
+            RenderExternalResource::ShaderStorageBuffer(storage.insert(())),
+        )
+        .unwrap();
+    assert!(!external.has_aliases());
+}

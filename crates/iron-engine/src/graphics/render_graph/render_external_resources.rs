@@ -70,6 +70,30 @@ impl<'a> RenderExternalResources<'a> {
         Ok(())
     }
 
+    pub(super) fn has_aliases(&self) -> bool {
+        for (index, left) in self.resources.values().enumerate() {
+            if self
+                .resources
+                .values()
+                .skip(index + 1)
+                .any(|right| match (*left, *right) {
+                    (
+                        RenderExternalResource::UniformBuffer(a),
+                        RenderExternalResource::UniformBuffer(b),
+                    ) => a == b,
+                    (
+                        RenderExternalResource::ShaderStorageBuffer(a),
+                        RenderExternalResource::ShaderStorageBuffer(b),
+                    ) => a == b,
+                    _ => left.texture().is_some_and(|id| right.texture() == Some(id)),
+                })
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     pub fn get(&self, id: RenderResourceId) -> Option<RenderExternalResource<'a>> {
         self.resources.get(&id).copied()
     }

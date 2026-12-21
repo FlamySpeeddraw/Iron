@@ -54,3 +54,5 @@ mod resource_diagnostics;
 mod asynchronous_uploads;
 
 mod profiling;
+
+mod synchronization;

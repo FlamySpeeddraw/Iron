@@ -34,6 +34,17 @@ impl DeferredResourceQueue {
         self.registered.contains(&resource)
     }
 
+    pub(crate) fn signal(&mut self, gl: &glow::Context) -> Result<u64, String> {
+        self.submissions.submit(gl)
+    }
+    pub(crate) fn wait(
+        &self,
+        gl: &glow::Context,
+        submission: u64,
+        timeout: i32,
+    ) -> super::GpuFenceStatus {
+        self.submissions.wait(gl, submission, timeout)
+    }
     pub(crate) fn retire(
         &mut self,
         gl: &glow::Context,

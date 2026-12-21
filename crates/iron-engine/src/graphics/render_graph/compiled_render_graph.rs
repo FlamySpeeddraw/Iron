@@ -7,6 +7,7 @@ use super::{
 
 #[derive(Debug)]
 pub struct CompiledRenderGraph {
+    pub(super) transitions: Vec<Vec<crate::ResourceBarrier>>,
     graph: RenderGraphId,
     revision: u64,
     dependencies: RenderDependencyGraph,
@@ -17,21 +18,24 @@ pub struct CompiledRenderGraph {
 
 impl CompiledRenderGraph {
     pub(crate) fn new(
-        graph: RenderGraphId,
+        source: &RenderGraph,
         revision: u64,
         dependencies: RenderDependencyGraph,
         execution_order: Vec<RenderPassId>,
         intervals: BTreeMap<RenderResourceId, RenderResourceInterval>,
         allocations: Vec<RenderResourceAllocation>,
     ) -> Self {
-        Self {
-            graph,
+        let mut compiled = Self {
+            transitions: Vec::new(),
+            graph: source.id(),
             revision,
             dependencies,
             execution_order,
             intervals,
             allocations,
-        }
+        };
+        compiled.plan_transitions(source);
+        compiled
     }
 
     pub const fn graph(&self) -> RenderGraphId {
