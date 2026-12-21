@@ -125,7 +125,7 @@ impl Renderer {
             return Ok(());
         }
 
-        self.bind_shader(shader)?;
+        self.bind_draw_pipeline(shader)?;
         self.check_gl_error()?;
 
         let (previous_array, previous_buffer) = unsafe {
@@ -243,7 +243,7 @@ impl Renderer {
             return Ok(());
         }
 
-        self.bind_shader(shader)?;
+        self.bind_draw_pipeline(shader)?;
         self.check_gl_error()?;
 
         let previous = unsafe {

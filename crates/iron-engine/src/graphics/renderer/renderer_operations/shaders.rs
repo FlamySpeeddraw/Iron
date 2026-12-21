@@ -62,6 +62,7 @@ impl Renderer {
 
         self.check_gl_error()?;
 
+        self.pipelines.forget_binding();
         shader.bind(&self.gl);
 
         self.check_gl_error()?;
@@ -82,6 +83,7 @@ impl Renderer {
         }
 
         self.profiler.record_shader_change();
+        self.pipelines.forget_binding();
         self.active_shader = None;
     }
 
@@ -103,6 +105,7 @@ impl Renderer {
             self.unbind_shader();
         }
 
+        self.pipelines.invalidate_shader(id);
         shader.destroy(&self.gl);
         self.profiler.record_resource_destruction();
 
@@ -208,6 +211,7 @@ impl Renderer {
             .expect("Shader disappeared during reload");
 
         shader.replace_program(replacement, &self.gl);
+        self.pipelines.invalidate_shader(id);
         self.profiler.record_resource_creation();
         self.profiler.record_resource_destruction();
 

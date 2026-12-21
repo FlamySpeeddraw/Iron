@@ -1,4 +1,7 @@
-use engine::{EngineResult, RenderContext, ShaderVariant};
+use engine::{
+    BlendMode, CullMode, EngineError, EngineResult, PipelineDescriptor, RenderContext, RenderState,
+    ShaderId, ShaderVariant,
+};
 use std::path::Path;
 
 pub(super) fn verify_reload(ctx: &mut RenderContext<'_>, vertex: &Path) -> EngineResult<()> {
@@ -37,8 +40,19 @@ void main() { color = tint(); }
     let id = ctx.create_shader_variant_from_files(vertex, &fragment, &variant)?;
     assert!(ctx.has_uniform(id, "first")?);
     let initial = ctx.shader_cache_statistics();
+    let descriptor = PipelineDescriptor::new(id, RenderState::default());
+    let original = ctx.get_or_create_pipeline(descriptor)?;
+    ctx.bind_pipeline(original)?;
     write_tint("second");
     ctx.reload_shader(id)?;
+    assert!(ctx.active_pipeline().is_none());
+    assert!(matches!(
+        ctx.bind_pipeline(original),
+        Err(EngineError::InvalidGraphicsResource)
+    ));
+    let replacement = ctx.get_or_create_pipeline(descriptor)?;
+    assert_ne!(replacement, original);
+    ctx.bind_pipeline(replacement)?;
     let changed = ctx.shader_cache_statistics();
     assert_eq!(changed.hits, initial.hits + 1);
     assert_eq!(changed.misses, initial.misses + 1);
@@ -46,8 +60,12 @@ void main() { color = tint(); }
     assert!(ctx.has_uniform(id, "second")?);
     std::fs::remove_file(include).unwrap();
     assert!(ctx.reload_shader(id).is_err());
+    assert_eq!(ctx.active_pipeline(), Some(replacement));
+    assert_eq!(ctx.pipeline_descriptor(replacement)?, descriptor);
     ctx.set_uniform_float(id, "second", 0.5)?;
     ctx.delete_shader(id)?;
+    assert!(ctx.bind_pipeline(replacement).is_err());
+    assert!(ctx.get_or_create_pipeline(descriptor).is_err());
     std::fs::remove_file(fragment).unwrap();
     std::fs::remove_dir(dir).unwrap();
     println!("Verified include reload and recovery");
@@ -92,5 +110,55 @@ void main() { result = FACTOR * 7u; }
     assert!(stats.evictions > 0);
     ctx.clear_shader_cache();
     assert_eq!(ctx.shader_cache_statistics().entries, 0);
+    Ok(())
+}
+
+pub(super) fn verify_pipelines(
+    ctx: &mut RenderContext<'_>,
+    shader: ShaderId,
+    other: ShaderId,
+) -> EngineResult<()> {
+    let state = RenderState {
+        blend_mode: BlendMode::Alpha,
+        cull_mode: CullMode::Back,
+        ..Default::default()
+    };
+    let descriptor = PipelineDescriptor::new(shader, state);
+    let alpha = ctx.get_or_create_pipeline(descriptor)?;
+    assert_eq!(alpha, ctx.get_or_create_pipeline(descriptor)?);
+    let additive = ctx.get_or_create_pipeline(PipelineDescriptor::new(
+        shader,
+        RenderState {
+            blend_mode: BlendMode::Additive,
+            cull_mode: CullMode::Front,
+            ..state
+        },
+    ))?;
+    assert_ne!(alpha, additive);
+    ctx.bind_pipeline(alpha)?;
+    ctx.bind_pipeline(alpha)?;
+    ctx.bind_pipeline(additive)?;
+    assert_eq!(ctx.render_state().blend_mode, BlendMode::Additive);
+    ctx.set_render_state(state);
+    assert_eq!(ctx.active_pipeline(), None);
+    ctx.bind_pipeline(alpha)?;
+    ctx.bind_shader(other)?;
+    assert_eq!(ctx.active_pipeline(), None);
+    let material = ctx.create_material(shader)?;
+    ctx.set_material_render_state(material, state)?;
+    ctx.apply_material(material)?;
+    assert_eq!(ctx.active_pipeline(), Some(alpha));
+    ctx.apply_material(material)?;
+    ctx.delete_material(material)?;
+    ctx.invalidate_pipeline(alpha)?;
+    assert_eq!(ctx.active_pipeline(), None);
+    assert!(ctx.bind_pipeline(alpha).is_err());
+    ctx.bind_pipeline(additive)?;
+    ctx.unbind_shader();
+    assert_eq!(ctx.active_pipeline(), None);
+    ctx.reset_render_state();
+    ctx.clear_pipeline_cache();
+    assert!(ctx.pipeline_descriptor(additive).is_err());
+    assert_eq!(ctx.pipeline_cache_statistics().entries, 0);
     Ok(())
 }

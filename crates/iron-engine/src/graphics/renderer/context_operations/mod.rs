@@ -1,3 +1,4 @@
+mod pipelines;
 mod shaders;
 mod uniforms;
 

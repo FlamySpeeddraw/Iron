@@ -16,6 +16,7 @@ pub enum ResourceKind {
     Model,
     Framebuffer,
     Renderbuffer,
+    Pipeline,
 }
 
 impl ResourceKind {
@@ -37,6 +38,7 @@ impl ResourceKind {
             Self::Model => "Model",
             Self::Framebuffer => "Framebuffer",
             Self::Renderbuffer => "Renderbuffer",
+            Self::Pipeline => "Pipeline",
         }
     }
 

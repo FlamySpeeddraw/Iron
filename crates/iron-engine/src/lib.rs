@@ -20,6 +20,7 @@ pub use graphics::{
 };
 
 pub use graphics::ResourceId;
+pub use graphics::{PipelineCacheStatistics, PipelineDescriptor, PipelineId};
 
 pub use graphics::{BufferUsage, ShaderStorageBufferId, UniformBufferId, VertexBufferId};
 

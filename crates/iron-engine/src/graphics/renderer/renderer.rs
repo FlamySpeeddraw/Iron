@@ -50,6 +50,7 @@ pub(crate) struct Renderer {
     clear_color: [f32; 4],
     render_state: RenderState,
     shader_cache: crate::graphics::shaders::ShaderCache,
+    pub(super) pipelines: crate::graphics::pipelines::PipelineCache,
     active_shader: Option<ShaderId>,
     shaders: ResourceStorage<Shader, ShaderResource>,
     vertex_buffers: ResourceStorage<VertexBuffer, VertexBufferResource>,
@@ -117,6 +118,7 @@ impl Renderer {
             meshes: ResourceStorage::new(owner, ResourceKind::Mesh),
             render_state,
             shader_cache: Default::default(),
+            pipelines: crate::graphics::pipelines::PipelineCache::new(owner),
             active_shader: None,
             uniform_buffers: ResourceStorage::new(owner, ResourceKind::UniformBuffer),
             uniform_buffer_bindings: HashMap::new(),
@@ -378,6 +380,7 @@ impl Renderer {
     }
 
     pub(crate) fn shutdown(&mut self) {
+        self.pipelines.clear();
         self.shader_cache.clear(&self.gl);
         self.profiler.shutdown(&self.gl);
         self.shutdown_shared_gpu_context();
@@ -522,6 +525,7 @@ impl Renderer {
             return;
         }
 
+        self.pipelines.forget_binding();
         state.apply(&self.gl, Some(&self.render_state));
         self.profiler.record_render_state_change();
         self.render_state = state;
@@ -589,8 +593,7 @@ impl Renderer {
             }
         }
 
-        self.bind_shader(shader_id)?;
-        self.set_render_state(state);
+        self.bind_pipeline_descriptor(crate::PipelineDescriptor::new(shader_id, state))?;
 
         for (name, value) in uniforms {
             self.set_uniform(shader_id, &name, value)?;

@@ -1,6 +1,6 @@
 use engine::{
-    Engine, EngineError, EngineResult, FullscreenTriangle, Key, ShaderId, ShaderPermutations,
-    Window, WindowConfig, WindowHandler,
+    Engine, EngineError, EngineResult, FullscreenTriangle, Key, PipelineDescriptor, RenderState,
+    ShaderId, ShaderPermutations, Window, WindowConfig, WindowHandler,
 };
 use std::path::Path;
 
@@ -49,12 +49,37 @@ impl WindowHandler for Variants {
         if self.verify {
             verification::verify_reload(&mut ctx, &vertex)?;
             verification::verify_cache(&mut ctx)?;
+            verification::verify_pipelines(&mut ctx, self.shaders[0], self.shaders[1])?;
+            ctx.configure_profiler(engine::ProfilerConfig {
+                enabled: true,
+                ..Default::default()
+            })
+            .map_err(|error| {
+                eprintln!("{error}");
+                EngineError::InvalidGraphicsResource
+            })?;
         }
         Ok(())
     }
 
     fn on_render(&mut self, window: &mut Window, dt: f32) -> EngineResult<()> {
-        if window.input().is_key_pressed(Key::Escape) || (self.verify && self.frames == 60) {
+        if self.verify && self.frames == 60 {
+            let ctx = window.render_context();
+            let stats = ctx.pipeline_cache_statistics();
+            let snapshot = ctx.performance_snapshot().unwrap();
+            assert_eq!(stats.entries, 4);
+            assert_eq!(stats.misses, 4);
+            assert_eq!(stats.hits, 236);
+            assert_eq!(stats.bindings, 240);
+            assert_eq!(stats.skipped_bindings, 240);
+            assert_eq!(snapshot.drawing.shader_changes(), 4);
+            assert_eq!(snapshot.drawing.render_state_changes(), 0);
+            assert_eq!(snapshot.drawing.draw_calls(), 4);
+            println!("Pipeline cache: {stats:?}");
+        }
+        if (!self.verify && window.input().is_key_pressed(Key::Escape))
+            || (self.verify && self.frames == 60)
+        {
             window.close();
             return Ok(());
         }
@@ -74,9 +99,12 @@ impl WindowHandler for Variants {
             let width = (x + 1) * w / 2 - x * w / 2;
             let height = (y + 1) * h / 2 - y * h / 2;
             ctx.set_viewport(x * w / 2, y * h / 2, width, height)?;
+            let pipeline =
+                ctx.get_or_create_pipeline(PipelineDescriptor::new(id, RenderState::default()))?;
+            ctx.bind_pipeline(pipeline)?;
             ctx.set_uniform_float(id, "time", self.time)?;
             ctx.set_uniform_float(id, "aspect", width as f32 / height as f32)?;
-            triangle.draw(&mut ctx, id)?;
+            ctx.draw_mesh_with_pipeline(triangle.mesh()?, pipeline)?;
         }
         ctx.reset_viewport()?;
         self.frames += 1;
@@ -97,6 +125,8 @@ impl WindowHandler for Variants {
         }
         if self.verify {
             assert_eq!(ctx.resource_statistics().live_resources, 0);
+            assert_eq!(ctx.pipeline_cache_statistics().entries, 0);
+            assert_eq!(ctx.active_pipeline(), None);
             println!("Rendered {} frames with four variants", self.frames);
         }
     }

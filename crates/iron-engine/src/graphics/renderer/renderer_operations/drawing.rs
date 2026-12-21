@@ -19,7 +19,7 @@ impl Renderer {
     ) -> EngineResult<()> {
         self.validate_uniform_blocks(shader_id)?;
 
-        self.bind_shader(shader_id)?;
+        self.bind_draw_pipeline(shader_id)?;
 
         let array = self
             .vertex_arrays
@@ -43,8 +43,23 @@ impl Renderer {
 
     pub(crate) fn draw_mesh(&mut self, mesh_id: MeshId, shader_id: ShaderId) -> EngineResult<()> {
         self.validate_uniform_blocks(shader_id)?;
-        self.bind_shader(shader_id)?;
+        self.bind_draw_pipeline(shader_id)?;
 
+        self.draw_bound_mesh(mesh_id)
+    }
+
+    pub(crate) fn draw_mesh_with_pipeline(
+        &mut self,
+        mesh_id: MeshId,
+        pipeline: crate::PipelineId,
+    ) -> EngineResult<()> {
+        let descriptor = self.pipeline_descriptor(pipeline)?;
+        self.validate_uniform_blocks(descriptor.shader)?;
+        self.bind_pipeline(pipeline)?;
+        self.draw_bound_mesh(mesh_id)
+    }
+
+    fn draw_bound_mesh(&mut self, mesh_id: MeshId) -> EngineResult<()> {
         let mesh = self
             .meshes
             .get(mesh_id)

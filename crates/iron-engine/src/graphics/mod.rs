@@ -12,6 +12,7 @@ pub mod lighting;
 pub mod materials;
 pub mod models;
 pub mod pbr;
+pub mod pipelines;
 pub mod post_processing;
 pub mod render_graph;
 pub mod render_queue;
@@ -36,6 +37,7 @@ pub use renderer::{
     OpenGlVersion, PolygonMode, RenderContext, RenderState,
 };
 
+pub use pipelines::{PipelineCacheStatistics, PipelineDescriptor, PipelineId, PipelineResource};
 pub use resources::ResourceId;
 
 pub use buffers::{

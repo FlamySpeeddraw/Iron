@@ -1,6 +1,6 @@
 use glow::HasContext;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PolygonMode {
     Fill,
     Line,
@@ -17,7 +17,7 @@ impl PolygonMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CullMode {
     None,
     Front,
@@ -36,7 +36,7 @@ impl CullMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FrontFace {
     Clockwise,
     CounterClockwise,
@@ -51,7 +51,7 @@ impl FrontFace {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DepthFunction {
     Never,
     Less,
@@ -78,7 +78,7 @@ impl DepthFunction {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BlendMode {
     Disabled,
     Alpha,
@@ -86,7 +86,7 @@ pub enum BlendMode {
     Multiply,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RenderState {
     pub polygon_mode: PolygonMode,
     pub cull_mode: CullMode,
@@ -121,7 +121,9 @@ impl RenderState {
             if previous.map(|s| s.cull_mode) != Some(self.cull_mode) {
                 match self.cull_mode.to_gl() {
                     Some(mode) => {
-                        gl.enable(glow::CULL_FACE);
+                        if previous.is_none_or(|s| s.cull_mode == CullMode::None) {
+                            gl.enable(glow::CULL_FACE);
+                        }
                         gl.cull_face(mode);
                     }
 
@@ -150,12 +152,12 @@ impl RenderState {
             }
 
             if previous.map(|s| s.blend_mode) != Some(self.blend_mode) {
-                self.apply_blending(gl);
+                self.apply_blending(gl, previous);
             }
         }
     }
 
-    fn apply_blending(&self, gl: &glow::Context) {
+    fn apply_blending(&self, gl: &glow::Context, previous: Option<&Self>) {
         unsafe {
             if self.blend_mode == BlendMode::Disabled {
                 gl.disable(glow::BLEND);
@@ -163,8 +165,10 @@ impl RenderState {
                 return;
             }
 
-            gl.enable(glow::BLEND);
-            gl.blend_equation(glow::FUNC_ADD);
+            if previous.is_none_or(|s| s.blend_mode == BlendMode::Disabled) {
+                gl.enable(glow::BLEND);
+                gl.blend_equation(glow::FUNC_ADD);
+            }
 
             match self.blend_mode {
                 BlendMode::Disabled => {}
