@@ -13,6 +13,7 @@ pub mod materials;
 pub mod models;
 pub mod pbr;
 pub mod post_processing;
+pub mod render_graph;
 pub mod render_queue;
 pub mod render_targets;
 pub mod renderer;
@@ -23,6 +24,8 @@ pub mod shadows;
 pub mod skybox;
 pub mod textures;
 pub mod viewport;
+pub use bloom::GraphBloom;
+pub use hdr::GraphToneMapping;
 
 pub(crate) use renderer::Renderer;
 
@@ -108,3 +111,15 @@ pub use render_queue::{
     AutomaticInstancing, RenderBatch, RenderBatcher, RenderCommand, RenderPhase, RenderQueue,
     RenderQueueExecutor, RenderQueueStats, RenderSortKey, RenderSortMode,
 };
+
+pub use render_graph::{
+    CompiledRenderGraph, RenderAccessMode, RenderDependencyGraph, RenderExternalResource,
+    RenderExternalResources, RenderGpuExecutor, RenderGpuPassResources, RenderGpuResourcePool,
+    RenderGraph, RenderGraphCompiler, RenderGraphError, RenderGraphExecutor, RenderGraphId,
+    RenderGraphResult, RenderPass, RenderPassDescriptor, RenderPassId, RenderPassKind,
+    RenderPhysicalResource, RenderResource, RenderResourceAccess, RenderResourceAllocation,
+    RenderResourceDescriptor, RenderResourceId, RenderResourceInterval, RenderResourceKind,
+    RenderResourceLifetime, RenderResourceSize, TransientResourcePool,
+};
+
+pub use render_graph::HdrRenderGraph;

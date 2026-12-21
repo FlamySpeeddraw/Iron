@@ -47,6 +47,12 @@ struct CachedModel {
     parts: Vec<CachedModelPart>,
 }
 
+pub(super) struct SceneRenderFrame {
+    camera: Camera,
+    lights: SceneLights,
+    shadows_enabled: bool,
+}
+
 pub struct SceneRenderer;
 
 impl SceneRenderer {
@@ -63,6 +69,18 @@ impl SceneRenderer {
         ctx: &mut RenderContext<'_>,
         hdr_output: bool,
     ) -> EngineResult<()> {
+        let frame = Self::prepare_frame(scene, ctx)?;
+
+        Self::execute_shadow_pass(scene, ctx, &frame)?;
+        Self::execute_camera_pass(ctx, &frame)?;
+        Self::execute_lighting_pass(scene, ctx, &frame, hdr_output)?;
+        Self::execute_skybox_pass(scene, ctx, &frame)
+    }
+
+    pub(super) fn prepare_frame(
+        scene: &mut Scene,
+        ctx: &RenderContext<'_>,
+    ) -> EngineResult<SceneRenderFrame> {
         scene.set_culling_stats(CullingStats::new());
         scene.set_render_queue_stats(Default::default());
 
@@ -74,24 +92,63 @@ impl SceneRenderer {
 
         let shadows_enabled = scene.has_shadows() && lights.directional.intensity > 0.0;
 
-        if shadows_enabled {
-            let target = scene.shadow_target();
+        Ok(SceneRenderFrame {
+            camera,
+            lights,
+            shadows_enabled,
+        })
+    }
 
-            let shadow_map = scene
-                .shadow_map_mut()
-                .ok_or(EngineError::ShadowMapDestroyed)?;
-
-            shadow_map.update(lights.directional.direction, target)?;
-
-            Self::render_shadow_pass(scene, ctx)?;
+    pub(super) fn execute_shadow_pass(
+        scene: &mut Scene,
+        ctx: &mut RenderContext<'_>,
+        frame: &SceneRenderFrame,
+    ) -> EngineResult<()> {
+        if !frame.shadows_enabled {
+            return Ok(());
         }
 
-        ctx.update_camera_uniform_buffer(&camera)?;
+        let target = scene.shadow_target();
 
-        Self::render_lighting_pass(scene, ctx, &camera, &lights, shadows_enabled, hdr_output)?;
+        let shadow_map = scene
+            .shadow_map_mut()
+            .ok_or(EngineError::ShadowMapDestroyed)?;
 
+        shadow_map.update(frame.lights.directional.direction, target)?;
+
+        Self::render_shadow_pass(scene, ctx)
+    }
+
+    pub(super) fn execute_camera_pass(
+        ctx: &mut RenderContext<'_>,
+        frame: &SceneRenderFrame,
+    ) -> EngineResult<()> {
+        ctx.update_camera_uniform_buffer(&frame.camera)
+    }
+
+    pub(super) fn execute_lighting_pass(
+        scene: &mut Scene,
+        ctx: &mut RenderContext<'_>,
+        frame: &SceneRenderFrame,
+        hdr_output: bool,
+    ) -> EngineResult<()> {
+        Self::render_lighting_pass(
+            scene,
+            ctx,
+            &frame.camera,
+            &frame.lights,
+            frame.shadows_enabled,
+            hdr_output,
+        )
+    }
+
+    pub(super) fn execute_skybox_pass(
+        scene: &Scene,
+        ctx: &mut RenderContext<'_>,
+        frame: &SceneRenderFrame,
+    ) -> EngineResult<()> {
         if let Some(skybox) = scene.skybox() {
-            skybox.render(ctx, &camera)?;
+            skybox.render(ctx, &frame.camera)?;
         }
 
         Ok(())

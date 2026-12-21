@@ -97,3 +97,20 @@ pub use graphics::render_queue::{
     AutomaticInstancing, RenderBatch, RenderBatcher, RenderCommand, RenderPhase, RenderQueue,
     RenderQueueExecutor, RenderQueueStats, RenderSortKey, RenderSortMode,
 };
+
+pub use graphics::render_graph::{
+    CompiledRenderGraph, RenderAccessMode, RenderDependencyGraph, RenderExternalResource,
+    RenderExternalResources, RenderGpuExecutor, RenderGpuPassResources, RenderGpuResourcePool,
+    RenderGraph, RenderGraphCompiler, RenderGraphError, RenderGraphExecutor, RenderGraphId,
+    RenderGraphResult, RenderPass, RenderPassDescriptor, RenderPassId, RenderPassKind,
+    RenderPhysicalResource, RenderResource, RenderResourceAccess, RenderResourceAllocation,
+    RenderResourceDescriptor, RenderResourceId, RenderResourceInterval, RenderResourceKind,
+    RenderResourceLifetime, RenderResourceSize, TransientResourcePool,
+};
+
+pub use scene::SceneRenderGraph;
+
+pub use graphics::bloom::GraphBloom;
+pub use graphics::hdr::GraphToneMapping;
+
+pub use graphics::render_graph::HdrRenderGraph;

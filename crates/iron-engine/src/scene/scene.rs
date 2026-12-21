@@ -522,6 +522,41 @@ impl Scene {
         })
     }
 
+    pub fn render_with_graph(
+        &mut self,
+        ctx: &mut RenderContext<'_>,
+        graph: &mut crate::SceneRenderGraph,
+    ) -> crate::RenderGraphResult<()> {
+        graph.render(self, ctx)
+    }
+
+    pub fn render_with_graph_hdr(
+        &mut self,
+        ctx: &mut RenderContext<'_>,
+        graph: &mut crate::SceneRenderGraph,
+        pipeline: &mut crate::HdrPipeline,
+    ) -> crate::RenderGraphResult<()> {
+        graph.render_with_hdr(self, ctx, pipeline)
+    }
+
+    pub fn render_with_graph_bloom(
+        &mut self,
+        ctx: &mut RenderContext<'_>,
+        graph: &mut crate::SceneRenderGraph,
+        pipeline: &mut crate::HdrPipeline,
+        bloom: &mut crate::Bloom,
+    ) -> crate::RenderGraphResult<()> {
+        graph.render_with_bloom(self, ctx, pipeline, bloom)
+    }
+
+    pub fn render_with_hdr_graph(
+        &mut self,
+        ctx: &mut RenderContext<'_>,
+        graph: &mut crate::HdrRenderGraph,
+    ) -> crate::RenderGraphResult<()> {
+        graph.render(ctx, |ctx| super::SceneRenderer::render_hdr(self, ctx))
+    }
+
     pub fn render_views(
         &mut self,
         ctx: &mut RenderContext<'_>,
