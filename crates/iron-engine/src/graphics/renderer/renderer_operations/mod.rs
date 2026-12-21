@@ -38,3 +38,11 @@ mod compute;
 mod pbr;
 
 mod images;
+
+mod deferred_resources;
+
+mod resource_budget;
+
+mod resource_metadata;
+
+mod resource_diagnostics;

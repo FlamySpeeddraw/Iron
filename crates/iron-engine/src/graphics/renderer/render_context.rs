@@ -30,6 +30,71 @@ impl<'a> RenderContext<'a> {
         );
     }
 
+    pub fn set_texture_label(
+        &mut self,
+        id: crate::TextureId,
+        label: impl Into<String>,
+    ) -> crate::EngineResult<()> {
+        self.renderer.set_texture_label(id, label.into())
+    }
+
+    pub fn texture_label(&self, id: crate::TextureId) -> Option<&str> {
+        self.renderer.texture_label(id)
+    }
+
+    pub fn set_shader_label(
+        &mut self,
+        id: crate::ShaderId,
+        label: impl Into<String>,
+    ) -> crate::EngineResult<()> {
+        self.renderer.set_shader_label(id, label.into())
+    }
+
+    pub fn shader_label(&self, id: crate::ShaderId) -> Option<&str> {
+        self.renderer.shader_label(id)
+    }
+
+    pub fn set_mesh_label(
+        &mut self,
+        id: crate::MeshId,
+        label: impl Into<String>,
+    ) -> crate::EngineResult<()> {
+        self.renderer.set_mesh_label(id, label.into())
+    }
+
+    pub fn mesh_label(&self, id: crate::MeshId) -> Option<&str> {
+        self.renderer.mesh_label(id)
+    }
+
+    pub fn set_uniform_buffer_label(
+        &mut self,
+        id: crate::UniformBufferId,
+        label: impl Into<String>,
+    ) -> crate::EngineResult<()> {
+        self.renderer.set_uniform_buffer_label(id, label.into())
+    }
+
+    pub fn uniform_buffer_label(&self, id: crate::UniformBufferId) -> Option<&str> {
+        self.renderer.uniform_buffer_label(id)
+    }
+
+    pub fn set_shader_storage_buffer_label(
+        &mut self,
+        id: crate::ShaderStorageBufferId,
+        label: impl Into<String>,
+    ) -> crate::EngineResult<()> {
+        self.renderer
+            .set_shader_storage_buffer_label(id, label.into())
+    }
+
+    pub fn shader_storage_buffer_label(&self, id: crate::ShaderStorageBufferId) -> Option<&str> {
+        self.renderer.shader_storage_buffer_label(id)
+    }
+
+    pub fn resource_statistics(&self) -> crate::ResourceStatistics {
+        self.renderer.resource_statistics()
+    }
+
     pub fn set_clear_color(&mut self, r: f32, g: f32, b: f32, a: f32) {
         self.renderer.set_clear_color(r, g, b, a);
     }

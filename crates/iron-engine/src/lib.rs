@@ -114,3 +114,13 @@ pub use graphics::bloom::GraphBloom;
 pub use graphics::hdr::GraphToneMapping;
 
 pub use graphics::render_graph::HdrRenderGraph;
+
+pub use graphics::{ResourceBudget, ResourceStatistics};
+
+pub use graphics::{DeferredDestruction, GpuFenceStatus, ResourceDependencies};
+
+pub use graphics::{DeferredResource, GpuSubmissionStatistics};
+
+pub use graphics::{ResourceKind, ResourceMetadata, ResourceStatus, ResourceTracker};
+
+pub use graphics::{ResourceBudgetError, ResourceHandle, ResourceLeakEntry, ResourceLeakReport};

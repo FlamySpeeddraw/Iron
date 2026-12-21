@@ -123,3 +123,13 @@ pub use render_graph::{
 };
 
 pub use render_graph::HdrRenderGraph;
+
+pub use resources::{ResourceBudget, ResourceStatistics};
+
+pub use resources::{DeferredDestruction, GpuFenceStatus, ResourceDependencies};
+
+pub use resources::{DeferredResource, GpuSubmissionStatistics};
+
+pub use resources::{ResourceKind, ResourceMetadata, ResourceStatus, ResourceTracker};
+
+pub use resources::{ResourceBudgetError, ResourceHandle, ResourceLeakEntry, ResourceLeakReport};

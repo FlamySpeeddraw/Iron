@@ -46,6 +46,12 @@ impl Renderer {
 
         self.check_gl_error()?;
 
+        self.validate_resource_allocation(size as u64)
+            .map_err(|error| {
+                eprintln!("[Resource Budget] {error}");
+                EngineError::InvalidGraphicsResource
+            })?;
+
         let buffer = UniformBuffer::new(&self.gl, size, usage)?;
 
         Ok(self.uniform_buffers.insert(buffer))

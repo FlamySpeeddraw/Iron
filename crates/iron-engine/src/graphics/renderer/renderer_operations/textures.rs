@@ -286,6 +286,24 @@ impl Renderer {
         format: TextureFormat,
         config: TextureConfig,
     ) -> EngineResult<TextureId> {
+        let levels = if config.generate_mipmaps {
+            32 - width.max(height).leading_zeros()
+        } else {
+            1
+        };
+
+        let bytes = crate::graphics::resources::image_bytes(
+            width,
+            height,
+            levels,
+            format.bytes_per_pixel(),
+        );
+
+        self.validate_resource_allocation(bytes).map_err(|error| {
+            eprintln!("[Resource Budget] {error}");
+            EngineError::InvalidGraphicsResource
+        })?;
+
         let texture = Texture2D::empty(
             &self.gl,
             width,

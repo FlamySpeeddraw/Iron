@@ -37,6 +37,10 @@ impl ShaderStorageBuffer {
         }
     }
 
+    pub(crate) fn size(&self) -> usize {
+        self.size
+    }
+
     pub(crate) fn validate_range(capacity: usize, offset: usize, size: usize) -> EngineResult<()> {
         if offset > capacity || size > capacity - offset {
             return Err(EngineError::ShaderStorageBufferOutOfBounds {

@@ -1,6 +1,10 @@
 use std::collections::HashMap;
 
+use crate::graphics::resources::DeferredResourceQueue;
+
 use glow::HasContext;
+
+use crate::graphics::resources::ResourceKind;
 
 use crate::{
     error::{EngineError, EngineResult},
@@ -74,6 +78,8 @@ pub(crate) struct Renderer {
     instance_buffers: ResourceStorage<InstanceBuffer, InstanceBufferResource>,
     compute_shaders: ResourceStorage<ComputeShader, ComputeShaderResource>,
     compute_limits: ComputeLimits,
+    deferred_resources: DeferredResourceQueue,
+    resource_budget: Option<crate::ResourceBudget>,
 }
 
 impl Renderer {
@@ -102,36 +108,204 @@ impl Renderer {
             gl,
             debug,
             clear_color,
-            shaders: ResourceStorage::new(owner),
-            vertex_buffers: ResourceStorage::new(owner),
-            vertex_arrays: ResourceStorage::new(owner),
-            meshes: ResourceStorage::new(owner),
+            shaders: ResourceStorage::new(owner, ResourceKind::Shader),
+            vertex_buffers: ResourceStorage::new(owner, ResourceKind::VertexBuffer),
+            vertex_arrays: ResourceStorage::new(owner, ResourceKind::VertexArray),
+            meshes: ResourceStorage::new(owner, ResourceKind::Mesh),
             render_state,
             active_shader: None,
-            uniform_buffers: ResourceStorage::new(owner),
+            uniform_buffers: ResourceStorage::new(owner, ResourceKind::UniformBuffer),
             uniform_buffer_bindings: HashMap::new(),
             capabilities,
-            shader_storage_buffers: ResourceStorage::new(owner),
+            shader_storage_buffers: ResourceStorage::new(owner, ResourceKind::ShaderStorageBuffer),
             shader_storage_buffer_bindings: HashMap::new(),
-            materials: ResourceStorage::new(owner),
-            textures: ResourceStorage::new(owner),
+            materials: ResourceStorage::new(owner, ResourceKind::Material),
+            textures: ResourceStorage::new(owner, ResourceKind::Texture),
             texture_bindings,
             active_texture_unit: 0,
-            samplers: ResourceStorage::new(owner),
+            samplers: ResourceStorage::new(owner, ResourceKind::Sampler),
             sampler_bindings,
-            models: ResourceStorage::new(owner),
+            models: ResourceStorage::new(owner, ResourceKind::Model),
             assets: AssetManager::new(),
-            cubemaps: ResourceStorage::new(owner),
+            cubemaps: ResourceStorage::new(owner, ResourceKind::Cubemap),
             cubemap_bindings: vec![None; texture_unit_count],
-            framebuffers: ResourceStorage::new(owner),
-            renderbuffers: ResourceStorage::new(owner),
+            framebuffers: ResourceStorage::new(owner, ResourceKind::Framebuffer),
+            renderbuffers: ResourceStorage::new(owner, ResourceKind::Renderbuffer),
             active_framebuffer: None,
             viewport: None,
             scissor_rect: None,
             camera_uniform_buffer: None,
-            instance_buffers: ResourceStorage::new(owner),
-            compute_shaders: ResourceStorage::new(owner),
+            instance_buffers: ResourceStorage::new(owner, ResourceKind::InstanceBuffer),
+            compute_shaders: ResourceStorage::new(owner, ResourceKind::ComputeShader),
             compute_limits,
+            deferred_resources: DeferredResourceQueue::new(),
+            resource_budget: None,
+        }
+    }
+
+    pub(crate) fn set_texture_label(
+        &mut self,
+        id: crate::TextureId,
+        label: String,
+    ) -> EngineResult<()> {
+        if self.textures.set_label(id, label) {
+            Ok(())
+        } else {
+            Err(EngineError::InvalidGraphicsResource)
+        }
+    }
+
+    pub(crate) fn texture_label(&self, id: crate::TextureId) -> Option<&str> {
+        self.textures.label(id)
+    }
+
+    pub(crate) fn set_shader_label(
+        &mut self,
+        id: crate::ShaderId,
+        label: String,
+    ) -> EngineResult<()> {
+        if self.shaders.set_label(id, label) {
+            Ok(())
+        } else {
+            Err(EngineError::InvalidGraphicsResource)
+        }
+    }
+
+    pub(crate) fn shader_label(&self, id: crate::ShaderId) -> Option<&str> {
+        self.shaders.label(id)
+    }
+
+    pub(crate) fn set_mesh_label(&mut self, id: crate::MeshId, label: String) -> EngineResult<()> {
+        if self.meshes.set_label(id, label) {
+            Ok(())
+        } else {
+            Err(EngineError::InvalidGraphicsResource)
+        }
+    }
+
+    pub(crate) fn mesh_label(&self, id: crate::MeshId) -> Option<&str> {
+        self.meshes.label(id)
+    }
+
+    pub(crate) fn set_uniform_buffer_label(
+        &mut self,
+        id: crate::UniformBufferId,
+        label: String,
+    ) -> EngineResult<()> {
+        if self.uniform_buffers.set_label(id, label) {
+            Ok(())
+        } else {
+            Err(EngineError::InvalidGraphicsResource)
+        }
+    }
+
+    pub(crate) fn uniform_buffer_label(&self, id: crate::UniformBufferId) -> Option<&str> {
+        self.uniform_buffers.label(id)
+    }
+
+    pub(crate) fn set_shader_storage_buffer_label(
+        &mut self,
+        id: crate::ShaderStorageBufferId,
+        label: String,
+    ) -> EngineResult<()> {
+        if self.shader_storage_buffers.set_label(id, label) {
+            Ok(())
+        } else {
+            Err(EngineError::InvalidGraphicsResource)
+        }
+    }
+
+    pub(crate) fn shader_storage_buffer_label(
+        &self,
+        id: crate::ShaderStorageBufferId,
+    ) -> Option<&str> {
+        self.shader_storage_buffers.label(id)
+    }
+
+    pub(crate) fn resource_statistics(&self) -> crate::ResourceStatistics {
+        use crate::graphics::resources::image_bytes;
+        let mut bytes = 0u64;
+        let mut measured = 0usize;
+        for value in self.vertex_buffers.values() {
+            bytes = bytes.saturating_add(value.size() as u64);
+            measured += 1;
+        }
+        for value in self.uniform_buffers.values() {
+            bytes = bytes.saturating_add(value.size() as u64);
+            measured += 1;
+        }
+        for value in self.shader_storage_buffers.values() {
+            bytes = bytes.saturating_add(value.size() as u64);
+            measured += 1;
+        }
+        for value in self.instance_buffers.values() {
+            bytes = bytes.saturating_add(
+                (value.capacity() as u64).saturating_mul(crate::InstanceData::SIZE as u64),
+            );
+            measured += 1;
+        }
+        for value in self.meshes.values() {
+            bytes = bytes.saturating_add((value.index_count() as u64).saturating_mul(4));
+            measured += 1;
+        }
+        for value in self.textures.values() {
+            bytes = bytes.saturating_add(image_bytes(
+                value.width(),
+                value.height(),
+                if value.config().generate_mipmaps {
+                    32 - value.width().max(value.height()).leading_zeros()
+                } else {
+                    1
+                },
+                value.format().bytes_per_pixel(),
+            ));
+            measured += 1;
+        }
+        for value in self.cubemaps.values() {
+            bytes = bytes.saturating_add(
+                image_bytes(
+                    value.size(),
+                    value.size(),
+                    value.mip_levels(),
+                    value.format().bytes_per_pixel(),
+                )
+                .saturating_mul(6),
+            );
+            measured += 1;
+        }
+        for value in self.renderbuffers.values() {
+            bytes = bytes.saturating_add(image_bytes(
+                value.size().0,
+                value.size().1,
+                1,
+                match value.format() {
+                    crate::RenderbufferFormat::Depth16 => 2,
+                    crate::RenderbufferFormat::Depth32FStencil8 => 8,
+                    _ => 4,
+                },
+            ));
+            measured += 1;
+        }
+        let live_resources = self.shaders.values().count()
+            + self.vertex_buffers.values().count()
+            + self.vertex_arrays.values().count()
+            + self.meshes.values().count()
+            + self.uniform_buffers.values().count()
+            + self.shader_storage_buffers.values().count()
+            + self.materials.values().count()
+            + self.textures.values().count()
+            + self.samplers.values().count()
+            + self.models.values().count()
+            + self.cubemaps.values().count()
+            + self.framebuffers.values().count()
+            + self.renderbuffers.values().count()
+            + self.instance_buffers.values().count()
+            + self.compute_shaders.values().count();
+        crate::ResourceStatistics {
+            live_resources,
+            estimated_gpu_bytes: bytes,
+            unmeasured_resources: live_resources - measured,
+            deferred_resources: self.deferred_resources.len(),
         }
     }
 
@@ -163,6 +337,8 @@ impl Renderer {
     }
 
     pub(crate) fn begin_frame(&mut self, width: i32, height: i32) -> EngineResult<()> {
+        self.collect_deferred_resources()?;
+
         self.poll_shader_hot_reload();
 
         unsafe {
@@ -185,6 +361,20 @@ impl Renderer {
     }
 
     pub(crate) fn shutdown(&mut self) {
+        self.finish_deferred_resources();
+
+        if self.debug_context_enabled_for_diagnostics() {
+            let report = self.resource_leak_report();
+
+            if !report.is_empty() {
+                eprintln!("[Resource Diagnostics]\n{report}");
+            }
+        }
+
+        let statistics = self.resource_statistics();
+        if statistics.live_resources > 0 {
+            eprintln!("[Resources] Shutdown cleanup: {statistics:?}");
+        }
         self.unbind_shader();
 
         unsafe {
@@ -398,5 +588,9 @@ impl Renderer {
         }
 
         Ok(shader_id)
+    }
+
+    fn debug_context_enabled_for_diagnostics(&self) -> bool {
+        cfg!(debug_assertions)
     }
 }
