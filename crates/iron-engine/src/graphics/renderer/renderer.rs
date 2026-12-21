@@ -58,6 +58,7 @@ pub(crate) struct Renderer {
     meshes: ResourceStorage<Mesh, MeshResource>,
     uniform_buffers: ResourceStorage<UniformBuffer, UniformBufferResource>,
     uniform_buffer_bindings: HashMap<u32, (UniformBufferId, Option<crate::GpuAllocationId>)>,
+    indirect: crate::graphics::indirect::IndirectFunctions,
     capabilities: GraphicsCapabilities,
     shader_storage_buffers: ResourceStorage<ShaderStorageBuffer, ShaderStorageBufferResource>,
     shader_storage_buffer_bindings:
@@ -96,7 +97,12 @@ pub(crate) struct Renderer {
 }
 
 impl Renderer {
-    pub(crate) fn new(mut gl: glow::Context, clear_color: [f32; 4], debug_enabled: bool) -> Self {
+    pub(crate) fn new(
+        mut gl: glow::Context,
+        clear_color: [f32; 4],
+        debug_enabled: bool,
+        load: impl FnMut(&str) -> *const std::ffi::c_void,
+    ) -> Self {
         let owner = RendererId::new();
         let debug = DebugOutput::new(&mut gl, debug_enabled);
         let render_state = RenderState::default();
@@ -131,6 +137,10 @@ impl Renderer {
             active_shader: None,
             uniform_buffers: ResourceStorage::new(owner, ResourceKind::UniformBuffer),
             uniform_buffer_bindings: HashMap::new(),
+            indirect: crate::graphics::indirect::IndirectFunctions::load(
+                capabilities.version,
+                load,
+            ),
             capabilities,
             shader_storage_buffers: ResourceStorage::new(owner, ResourceKind::ShaderStorageBuffer),
             shader_storage_buffer_bindings: HashMap::new(),

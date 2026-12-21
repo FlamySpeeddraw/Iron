@@ -4,6 +4,8 @@ pub struct DrawStatistics {
     shader_changes: u64,
     texture_changes: u64,
     render_state_changes: u64,
+    indirect_commands: u64,
+    indirect_draw_calls: u64,
     draw_calls: u64,
     indexed_draw_calls: u64,
     instanced_draw_calls: u64,
@@ -15,6 +17,20 @@ pub struct DrawStatistics {
 }
 
 impl DrawStatistics {
+    pub const fn indirect_commands(&self) -> u64 {
+        self.indirect_commands
+    }
+    pub const fn indirect_draw_calls(&self) -> u64 {
+        self.indirect_draw_calls
+    }
+    pub(crate) fn record_indirect_draw(&mut self, indexed: bool, count: u64) {
+        self.draw_calls = self.draw_calls.saturating_add(1);
+        self.indirect_draw_calls = self.indirect_draw_calls.saturating_add(1);
+        self.indirect_commands = self.indirect_commands.saturating_add(count);
+        if indexed {
+            self.indexed_draw_calls = self.indexed_draw_calls.saturating_add(1)
+        }
+    }
     pub fn record_draw(&mut self, vertex_count: u64) {
         self.record_submission(vertex_count, 1, false, false);
     }
@@ -148,6 +164,16 @@ mod tests {
         assert_eq!(stats.submitted_triangles(), u64::MAX);
     }
 
+    #[test]
+    fn indirect_counts_do_not_invent_geometry() {
+        let mut stats = DrawStatistics::default();
+        stats.record_indirect_draw(true, 5);
+        assert_eq!(stats.draw_calls(), 1);
+        assert_eq!(stats.indirect_draw_calls(), 1);
+        assert_eq!(stats.indirect_commands(), 5);
+        assert_eq!(stats.indexed_draw_calls(), 1);
+        assert_eq!(stats.submitted_triangles(), 0);
+    }
     #[test]
     fn records_draw_calls() {
         let mut statistics = DrawStatistics::default();

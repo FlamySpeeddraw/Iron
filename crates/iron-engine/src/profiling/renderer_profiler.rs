@@ -235,6 +235,11 @@ impl RendererProfiler {
         }
     }
 
+    pub(crate) fn record_indirect_draw(&mut self, indexed: bool, count: u64) {
+        if self.config.enabled && self.config.draw_statistics_enabled {
+            self.drawing.record_indirect_draw(indexed, count)
+        }
+    }
     pub(crate) fn record_draw(&mut self, count: u64) {
         if self.config.enabled && self.config.draw_statistics_enabled {
             self.drawing.record_draw(count);

@@ -41,6 +41,9 @@ impl ShaderStorageBuffer {
         }
     }
 
+    pub(crate) fn handle(&self) -> glow::NativeBuffer {
+        self.buffer
+    }
     pub(crate) fn size(&self) -> usize {
         self.size
     }

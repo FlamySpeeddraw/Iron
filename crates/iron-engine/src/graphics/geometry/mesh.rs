@@ -35,6 +35,9 @@ impl Mesh {
         self.vertex_array
     }
 
+    pub(crate) fn index_buffer(&self) -> &IndexBuffer {
+        &self.index_buffer
+    }
     pub(crate) fn index_count(&self) -> i32 {
         self.index_buffer.index_count()
     }

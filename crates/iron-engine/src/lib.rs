@@ -159,3 +159,8 @@ pub use profiling::{
 };
 
 pub use graphics::{GpuFencePoint, GpuQueue, GpuSemaphore, ResourceBarrier, ResourceState};
+
+pub use graphics::{
+    DispatchIndirectCommand, DrawIndexedIndirectCommand, DrawIndirectCommand, IndirectBuffer,
+    IndirectCapabilities, IndirectCommand,
+};

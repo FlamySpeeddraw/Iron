@@ -70,7 +70,11 @@ impl Window {
     {
         let (mut window, events, gl) = Self::init_window(glfw, &config)?;
 
-        let mut renderer = Renderer::new(gl, config.clear_color, config.debug_context);
+        let mut renderer = Renderer::new(gl, config.clear_color, config.debug_context, |name| {
+            window
+                .get_proc_address(name)
+                .map_or(std::ptr::null(), |p| p as *const std::ffi::c_void)
+        });
 
         if config.asynchronous_uploads {
             let result = Self::create_shared_window(glfw, &mut window).and_then(|shared_window| {

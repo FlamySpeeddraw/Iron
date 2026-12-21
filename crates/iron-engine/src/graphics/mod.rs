@@ -155,3 +155,9 @@ pub use shared_context::GpuUploadedResource;
 
 mod synchronization;
 pub use synchronization::{GpuFencePoint, GpuQueue, GpuSemaphore, ResourceBarrier, ResourceState};
+
+pub(crate) mod indirect;
+pub use indirect::{
+    DispatchIndirectCommand, DrawIndexedIndirectCommand, DrawIndirectCommand, IndirectBuffer,
+    IndirectCapabilities, IndirectCommand,
+};
