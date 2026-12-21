@@ -16,6 +16,7 @@ impl Renderer {
     pub(crate) fn shutdown_shared_gpu_context(&mut self) {
         if let Some(mut context) = self.shared_gpu_context.take() {
             context.shutdown(&self.gl);
+            self.upload_reservations.clear();
         }
     }
 
@@ -38,7 +39,7 @@ impl Renderer {
     }
 
     pub(crate) fn submit_gpu_upload(
-        &self,
+        &mut self,
         request: GpuUploadRequest,
     ) -> SharedContextResult<GpuUploadHandle> {
         let context = self
@@ -55,7 +56,10 @@ impl Renderer {
         self.validate_resource_allocation(estimated_bytes)
             .map_err(|error| SharedContextError::ResourceCreationFailed(error.to_string()))?;
 
-        context.submit(request, self.profiler.measures_resources())
+        let handle = context.submit(request, self.profiler.measures_resources())?;
+        self.upload_reservations
+            .insert(handle.id(), (handle.clone(), estimated_bytes));
+        Ok(handle)
     }
 
     fn validate_gpu_upload_request(&self, request: &GpuUploadRequest) -> SharedContextResult<u64> {
@@ -117,6 +121,7 @@ impl Renderer {
             };
 
             let handle = transfer.handle;
+            self.upload_reservations.remove(&handle.id());
 
             let result = self
                 .adopt_native_resource(transfer.resource)
@@ -138,6 +143,8 @@ impl Renderer {
             collected += 1;
         }
 
+        self.upload_reservations
+            .retain(|_, (handle, _)| !handle.is_finished());
         collected
     }
 }

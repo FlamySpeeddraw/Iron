@@ -17,6 +17,7 @@ impl Renderer {
         faces: [&[u8]; 6],
         config: TextureConfig,
     ) -> EngineResult<CubemapId> {
+        self.check_image_budget(size, size, format, config.generate_mipmaps, 6)?;
         let transfer = self.profiler.transfer_start();
         let cubemap = TextureCube::new(
             &self.gl,
@@ -40,6 +41,7 @@ impl Renderer {
         format: TextureFormat,
         config: TextureConfig,
     ) -> EngineResult<CubemapId> {
+        self.check_image_budget(size, size, format, config.generate_mipmaps, 6)?;
         let cubemap = TextureCube::empty(
             &self.gl,
             size,

@@ -11,6 +11,11 @@ impl Renderer {
         &mut self,
         capacity: usize,
     ) -> EngineResult<InstanceBufferId> {
+        self.check_budget(
+            capacity
+                .checked_mul(InstanceData::SIZE)
+                .ok_or(EngineError::InvalidInstanceCapacity)? as u64,
+        )?;
         let buffer = InstanceBuffer::new(&self.gl, capacity)?;
 
         self.profiler.record_resource_creation();

@@ -3,6 +3,10 @@ use crate::{ResourceBudget, ResourceBudgetError};
 use super::super::RenderContext;
 
 impl RenderContext<'_> {
+    pub fn reserved_upload_bytes(&self) -> u64 {
+        self.renderer.reserved_upload_bytes()
+    }
+
     pub fn resource_budget(&self) -> Option<ResourceBudget> {
         self.renderer.resource_budget()
     }

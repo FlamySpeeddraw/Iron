@@ -24,6 +24,20 @@ pub enum EngineError {
     InvalidVertexBuffer,
     InvalidVertexLayout,
     InvalidGraphicsResource,
+    ResourceBudgetExceeded(crate::ResourceBudgetError),
+    InvalidGpuAllocation {
+        size: usize,
+        alignment: usize,
+    },
+    GpuHeapExhausted {
+        size: usize,
+        alignment: usize,
+    },
+    GpuAllocationOutOfBounds {
+        offset: usize,
+        size: usize,
+        capacity: usize,
+    },
     ShaderFileRead {
         path: PathBuf,
         source: std::io::Error,
@@ -276,6 +290,23 @@ impl fmt::Display for EngineError {
                 write!(f, "Invalid vertex layout")
             }
 
+            Self::ResourceBudgetExceeded(error) => write!(f, "{error}"),
+            Self::InvalidGpuAllocation { size, alignment } => write!(
+                f,
+                "Invalid GPU allocation of {size} bytes with alignment {alignment}"
+            ),
+            Self::GpuHeapExhausted { size, alignment } => write!(
+                f,
+                "No free GPU range of {size} bytes with alignment {alignment}"
+            ),
+            Self::GpuAllocationOutOfBounds {
+                offset,
+                size,
+                capacity,
+            } => write!(
+                f,
+                "GPU allocation range out of bounds: offset={offset}, size={size}, capacity={capacity}"
+            ),
             Self::InvalidGraphicsResource => {
                 write!(f, "Invalid graphics resource")
             }
@@ -808,6 +839,7 @@ impl fmt::Display for EngineError {
 impl std::error::Error for EngineError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Self::ResourceBudgetExceeded(error) => Some(error),
             Self::ShaderFileRead { source, .. } => Some(source),
             Self::TextureImageLoad { source, .. } => Some(source),
             Self::AssetPath { source, .. } => Some(source),

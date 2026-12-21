@@ -20,6 +20,10 @@ pub use graphics::{
 };
 
 pub use graphics::ResourceId;
+pub use graphics::{
+    AllocationStrategy, GpuAllocationId, GpuAllocationInfo, GpuHeapDescriptor, GpuHeapId,
+    GpuHeapKind, GpuHeapStatistics, GpuMemoryType,
+};
 pub use graphics::{PipelineCacheStatistics, PipelineDescriptor, PipelineId};
 
 pub use graphics::{BufferUsage, ShaderStorageBufferId, UniformBufferId, VertexBufferId};

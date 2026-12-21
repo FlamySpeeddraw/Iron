@@ -12,6 +12,12 @@ impl Renderer {
         height: u32,
         format: RenderbufferFormat,
     ) -> EngineResult<RenderbufferId> {
+        self.check_budget(crate::graphics::resources::image_bytes(
+            width,
+            height,
+            1,
+            format.bytes_per_pixel(),
+        ))?;
         let renderbuffer = Renderbuffer::new(
             &self.gl,
             width,

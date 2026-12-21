@@ -12,6 +12,7 @@ impl Renderer {
         data: &[f32],
         usage: BufferUsage,
     ) -> EngineResult<VertexBufferId> {
+        self.check_budget(std::mem::size_of_val(data) as u64)?;
         let transfer = self.profiler.transfer_start();
         let buffer = VertexBuffer::new(&self.gl, data, usage)?;
 

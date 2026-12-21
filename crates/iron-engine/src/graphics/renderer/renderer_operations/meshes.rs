@@ -20,6 +20,10 @@ impl Renderer {
     ) -> EngineResult<MeshId> {
         Mesh::validate(vertices, indices, layout)?;
 
+        self.check_budget(
+            (std::mem::size_of_val(vertices) as u64)
+                .saturating_add(std::mem::size_of_val(indices) as u64),
+        )?;
         let vertex_buffer = self.create_vertex_buffer(vertices, usage)?;
         let vertex_array = match self.create_vertex_array(vertex_buffer, layout) {
             Ok(array) => array,

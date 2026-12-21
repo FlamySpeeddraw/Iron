@@ -9,6 +9,14 @@ pub enum RenderbufferFormat {
 }
 
 impl RenderbufferFormat {
+    pub(crate) const fn bytes_per_pixel(self) -> usize {
+        match self {
+            Self::Depth16 => 2,
+            Self::Depth32FStencil8 => 8,
+            _ => 4,
+        }
+    }
+
     pub const fn has_depth(self) -> bool {
         true
     }

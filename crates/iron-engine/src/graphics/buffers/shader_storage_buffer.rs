@@ -18,11 +18,15 @@ pub(crate) struct ShaderStorageBuffer {
 
 impl ShaderStorageBuffer {
     pub(crate) fn new(gl: &glow::Context, size: usize, usage: BufferUsage) -> EngineResult<Self> {
+        Self::with_hint(gl, size, usage.to_gl())
+    }
+
+    pub(crate) fn with_hint(gl: &glow::Context, size: usize, hint: u32) -> EngineResult<Self> {
         unsafe {
             let buffer = gl.create_buffer().map_err(EngineError::BufferCreation)?;
 
             gl.bind_buffer(glow::SHADER_STORAGE_BUFFER, Some(buffer));
-            gl.buffer_data_size(glow::SHADER_STORAGE_BUFFER, size as i32, usage.to_gl());
+            gl.buffer_data_size(glow::SHADER_STORAGE_BUFFER, size as i32, hint);
             gl.bind_buffer(glow::SHADER_STORAGE_BUFFER, None);
 
             let error = gl.get_error();
@@ -87,29 +91,24 @@ impl ShaderStorageBuffer {
         data: &mut [u8],
     ) -> EngineResult<()> {
         Self::validate_range(self.size, offset, data.len())?;
-
-        if data.is_empty() {
-            return Ok(());
-        }
-
-        unsafe {
-            gl.bind_buffer(glow::SHADER_STORAGE_BUFFER, Some(self.buffer));
-            gl.get_buffer_sub_data(glow::SHADER_STORAGE_BUFFER, offset as i32, data);
-            gl.bind_buffer(glow::SHADER_STORAGE_BUFFER, None);
-
-            let error = gl.get_error();
-
-            if error != glow::NO_ERROR {
-                return Err(EngineError::OpenGlError(error));
-            }
-        }
-
-        Ok(())
+        super::readback::read(gl, self.buffer, offset, data)
     }
 
     pub(crate) fn bind(&self, gl: &glow::Context, binding: u32) {
         unsafe {
             gl.bind_buffer_base(glow::SHADER_STORAGE_BUFFER, binding, Some(self.buffer));
+        }
+    }
+
+    pub(crate) fn bind_range(&self, gl: &glow::Context, binding: u32, offset: usize, size: usize) {
+        unsafe {
+            gl.bind_buffer_range(
+                glow::SHADER_STORAGE_BUFFER,
+                binding,
+                Some(self.buffer),
+                offset as i32,
+                size as i32,
+            );
         }
     }
 

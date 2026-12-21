@@ -44,6 +44,7 @@ mod images;
 
 mod deferred_resources;
 
+mod memory;
 mod resource_budget;
 
 mod resource_metadata;

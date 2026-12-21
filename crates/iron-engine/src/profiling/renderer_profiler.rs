@@ -220,6 +220,15 @@ impl RendererProfiler {
         self.measures_resources().then(Instant::now)
     }
 
+    pub(crate) fn record_readback(&mut self, start: Option<Instant>, bytes: usize) {
+        if let Some(start) = start {
+            self.resources.readback_time =
+                self.resources.readback_time.saturating_add(start.elapsed());
+            self.resources.readback_bytes =
+                self.resources.readback_bytes.saturating_add(bytes as u64);
+        }
+    }
+
     pub(crate) fn record_transfer(&mut self, start: Option<Instant>) {
         if let Some(start) = start {
             self.resources.record_transfer_time(start.elapsed());

@@ -17,6 +17,8 @@ pub enum ResourceKind {
     Framebuffer,
     Renderbuffer,
     Pipeline,
+    GpuHeap,
+    GpuAllocation,
 }
 
 impl ResourceKind {
@@ -39,6 +41,8 @@ impl ResourceKind {
             Self::Framebuffer => "Framebuffer",
             Self::Renderbuffer => "Renderbuffer",
             Self::Pipeline => "Pipeline",
+            Self::GpuHeap => "GPU Heap",
+            Self::GpuAllocation => "GPU Allocation",
         }
     }
 

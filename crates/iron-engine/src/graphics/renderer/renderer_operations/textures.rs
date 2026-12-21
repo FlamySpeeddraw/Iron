@@ -17,6 +17,7 @@ impl Renderer {
         data: &[u8],
         config: TextureConfig,
     ) -> EngineResult<TextureId> {
+        self.check_image_budget(width, height, format, config.generate_mipmaps, 1)?;
         let transfer = self.profiler.transfer_start();
         let texture = Texture2D::new(
             &self.gl,
@@ -294,23 +295,7 @@ impl Renderer {
         format: TextureFormat,
         config: TextureConfig,
     ) -> EngineResult<TextureId> {
-        let levels = if config.generate_mipmaps {
-            32 - width.max(height).leading_zeros()
-        } else {
-            1
-        };
-
-        let bytes = crate::graphics::resources::image_bytes(
-            width,
-            height,
-            levels,
-            format.bytes_per_pixel(),
-        );
-
-        self.validate_resource_allocation(bytes).map_err(|error| {
-            eprintln!("[Resource Budget] {error}");
-            EngineError::InvalidGraphicsResource
-        })?;
+        self.check_image_budget(width, height, format, config.generate_mipmaps, 1)?;
 
         let texture = Texture2D::empty(
             &self.gl,

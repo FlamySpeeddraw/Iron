@@ -18,11 +18,15 @@ pub(crate) struct UniformBuffer {
 
 impl UniformBuffer {
     pub(crate) fn new(gl: &glow::Context, size: usize, usage: BufferUsage) -> EngineResult<Self> {
+        Self::with_hint(gl, size, usage.to_gl())
+    }
+
+    pub(crate) fn with_hint(gl: &glow::Context, size: usize, hint: u32) -> EngineResult<Self> {
         unsafe {
             let buffer = gl.create_buffer().map_err(EngineError::BufferCreation)?;
 
             gl.bind_buffer(glow::UNIFORM_BUFFER, Some(buffer));
-            gl.buffer_data_size(glow::UNIFORM_BUFFER, size as i32, usage.to_gl());
+            gl.buffer_data_size(glow::UNIFORM_BUFFER, size as i32, hint);
 
             let error = gl.get_error();
 
@@ -82,9 +86,31 @@ impl UniformBuffer {
         Ok(())
     }
 
+    pub(crate) fn read(
+        &self,
+        gl: &glow::Context,
+        offset: usize,
+        data: &mut [u8],
+    ) -> EngineResult<()> {
+        Self::validate_range(self.size, offset, data.len())?;
+        super::readback::read(gl, self.buffer, offset, data)
+    }
+
     pub(crate) fn bind(&self, gl: &glow::Context, binding: u32) {
         unsafe {
             gl.bind_buffer_base(glow::UNIFORM_BUFFER, binding, Some(self.buffer));
+        }
+    }
+
+    pub(crate) fn bind_range(&self, gl: &glow::Context, binding: u32, offset: usize, size: usize) {
+        unsafe {
+            gl.bind_buffer_range(
+                glow::UNIFORM_BUFFER,
+                binding,
+                Some(self.buffer),
+                offset as i32,
+                size as i32,
+            );
         }
     }
 

@@ -34,6 +34,8 @@ pub struct GraphicsCapabilities {
     pub shading_language_version: String,
     pub supports_ubo: bool,
     pub supports_ssbo: bool,
+    pub uniform_buffer_offset_alignment: usize,
+    pub shader_storage_buffer_offset_alignment: usize,
     pub max_uniform_block_size: usize,
     pub max_uniform_buffer_bindings: u32,
     pub max_shader_storage_block_size: usize,
@@ -111,6 +113,18 @@ impl GraphicsCapabilities {
                 shading_language_version: gl.get_parameter_string(glow::SHADING_LANGUAGE_VERSION),
                 supports_ubo,
                 supports_ssbo,
+                uniform_buffer_offset_alignment: if supports_ubo {
+                    gl.get_parameter_i32(glow::UNIFORM_BUFFER_OFFSET_ALIGNMENT)
+                        .max(0) as usize
+                } else {
+                    0
+                },
+                shader_storage_buffer_offset_alignment: if supports_ssbo {
+                    gl.get_parameter_i32(glow::SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT)
+                        .max(0) as usize
+                } else {
+                    0
+                },
                 max_uniform_block_size,
                 max_uniform_buffer_bindings,
                 max_shader_storage_block_size,

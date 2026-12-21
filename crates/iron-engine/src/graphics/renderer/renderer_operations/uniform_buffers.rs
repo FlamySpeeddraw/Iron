@@ -19,7 +19,7 @@ impl Renderer {
         self.capabilities.max_uniform_buffer_bindings
     }
 
-    fn validate_uniform_binding(&self, binding: u32) -> EngineResult<()> {
+    pub(in super::super) fn validate_uniform_binding(&self, binding: u32) -> EngineResult<()> {
         if binding >= self.capabilities.max_uniform_buffer_bindings {
             return Err(EngineError::InvalidUniformBindingPoint {
                 binding,
@@ -46,11 +46,7 @@ impl Renderer {
 
         self.check_gl_error()?;
 
-        self.validate_resource_allocation(size as u64)
-            .map_err(|error| {
-                eprintln!("[Resource Budget] {error}");
-                EngineError::InvalidGraphicsResource
-            })?;
+        self.check_budget(size as u64)?;
 
         let buffer = UniformBuffer::new(&self.gl, size, usage)?;
 
@@ -91,7 +87,7 @@ impl Renderer {
             .get(id)
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
-        if self.uniform_buffer_bindings.get(&binding) == Some(&id) {
+        if self.uniform_buffer_bindings.get(&binding) == Some(&(id, None)) {
             return Ok(());
         }
 
@@ -100,7 +96,7 @@ impl Renderer {
         buffer.bind(&self.gl, binding);
 
         self.check_gl_error()?;
-        self.uniform_buffer_bindings.insert(binding, id);
+        self.uniform_buffer_bindings.insert(binding, (id, None));
 
         Ok(())
     }
@@ -134,7 +130,7 @@ impl Renderer {
             .uniform_buffer_bindings
             .iter()
             .filter_map(
-                |(&binding, &buffer)| {
+                |(&binding, &(buffer, _))| {
                     if buffer == id { Some(binding) } else { None }
                 },
             )
@@ -184,19 +180,22 @@ impl Renderer {
 
         for block in shader.uniform_blocks() {
             let binding = shader.uniform_block_binding(block.index);
-            let buffer_id = self
+            let &(buffer_id, allocation) = self
                 .uniform_buffer_bindings
                 .get(&binding)
                 .ok_or(EngineError::UniformBindingNotFound { binding })?;
-            let buffer = self
-                .uniform_buffers
-                .get(*buffer_id)
-                .ok_or(EngineError::InvalidGraphicsResource)?;
-
-            if buffer.size() < block.size {
+            let available = match allocation {
+                Some(id) => self.gpu_allocation_info(id)?.size,
+                None => self
+                    .uniform_buffers
+                    .get(buffer_id)
+                    .ok_or(EngineError::InvalidGraphicsResource)?
+                    .size(),
+            };
+            if available < block.size {
                 return Err(EngineError::UniformBufferTooSmall {
                     required: block.size,
-                    available: buffer.size(),
+                    available,
                 });
             }
         }

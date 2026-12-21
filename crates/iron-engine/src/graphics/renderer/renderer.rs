@@ -57,10 +57,11 @@ pub(crate) struct Renderer {
     vertex_arrays: ResourceStorage<VertexArray, VertexArrayResource>,
     meshes: ResourceStorage<Mesh, MeshResource>,
     uniform_buffers: ResourceStorage<UniformBuffer, UniformBufferResource>,
-    uniform_buffer_bindings: HashMap<u32, UniformBufferId>,
+    uniform_buffer_bindings: HashMap<u32, (UniformBufferId, Option<crate::GpuAllocationId>)>,
     capabilities: GraphicsCapabilities,
     shader_storage_buffers: ResourceStorage<ShaderStorageBuffer, ShaderStorageBufferResource>,
-    shader_storage_buffer_bindings: HashMap<u32, ShaderStorageBufferId>,
+    shader_storage_buffer_bindings:
+        HashMap<u32, (ShaderStorageBufferId, Option<crate::GpuAllocationId>)>,
     materials: ResourceStorage<Material, MaterialResource>,
     textures: ResourceStorage<Texture2D, TextureResource>,
     texture_bindings: Vec<Option<TextureId>>,
@@ -81,6 +82,11 @@ pub(crate) struct Renderer {
     compute_shaders: ResourceStorage<ComputeShader, ComputeShaderResource>,
     compute_limits: ComputeLimits,
     deferred_resources: DeferredResourceQueue,
+    heaps:
+        ResourceStorage<crate::graphics::memory::GpuHeap, crate::graphics::memory::GpuHeapResource>,
+    allocations:
+        ResourceStorage<crate::GpuAllocationInfo, crate::graphics::memory::GpuAllocationResource>,
+    upload_reservations: HashMap<crate::GpuUploadId, (crate::GpuUploadHandle, u64)>,
     resource_budget: Option<crate::ResourceBudget>,
     shared_gpu_context: Option<crate::graphics::shared_context::SharedGpuContext>,
     pub(super) profiler: crate::profiling::RendererProfiler,
@@ -145,6 +151,9 @@ impl Renderer {
             compute_shaders: ResourceStorage::new(owner, ResourceKind::ComputeShader),
             compute_limits,
             deferred_resources: DeferredResourceQueue::new(),
+            heaps: ResourceStorage::new(owner, ResourceKind::GpuHeap),
+            allocations: ResourceStorage::new(owner, ResourceKind::GpuAllocation),
+            upload_reservations: HashMap::new(),
             resource_budget: None,
             shared_gpu_context: None,
             profiler: crate::profiling::RendererProfiler::new(),
@@ -286,11 +295,7 @@ impl Renderer {
                 value.size().0,
                 value.size().1,
                 1,
-                match value.format() {
-                    crate::RenderbufferFormat::Depth16 => 2,
-                    crate::RenderbufferFormat::Depth32FStencil8 => 8,
-                    _ => 4,
-                },
+                value.format().bytes_per_pixel(),
             ));
             measured += 1;
         }

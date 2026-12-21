@@ -10,6 +10,7 @@ pub mod ibl;
 pub mod instancing;
 pub mod lighting;
 pub mod materials;
+pub mod memory;
 pub mod models;
 pub mod pbr;
 pub mod pipelines;
@@ -37,6 +38,10 @@ pub use renderer::{
     OpenGlVersion, PolygonMode, RenderContext, RenderState,
 };
 
+pub use memory::{
+    AllocationStrategy, GpuAllocationId, GpuAllocationInfo, GpuHeapDescriptor, GpuHeapId,
+    GpuHeapKind, GpuHeapStatistics, GpuMemoryType,
+};
 pub use pipelines::{PipelineCacheStatistics, PipelineDescriptor, PipelineId, PipelineResource};
 pub use resources::ResourceId;
 

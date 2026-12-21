@@ -18,7 +18,10 @@ impl Renderer {
         Ok(())
     }
 
-    fn validate_shader_storage_binding(&self, binding: u32) -> EngineResult<()> {
+    pub(in super::super) fn validate_shader_storage_binding(
+        &self,
+        binding: u32,
+    ) -> EngineResult<()> {
         self.require_ssbo()?;
 
         let maximum = self.capabilities.max_shader_storage_buffer_bindings;
@@ -48,6 +51,7 @@ impl Renderer {
 
         self.check_gl_error()?;
 
+        self.check_budget(size as u64)?;
         let buffer = ShaderStorageBuffer::new(&self.gl, size, usage)?;
 
         self.profiler.record_resource_creation();
@@ -94,12 +98,7 @@ impl Renderer {
 
         let start = self.profiler.transfer_start();
         buffer.read(&self.gl, offset, data)?;
-        if let Some(start) = start
-            && let Some(metrics) = self.profiler.resource_metrics()
-        {
-            metrics.readback_time = metrics.readback_time.saturating_add(start.elapsed());
-            metrics.readback_bytes = metrics.readback_bytes.saturating_add(data.len() as u64);
-        }
+        self.profiler.record_readback(start, data.len());
         Ok(())
     }
 
@@ -115,7 +114,7 @@ impl Renderer {
             .get(id)
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
-        if self.shader_storage_buffer_bindings.get(&binding) == Some(&id) {
+        if self.shader_storage_buffer_bindings.get(&binding) == Some(&(id, None)) {
             return Ok(());
         }
 
@@ -124,7 +123,8 @@ impl Renderer {
         buffer.bind(&self.gl, binding);
 
         self.check_gl_error()?;
-        self.shader_storage_buffer_bindings.insert(binding, id);
+        self.shader_storage_buffer_bindings
+            .insert(binding, (id, None));
 
         Ok(())
     }
@@ -163,7 +163,7 @@ impl Renderer {
             .shader_storage_buffer_bindings
             .iter()
             .filter_map(
-                |(&binding, &buffer)| {
+                |(&binding, &(buffer, _))| {
                     if buffer == id { Some(binding) } else { None }
                 },
             )
