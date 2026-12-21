@@ -5,6 +5,7 @@ pub mod core;
 pub mod graphics;
 pub mod input;
 pub mod scene;
+pub mod threading;
 
 mod error;
 
@@ -124,3 +125,11 @@ pub use graphics::{DeferredResource, GpuSubmissionStatistics};
 pub use graphics::{ResourceKind, ResourceMetadata, ResourceStatus, ResourceTracker};
 
 pub use graphics::{ResourceBudgetError, ResourceHandle, ResourceLeakEntry, ResourceLeakReport};
+
+pub use threading::{
+    JobHandle, JobSystem, Parallel, ParallelCulling, ParallelCullingResult,
+    ParallelCullingStatistics, ParallelRenderQueue, TaskScheduler, ThreadPool, ThreadPoolError,
+    ThreadPoolResult,
+};
+
+pub use scene::{SceneThreading, SceneThreadingConfig};

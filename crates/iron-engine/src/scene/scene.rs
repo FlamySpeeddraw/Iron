@@ -39,6 +39,7 @@ pub struct Scene {
     pub(crate) render_queue: RenderQueue,
     pub(crate) render_queue_executor: RenderQueueExecutor,
     render_queue_stats: RenderQueueStats,
+    threading: Option<super::SceneThreading>,
 }
 
 impl Scene {
@@ -67,6 +68,7 @@ impl Scene {
             render_queue: RenderQueue::new(),
             render_queue_executor: RenderQueueExecutor::new(),
             render_queue_stats: RenderQueueStats::new(),
+            threading: None,
         }
     }
 
@@ -452,6 +454,13 @@ impl Scene {
     }
 
     pub fn update_world_transforms(&mut self) -> EngineResult<()> {
+        if self
+            .threading()
+            .is_some_and(|threading| threading.config().parallel_transforms)
+        {
+            return super::scene_parallel_transforms::SceneParallelTransforms::update(self);
+        }
+
         let mut stack: Vec<(EntityId, Matrix4)> = self
             .root_entities()
             .map(|entity| (entity.id(), Matrix4::IDENTITY))
@@ -646,6 +655,37 @@ impl Scene {
         self.render_queue_stats.reset();
 
         Ok(())
+    }
+
+    pub fn enable_multithreading(
+        &mut self,
+        config: super::SceneThreadingConfig,
+    ) -> crate::ThreadPoolResult<()> {
+        self.threading = Some(super::SceneThreading::new(config)?);
+
+        Ok(())
+    }
+
+    pub fn disable_multithreading(&mut self) {
+        self.threading = None;
+    }
+
+    pub fn multithreading_enabled(&self) -> bool {
+        self.threading.is_some()
+    }
+
+    pub fn threading(&self) -> Option<&super::SceneThreading> {
+        self.threading.as_ref()
+    }
+
+    pub fn threading_config(&self) -> Option<super::SceneThreadingConfig> {
+        self.threading.as_ref().map(super::SceneThreading::config)
+    }
+
+    pub fn worker_count(&self) -> usize {
+        self.threading
+            .as_ref()
+            .map_or(0, super::SceneThreading::worker_count)
     }
 }
 

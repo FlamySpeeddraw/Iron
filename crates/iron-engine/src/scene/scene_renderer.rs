@@ -180,6 +180,15 @@ impl SceneRenderer {
         camera: &Camera,
         queue: &mut RenderQueue,
     ) -> EngineResult<CullingStats> {
+        if scene
+            .threading()
+            .is_some_and(|threading| threading.config().parallel_render_queue)
+        {
+            return super::scene_parallel_render_queue::SceneParallelRenderQueue::collect(
+                scene, ctx, camera, queue,
+            );
+        }
+
         queue.clear();
 
         let mut stats = CullingStats::new();
@@ -224,9 +233,7 @@ impl SceneRenderer {
 
             let center = world.transform_point_3d(cached.bounds.center());
 
-            let view_position = view.transform_point_3d(center);
-
-            let depth = -view_position.z;
+            let depth = -view.transform_point_3d(center).z;
 
             for part in &cached.parts {
                 let command = RenderCommand::new(
