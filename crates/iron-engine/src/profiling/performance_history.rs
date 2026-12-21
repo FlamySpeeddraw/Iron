@@ -8,6 +8,7 @@ use super::{FrameSample, FrameStatistics};
 pub struct PerformanceHistory {
     capacity: usize,
     samples: VecDeque<FrameSample>,
+    gpu_samples: VecDeque<super::GpuSample>,
 }
 
 impl Default for PerformanceHistory {
@@ -20,6 +21,7 @@ impl PerformanceHistory {
     pub fn new(capacity: usize) -> Self {
         Self {
             capacity,
+            gpu_samples: VecDeque::new(),
             samples: VecDeque::with_capacity(capacity),
         }
     }
@@ -34,6 +36,20 @@ impl PerformanceHistory {
         }
 
         self.samples.push_back(sample);
+    }
+
+    pub(crate) fn record_gpu_sample(&mut self, sample: &super::GpuSample) {
+        if self.capacity == 0 {
+            return;
+        }
+        if self.gpu_samples.len() == self.capacity {
+            self.gpu_samples.pop_front();
+        }
+        self.gpu_samples.push_back(sample.clone());
+    }
+
+    pub fn gpu_samples(&self) -> impl DoubleEndedIterator<Item = &super::GpuSample> {
+        self.gpu_samples.iter()
     }
 
     pub fn update_gpu_time(&mut self, frame_index: u64, duration: Duration) -> bool {
@@ -114,6 +130,7 @@ impl PerformanceHistory {
 
     pub fn clear(&mut self) {
         self.samples.clear();
+        self.gpu_samples.clear();
     }
 
     pub fn write_csv<W: Write>(&self, mut writer: W) -> io::Result<()> {
@@ -235,6 +252,48 @@ mod tests {
             history.percentile_frame_time(0.0),
             Some(Duration::from_millis(10))
         );
+    }
+
+    #[test]
+    fn retains_recent_gpu_queries_and_exports_delayed_times() {
+        let mut history = PerformanceHistory::new(2);
+        history.push(FrameSample {
+            frame_index: 7,
+            ..Default::default()
+        });
+        history.push(FrameSample {
+            frame_index: 8,
+            frame_time: Duration::from_millis(32),
+            ..Default::default()
+        });
+        for i in 0..3 {
+            history.record_gpu_sample(&crate::GpuSample::new(
+                7,
+                format!("pass {i}"),
+                Duration::from_millis(i),
+            ));
+        }
+        assert_eq!(history.gpu_samples().count(), 2);
+        assert_eq!(
+            history.gpu_samples().next().unwrap().name.as_ref(),
+            "pass 1"
+        );
+        assert!(history.update_gpu_time(7, Duration::from_millis(4)));
+        assert!(history.update_presentation_time(7, Duration::from_millis(2)));
+        assert_eq!(history.latency_spikes(Duration::from_millis(16)).count(), 1);
+        assert_eq!(history.recent_statistics(1).gpu_time().sample_count(), 0);
+        let mut csv = Vec::new();
+        history.write_csv(&mut csv).unwrap();
+        assert!(
+            String::from_utf8(csv)
+                .unwrap()
+                .lines()
+                .nth(1)
+                .unwrap()
+                .contains(",4.000000,2.000000,")
+        );
+        history.clear();
+        assert!(history.gpu_samples().next().is_none());
     }
 
     #[test]

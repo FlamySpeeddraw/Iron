@@ -31,6 +31,7 @@ impl Renderer {
             }
         };
 
+        let transfer = self.profiler.transfer_start();
         let index_buffer = match IndexBuffer::new(&self.gl, indices, usage) {
             Ok(buffer) => buffer,
 
@@ -42,6 +43,7 @@ impl Renderer {
             }
         };
 
+        self.profiler.record_transfer(transfer);
         self.profiler.record_resource_creation();
         self.profiler
             .record_buffer_upload(std::mem::size_of_val(indices) as u64);

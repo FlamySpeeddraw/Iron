@@ -11,6 +11,7 @@ use super::{GpuProfilerConfig, GpuProfilerStatistics, GpuSample, GpuTimerId};
 static NEXT_PROFILER_ID: AtomicU64 = AtomicU64::new(1);
 
 pub struct GpuProfiler {
+    names: std::collections::HashSet<std::sync::Arc<str>>,
     owner: u64,
     enabled: bool,
     supported: bool,
@@ -33,18 +34,19 @@ impl GpuProfiler {
 
         let supported = !version.is_embedded && (version.major, version.minor) >= (3, 3);
 
+        if !supported {
+            return Err("GPU profiling requires OpenGL 3.3 timestamp queries".into());
+        }
+
         let mut pool = GpuQueryPool::new(config.max_queries);
 
-        if supported {
-            let result = unsafe { pool.reserve(gl, config.initial_query_capacity) };
-
-            if let Err(error) = result {
-                unsafe { pool.destroy(gl) };
-                return Err(error);
-            }
+        if let Err(error) = unsafe { pool.reserve(gl, config.initial_query_capacity) } {
+            unsafe { pool.destroy(gl) };
+            return Err(error);
         }
 
         Ok(Self {
+            names: Default::default(),
             owner: NEXT_PROFILER_ID.fetch_add(1, Ordering::Relaxed),
             enabled: config.enabled,
             supported,
@@ -73,7 +75,7 @@ impl GpuProfiler {
         &mut self,
         gl: &glow::Context,
         frame_index: u64,
-        name: &'static str,
+        name: &str,
     ) -> Result<Option<GpuTimerId>, String> {
         if !self.enabled() {
             return Ok(None);
@@ -108,6 +110,14 @@ impl GpuProfiler {
             gl.query_counter(start, glow::TIMESTAMP);
         }
 
+        let name = match self.names.get(name) {
+            Some(name) => name.clone(),
+            None => {
+                let name = std::sync::Arc::<str>::from(name);
+                self.names.insert(name.clone());
+                name
+            }
+        };
         self.active.insert(
             id,
             GpuTimerQuery {
@@ -150,22 +160,12 @@ impl GpuProfiler {
 
             let query = self.pending.pop_front().unwrap();
 
-            let mut start = 0_u64;
-            let mut end = 0_u64;
-
-            unsafe {
-                gl.get_query_parameter_u64_with_offset(
-                    query.start,
-                    glow::QUERY_RESULT,
-                    &mut start as *mut u64 as usize,
-                );
-
-                gl.get_query_parameter_u64_with_offset(
-                    query.end,
-                    glow::QUERY_RESULT,
-                    &mut end as *mut u64 as usize,
-                );
-            }
+            let (start, end) = unsafe {
+                (
+                    gl.get_query_parameter_u64(query.start, glow::QUERY_RESULT),
+                    gl.get_query_parameter_u64(query.end, glow::QUERY_RESULT),
+                )
+            };
 
             self.pool.release(query.start);
             self.pool.release(query.end);
@@ -183,6 +183,18 @@ impl GpuProfiler {
 
             self.statistics.record(&sample);
             output.push(sample);
+        }
+    }
+
+    pub(crate) fn record_failed_query(&mut self) {
+        self.statistics.record_dropped_sample();
+    }
+
+    pub(crate) fn discard_unfinished(&mut self) {
+        for (_, query) in self.active.drain() {
+            self.pool.release(query.start);
+            self.pool.release(query.end);
+            self.statistics.record_dropped_sample();
         }
     }
 

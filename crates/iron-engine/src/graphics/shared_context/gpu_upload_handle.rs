@@ -13,14 +13,16 @@ pub(crate) struct GpuUploadState {
 
 #[derive(Debug, Clone)]
 pub struct GpuUploadHandle {
+    pub(crate) measure_transfer: bool,
     id: GpuUploadId,
     state: Arc<Mutex<GpuUploadState>>,
 }
 
 impl GpuUploadHandle {
-    pub(crate) fn new(id: GpuUploadId) -> Self {
+    pub(crate) fn new(id: GpuUploadId, measure_transfer: bool) -> Self {
         Self {
             id,
+            measure_transfer,
             state: Arc::new(Mutex::new(GpuUploadState {
                 status: GpuUploadStatus::Pending,
                 result: None,

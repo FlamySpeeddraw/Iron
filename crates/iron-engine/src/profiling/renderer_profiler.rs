@@ -79,7 +79,7 @@ impl RendererProfiler {
         Ok(())
     }
 
-    pub(crate) fn begin_frame(&mut self, gl: &glow::Context) {
+    pub(crate) fn begin_frame(&mut self, gl: &glow::Context, now: Instant) {
         if !self.config.enabled || self.frame_start.is_some() {
             return;
         }
@@ -87,8 +87,6 @@ impl RendererProfiler {
         self.poll(gl);
 
         self.drawing.reset();
-
-        let now = Instant::now();
 
         self.frame_time = self
             .previous_frame_start
@@ -110,6 +108,9 @@ impl RendererProfiler {
             self.end_gpu_scope(gl, timer);
         }
 
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.discard_unfinished();
+        }
         let cpu_time = start.elapsed();
 
         let frame = FrameSample {
@@ -134,11 +135,7 @@ impl RendererProfiler {
         self.poll(gl);
     }
 
-    pub(crate) fn begin_gpu_scope(
-        &mut self,
-        gl: &glow::Context,
-        name: &'static str,
-    ) -> Option<GpuTimerId> {
+    pub(crate) fn begin_gpu_scope(&mut self, gl: &glow::Context, name: &str) -> Option<GpuTimerId> {
         self.frame_start?;
 
         let gpu = self.gpu.as_mut()?;
@@ -146,6 +143,7 @@ impl RendererProfiler {
         match unsafe { gpu.begin(gl, self.frame_index, name) } {
             Ok(timer) => timer,
             Err(error) => {
+                gpu.record_failed_query();
                 eprintln!("[GPU Profiler] {error}");
                 None
             }
@@ -170,7 +168,8 @@ impl RendererProfiler {
         }
 
         for sample in self.resolved_samples.drain(..) {
-            if sample.name != "frame" {
+            self.history.record_gpu_sample(&sample);
+            if sample.name.as_ref() != "frame" {
                 continue;
             }
 
@@ -182,6 +181,48 @@ impl RendererProfiler {
             {
                 latest.frame.gpu_time = Some(sample.duration);
             }
+        }
+    }
+
+    pub(crate) fn record_shader_change(&mut self) {
+        if self.config.enabled && self.config.draw_statistics_enabled {
+            self.drawing.record_shader_change();
+        }
+    }
+
+    pub(crate) fn record_texture_change(&mut self) {
+        if self.config.enabled && self.config.draw_statistics_enabled {
+            self.drawing.record_texture_change();
+        }
+    }
+
+    pub(crate) fn record_render_state_change(&mut self) {
+        if self.config.enabled && self.config.draw_statistics_enabled {
+            self.drawing.record_render_state_change();
+        }
+    }
+
+    pub(crate) fn record_memory(&mut self, statistics: crate::ResourceStatistics) {
+        if let Some(snapshot) = self.latest.as_mut() {
+            snapshot.resources.memory = statistics;
+        }
+    }
+
+    pub(crate) fn measures_resources(&self) -> bool {
+        self.config.enabled && self.config.resource_metrics_enabled
+    }
+
+    pub(crate) fn resource_metrics(&mut self) -> Option<&mut ResourcePerformanceMetrics> {
+        self.measures_resources().then_some(&mut self.resources)
+    }
+
+    pub(crate) fn transfer_start(&self) -> Option<Instant> {
+        self.measures_resources().then(Instant::now)
+    }
+
+    pub(crate) fn record_transfer(&mut self, start: Option<Instant>) {
+        if let Some(start) = start {
+            self.resources.record_transfer_time(start.elapsed());
         }
     }
 

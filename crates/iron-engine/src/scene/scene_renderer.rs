@@ -72,15 +72,20 @@ impl SceneRenderer {
         let frame = Self::prepare_frame(scene, ctx)?;
 
         Self::execute_shadow_pass(scene, ctx, &frame)?;
-        Self::execute_camera_pass(ctx, &frame)?;
-        Self::execute_lighting_pass(scene, ctx, &frame, hdr_output)?;
-        Self::execute_skybox_pass(scene, ctx, &frame)
+        ctx.profile_render_pass("scene.camera", |ctx| Self::execute_camera_pass(ctx, &frame))?;
+        ctx.profile_render_pass("scene.lighting", |ctx| {
+            Self::execute_lighting_pass(scene, ctx, &frame, hdr_output)
+        })?;
+        ctx.profile_render_pass("scene.skybox", |ctx| {
+            Self::execute_skybox_pass(scene, ctx, &frame)
+        })
     }
 
     pub(super) fn prepare_frame(
         scene: &mut Scene,
         ctx: &RenderContext<'_>,
     ) -> EngineResult<SceneRenderFrame> {
+        let _scope = ctx.cpu_profiler().scope("scene.prepare");
         scene.set_culling_stats(CullingStats::new());
         scene.set_render_queue_stats(Default::default());
 

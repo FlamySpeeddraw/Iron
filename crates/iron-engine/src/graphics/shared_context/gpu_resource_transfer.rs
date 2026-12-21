@@ -9,6 +9,7 @@ pub(crate) struct GpuResourceTransfer {
     pub(crate) handle: GpuUploadHandle,
     pub(crate) resource: GpuNativeResource,
     pub(crate) uploaded_bytes: usize,
+    pub(crate) elapsed: Option<std::time::Duration>,
 }
 
 pub(crate) struct GpuResourceTransferSender {

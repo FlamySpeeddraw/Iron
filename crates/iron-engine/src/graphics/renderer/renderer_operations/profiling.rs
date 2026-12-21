@@ -26,7 +26,7 @@ impl Renderer {
         self.profiler.gpu().map(|gpu| gpu.statistics())
     }
 
-    pub(crate) fn begin_gpu_profile(&mut self, name: &'static str) -> Option<GpuTimerId> {
+    pub(crate) fn begin_gpu_profile(&mut self, name: &str) -> Option<GpuTimerId> {
         if name == "frame" {
             return None;
         }

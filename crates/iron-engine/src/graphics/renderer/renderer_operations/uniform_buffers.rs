@@ -71,7 +71,9 @@ impl Renderer {
 
         self.check_gl_error()?;
 
+        let transfer = self.profiler.transfer_start();
         buffer.update(&self.gl, offset, data)?;
+        self.profiler.record_transfer(transfer);
         self.profiler.record_buffer_upload(data.len() as u64);
 
         Ok(())

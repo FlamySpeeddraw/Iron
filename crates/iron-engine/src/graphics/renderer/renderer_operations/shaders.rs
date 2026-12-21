@@ -48,6 +48,7 @@ impl Renderer {
 
         self.check_gl_error()?;
 
+        self.profiler.record_shader_change();
         self.active_shader = Some(id);
 
         Ok(())
@@ -62,6 +63,7 @@ impl Renderer {
             self.gl.use_program(None);
         }
 
+        self.profiler.record_shader_change();
         self.active_shader = None;
     }
 
@@ -183,6 +185,8 @@ impl Renderer {
             .expect("Shader disappeared during reload");
 
         shader.replace_program(replacement, &self.gl);
+        self.profiler.record_resource_creation();
+        self.profiler.record_resource_destruction();
 
         Ok(true)
     }

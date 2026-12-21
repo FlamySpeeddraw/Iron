@@ -12,8 +12,10 @@ impl Renderer {
         data: &[f32],
         usage: BufferUsage,
     ) -> EngineResult<VertexBufferId> {
+        let transfer = self.profiler.transfer_start();
         let buffer = VertexBuffer::new(&self.gl, data, usage)?;
 
+        self.profiler.record_transfer(transfer);
         self.profiler
             .record_buffer_upload(std::mem::size_of_val(data) as u64);
         self.profiler.record_resource_creation();

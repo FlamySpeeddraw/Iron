@@ -32,8 +32,8 @@ pub use hdr::GraphToneMapping;
 pub(crate) use renderer::Renderer;
 
 pub use renderer::{
-    BlendMode, CullMode, DepthFunction, FrontFace, GraphicsCapabilities, OpenGlVersion,
-    PolygonMode, RenderContext, RenderState,
+    BlendMode, CullMode, DepthFunction, FrontFace, GraphicsCapabilities, GraphicsDevice,
+    OpenGlVersion, PolygonMode, RenderContext, RenderState,
 };
 
 pub use resources::ResourceId;

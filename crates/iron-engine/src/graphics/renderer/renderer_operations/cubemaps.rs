@@ -17,6 +17,7 @@ impl Renderer {
         faces: [&[u8]; 6],
         config: TextureConfig,
     ) -> EngineResult<CubemapId> {
+        let transfer = self.profiler.transfer_start();
         let cubemap = TextureCube::new(
             &self.gl,
             size,
@@ -26,6 +27,7 @@ impl Renderer {
             self.capabilities.max_cubemap_size,
         )?;
 
+        self.profiler.record_transfer(transfer);
         self.profiler
             .record_texture_upload(faces.iter().map(|face| face.len() as u64).sum());
         self.profiler.record_resource_creation();
@@ -195,6 +197,7 @@ impl Renderer {
 
         self.check_gl_error()?;
 
+        self.profiler.record_texture_change();
         self.cubemap_bindings[unit as usize] = Some(id);
 
         Ok(())
@@ -216,6 +219,7 @@ impl Renderer {
 
         self.check_gl_error()?;
 
+        self.profiler.record_texture_change();
         self.cubemap_bindings[unit as usize] = None;
 
         Ok(())
@@ -238,6 +242,7 @@ impl Renderer {
 
         for binding in &mut self.cubemap_bindings {
             if *binding == Some(id) {
+                self.profiler.record_texture_change();
                 *binding = None;
             }
         }

@@ -69,14 +69,16 @@ impl Renderer {
 
         self.check_gl_error()?;
 
+        let transfer = self.profiler.transfer_start();
         buffer.update(&self.gl, offset, data)?;
+        self.profiler.record_transfer(transfer);
         self.profiler.record_buffer_upload(data.len() as u64);
 
         Ok(())
     }
 
     pub(crate) fn read_shader_storage_buffer(
-        &self,
+        &mut self,
         id: ShaderStorageBufferId,
         offset: usize,
         data: &mut [u8],
@@ -90,7 +92,15 @@ impl Renderer {
 
         self.check_gl_error()?;
 
-        buffer.read(&self.gl, offset, data)
+        let start = self.profiler.transfer_start();
+        buffer.read(&self.gl, offset, data)?;
+        if let Some(start) = start
+            && let Some(metrics) = self.profiler.resource_metrics()
+        {
+            metrics.readback_time = metrics.readback_time.saturating_add(start.elapsed());
+            metrics.readback_bytes = metrics.readback_bytes.saturating_add(data.len() as u64);
+        }
+        Ok(())
     }
 
     pub(crate) fn bind_shader_storage_buffer(

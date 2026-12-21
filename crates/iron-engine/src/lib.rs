@@ -15,8 +15,8 @@ pub use core::{Engine, VSync, Window, WindowConfig, WindowHandler, WindowId};
 pub use error::{EngineError, EngineResult};
 
 pub use graphics::{
-    BlendMode, CullMode, DepthFunction, FrontFace, GraphicsCapabilities, OpenGlVersion,
-    PolygonMode, RenderContext, RenderState,
+    BlendMode, CullMode, DepthFunction, FrontFace, GraphicsCapabilities, GraphicsDevice,
+    OpenGlVersion, PolygonMode, RenderContext, RenderState,
 };
 
 pub use graphics::ResourceId;

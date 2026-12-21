@@ -348,9 +348,9 @@ impl Bloom {
 
         self.resize(ctx, width, height)?;
 
-        self.extract(ctx, input)?;
-        self.blur_brightness(ctx)?;
-        self.compose(ctx, input)
+        ctx.profile_render_pass("bloom.extract", |ctx| self.extract(ctx, input))?;
+        ctx.profile_render_pass("bloom.blur", |ctx| self.blur_brightness(ctx))?;
+        ctx.profile_render_pass("bloom.compose", |ctx| self.compose(ctx, input))
     }
 
     pub fn destroy(&mut self, ctx: &mut RenderContext<'_>) -> EngineResult<()> {

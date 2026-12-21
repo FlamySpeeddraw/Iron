@@ -4,7 +4,7 @@ use super::{GpuSample, ProfileStatistics};
 
 #[derive(Debug, Default)]
 pub struct GpuProfilerStatistics {
-    sections: HashMap<&'static str, ProfileStatistics>,
+    sections: HashMap<std::sync::Arc<str>, ProfileStatistics>,
     resolved_samples: u64,
     dropped_samples: u64,
 }
@@ -16,7 +16,7 @@ impl GpuProfilerStatistics {
 
     pub fn record(&mut self, sample: &GpuSample) {
         self.sections
-            .entry(sample.name)
+            .entry(sample.name.clone())
             .or_default()
             .record(sample.duration);
 
@@ -31,10 +31,10 @@ impl GpuProfilerStatistics {
         self.sections.get(name)
     }
 
-    pub fn sections(&self) -> impl Iterator<Item = (&'static str, &ProfileStatistics)> {
+    pub fn sections(&self) -> impl Iterator<Item = (&str, &ProfileStatistics)> {
         self.sections
             .iter()
-            .map(|(&name, statistics)| (name, statistics))
+            .map(|(name, statistics)| (name.as_ref(), statistics))
     }
 
     pub const fn resolved_samples(&self) -> u64 {
@@ -43,6 +43,12 @@ impl GpuProfilerStatistics {
 
     pub const fn dropped_samples(&self) -> u64 {
         self.dropped_samples
+    }
+
+    pub fn most_expensive_pass(&self) -> Option<(&str, &ProfileStatistics)> {
+        self.sections()
+            .filter(|(name, stats)| *name != "frame" && stats.sample_count() > 0)
+            .max_by_key(|(_, stats)| stats.average_duration())
     }
 
     pub fn reset(&mut self) {
@@ -80,6 +86,21 @@ mod tests {
             statistics.statistics("render").unwrap().average_duration(),
             Duration::from_millis(3)
         );
+    }
+
+    #[test]
+    fn ranks_dynamic_passes_by_mean_excluding_frame() {
+        let mut stats = GpuProfilerStatistics::new();
+        for (name, ms) in [("frame", 20), ("blur", 9), ("blur", 1), ("compose", 6)] {
+            stats.record(&GpuSample::new(
+                0,
+                name.to_owned(),
+                Duration::from_millis(ms),
+            ));
+        }
+        assert_eq!(stats.most_expensive_pass().unwrap().0, "compose");
+        stats.reset();
+        assert!(stats.most_expensive_pass().is_none());
     }
 
     #[test]

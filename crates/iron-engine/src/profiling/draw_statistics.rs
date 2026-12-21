@@ -1,5 +1,9 @@
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DrawStatistics {
+    submitted_triangles: u64,
+    shader_changes: u64,
+    texture_changes: u64,
+    render_state_changes: u64,
     draw_calls: u64,
     indexed_draw_calls: u64,
     instanced_draw_calls: u64,
@@ -36,6 +40,9 @@ impl DrawStatistics {
     ) {
         self.draw_calls = self.draw_calls.saturating_add(1);
 
+        self.submitted_triangles = self
+            .submitted_triangles
+            .saturating_add((element_count / 3).saturating_mul(instance_count));
         if indexed {
             self.indexed_draw_calls = self.indexed_draw_calls.saturating_add(1);
 
@@ -63,6 +70,31 @@ impl DrawStatistics {
             .saturating_mul(u64::from(groups_z));
 
         self.compute_workgroups = self.compute_workgroups.saturating_add(workgroups);
+    }
+
+    pub const fn submitted_triangles(&self) -> u64 {
+        self.submitted_triangles
+    }
+
+    pub const fn shader_changes(&self) -> u64 {
+        self.shader_changes
+    }
+    pub(crate) fn record_shader_change(&mut self) {
+        self.shader_changes = self.shader_changes.saturating_add(1);
+    }
+
+    pub const fn texture_changes(&self) -> u64 {
+        self.texture_changes
+    }
+    pub(crate) fn record_texture_change(&mut self) {
+        self.texture_changes = self.texture_changes.saturating_add(1);
+    }
+
+    pub const fn render_state_changes(&self) -> u64 {
+        self.render_state_changes
+    }
+    pub(crate) fn record_render_state_change(&mut self) {
+        self.render_state_changes = self.render_state_changes.saturating_add(1);
     }
 
     pub const fn draw_calls(&self) -> u64 {
@@ -105,6 +137,16 @@ impl DrawStatistics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_complete_triangles_per_instance() {
+        let mut stats = DrawStatistics::default();
+        stats.record_draw(5);
+        stats.record_indexed_instanced_draw(8, 3);
+        assert_eq!(stats.submitted_triangles(), 7);
+        stats.record_instanced_draw(u64::MAX, u64::MAX);
+        assert_eq!(stats.submitted_triangles(), u64::MAX);
+    }
 
     #[test]
     fn records_draw_calls() {

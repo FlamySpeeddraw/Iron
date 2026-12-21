@@ -145,21 +145,23 @@ impl SceneRenderGraph {
 
         self.executor
             .execute(&self.graph, &self.compiled, |_, pass| {
-                let id = pass.id();
+                ctx.profile_render_pass(pass.name(), |ctx| {
+                    let id = pass.id();
 
-                if id == shadow_pass {
-                    SceneRenderer::execute_shadow_pass(scene, ctx, &frame)?;
-                } else if id == camera_pass {
-                    SceneRenderer::execute_camera_pass(ctx, &frame)?;
-                } else if id == lighting_pass {
-                    SceneRenderer::execute_lighting_pass(scene, ctx, &frame, hdr_output)?;
-                } else if id == skybox_pass {
-                    SceneRenderer::execute_skybox_pass(scene, ctx, &frame)?;
-                } else {
-                    return Err(RenderGraphError::PassNotFound(id));
-                }
+                    if id == shadow_pass {
+                        SceneRenderer::execute_shadow_pass(scene, ctx, &frame)?;
+                    } else if id == camera_pass {
+                        SceneRenderer::execute_camera_pass(ctx, &frame)?;
+                    } else if id == lighting_pass {
+                        SceneRenderer::execute_lighting_pass(scene, ctx, &frame, hdr_output)?;
+                    } else if id == skybox_pass {
+                        SceneRenderer::execute_skybox_pass(scene, ctx, &frame)?;
+                    } else {
+                        return Err(RenderGraphError::PassNotFound(id));
+                    }
 
-                Ok(())
+                    Ok(())
+                })
             })
     }
 

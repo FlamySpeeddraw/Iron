@@ -196,6 +196,10 @@ impl RenderGpuExecutor {
 
         self.pool.prepare(ctx, compiled, width, height)?;
 
+        ctx.record_pool_activity(
+            self.pool.created_allocations(),
+            self.pool.reused_allocations(),
+        );
         let pool = &self.pool;
 
         self.executor.execute(graph, compiled, |index, pass| {
@@ -207,22 +211,17 @@ impl RenderGpuExecutor {
                 index,
             };
 
-            let profiler = ctx.cpu_profiler().clone();
-            let _scope = profiler.scope(pass.name());
-            let timer = ctx.begin_gpu_profile("render_graph_pass");
-            let result = execute_pass(ctx, pass, &resources);
+            ctx.profile_render_pass(pass.name(), |ctx| {
+                let result = execute_pass(ctx, pass, &resources);
 
-            let barrier = if pass.accesses().iter().any(|access| access.is_write()) {
-                ctx.all_memory_barriers().map_err(RenderGraphError::from)
-            } else {
-                Ok(())
-            };
+                let barrier = if pass.accesses().iter().any(|access| access.is_write()) {
+                    ctx.all_memory_barriers().map_err(RenderGraphError::from)
+                } else {
+                    Ok(())
+                };
 
-            if let Some(timer) = timer {
-                ctx.end_gpu_profile(timer);
-            }
-
-            result.and(barrier)
+                result.and(barrier)
+            })
         })
     }
 

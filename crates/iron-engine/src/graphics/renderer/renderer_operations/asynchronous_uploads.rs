@@ -55,7 +55,7 @@ impl Renderer {
         self.validate_resource_allocation(estimated_bytes)
             .map_err(|error| SharedContextError::ResourceCreationFailed(error.to_string()))?;
 
-        context.submit(request)
+        context.submit(request, self.profiler.measures_resources())
     }
 
     fn validate_gpu_upload_request(&self, request: &GpuUploadRequest) -> SharedContextResult<u64> {
@@ -127,6 +127,12 @@ impl Renderer {
                     resource: Some(resource),
                 });
 
+            if result.is_ok()
+                && let Some(elapsed) = transfer.elapsed
+                && let Some(metrics) = self.profiler.resource_metrics()
+            {
+                metrics.record_async_transfer(transfer.uploaded_bytes as u64, elapsed);
+            }
             handle.complete(result);
 
             collected += 1;

@@ -13,6 +13,7 @@ impl Renderer {
     ) -> EngineResult<InstanceBufferId> {
         let buffer = InstanceBuffer::new(&self.gl, capacity)?;
 
+        self.profiler.record_resource_creation();
         Ok(self.instance_buffers.insert(buffer))
     }
 
@@ -26,7 +27,12 @@ impl Renderer {
             .get_mut(id)
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
-        buffer.update(&self.gl, instances)
+        let transfer = self.profiler.transfer_start();
+        buffer.update(&self.gl, instances)?;
+        self.profiler.record_transfer(transfer);
+        self.profiler
+            .record_buffer_upload((instances.len() * crate::InstanceData::SIZE) as u64);
+        Ok(())
     }
 
     pub(crate) fn instance_buffer_capacity(&self, id: InstanceBufferId) -> EngineResult<usize> {
@@ -56,6 +62,7 @@ impl Renderer {
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
         buffer.destroy(&self.gl);
+        self.profiler.record_resource_destruction();
 
         self.check_gl_error()
     }

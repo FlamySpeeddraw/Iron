@@ -1,4 +1,6 @@
 mod capabilities;
+mod graphics_device;
+pub use graphics_device::GraphicsDevice;
 mod debug;
 mod render_context;
 mod render_state;

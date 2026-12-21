@@ -237,7 +237,7 @@ impl ShadowMap {
         let previous_scissor = ctx.scissor_rect();
         let previous_state = ctx.render_state();
 
-        let result = (|| {
+        let result = ctx.profile_render_pass("shadow.mapping", |ctx| {
             ctx.bind_framebuffer(framebuffer)?;
             ctx.reset_viewport()?;
             ctx.disable_scissor()?;
@@ -262,7 +262,7 @@ impl ShadowMap {
             )?;
 
             render(ctx, self)
-        })();
+        });
 
         let framebuffer_result = match previous_framebuffer {
             Some(framebuffer) => ctx.bind_framebuffer(framebuffer),

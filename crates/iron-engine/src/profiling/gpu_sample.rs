@@ -3,15 +3,15 @@ use std::time::Duration;
 #[derive(Debug, Clone)]
 pub struct GpuSample {
     pub frame_index: u64,
-    pub name: &'static str,
+    pub name: std::sync::Arc<str>,
     pub duration: Duration,
 }
 
 impl GpuSample {
-    pub const fn new(frame_index: u64, name: &'static str, duration: Duration) -> Self {
+    pub fn new(frame_index: u64, name: impl Into<std::sync::Arc<str>>, duration: Duration) -> Self {
         Self {
             frame_index,
-            name,
+            name: name.into(),
             duration,
         }
     }

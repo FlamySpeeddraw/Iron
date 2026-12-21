@@ -97,8 +97,12 @@ impl SharedGpuContext {
         })
     }
 
-    pub(crate) fn submit(&self, request: GpuUploadRequest) -> SharedContextResult<GpuUploadHandle> {
-        self.queue.submit(request)
+    pub(crate) fn submit(
+        &self,
+        request: GpuUploadRequest,
+        measure_transfer: bool,
+    ) -> SharedContextResult<GpuUploadHandle> {
+        self.queue.submit_measured(request, measure_transfer)
     }
 
     pub(crate) fn receive(&self) -> SharedContextResult<Option<GpuResourceTransfer>> {

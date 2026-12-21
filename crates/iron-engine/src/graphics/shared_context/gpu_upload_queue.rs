@@ -54,6 +54,14 @@ impl GpuUploadQueue {
     }
 
     pub fn submit(&self, request: GpuUploadRequest) -> SharedContextResult<GpuUploadHandle> {
+        self.submit_measured(request, false)
+    }
+
+    pub(crate) fn submit_measured(
+        &self,
+        request: GpuUploadRequest,
+        measure_transfer: bool,
+    ) -> SharedContextResult<GpuUploadHandle> {
         if !request.is_valid() {
             return Err(SharedContextError::InvalidUploadData);
         }
@@ -71,7 +79,7 @@ impl GpuUploadQueue {
             .checked_add(1)
             .ok_or(SharedContextError::WorkerClosed)?;
 
-        let handle = GpuUploadHandle::new(id);
+        let handle = GpuUploadHandle::new(id, measure_transfer);
 
         state.tasks.push_back(GpuUploadTask {
             handle: handle.clone(),

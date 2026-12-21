@@ -1,5 +1,13 @@
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ResourcePerformanceMetrics {
+    pub memory: crate::ResourceStatistics,
+    pub pool_allocations: usize,
+    pub pool_reuses: usize,
+    pub submission_time: std::time::Duration,
+    pub async_transfer_time: std::time::Duration,
+    pub async_uploaded_bytes: u64,
+    pub readback_bytes: u64,
+    pub readback_time: std::time::Duration,
     resources_created: u64,
     resources_destroyed: u64,
     buffer_uploads: u64,
@@ -9,6 +17,22 @@ pub struct ResourcePerformanceMetrics {
 }
 
 impl ResourcePerformanceMetrics {
+    pub(crate) fn record_transfer_time(&mut self, duration: std::time::Duration) {
+        self.submission_time = self.submission_time.saturating_add(duration);
+    }
+
+    pub(crate) fn record_async_transfer(&mut self, bytes: u64, duration: std::time::Duration) {
+        self.async_transfer_time = self.async_transfer_time.saturating_add(duration);
+        self.async_uploaded_bytes = self.async_uploaded_bytes.saturating_add(bytes);
+    }
+
+    pub fn estimated_upload_bytes_per_second(&self) -> Option<f64> {
+        let duration = self
+            .submission_time
+            .saturating_add(self.async_transfer_time);
+        (!duration.is_zero()).then(|| self.total_uploaded_bytes() as f64 / duration.as_secs_f64())
+    }
+
     pub fn record_creation(&mut self) {
         self.resources_created = self.resources_created.saturating_add(1);
     }
@@ -66,6 +90,17 @@ impl ResourcePerformanceMetrics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn estimates_throughput_without_counting_async_bytes_twice() {
+        let mut metrics = ResourcePerformanceMetrics::default();
+        assert_eq!(metrics.estimated_upload_bytes_per_second(), None);
+        metrics.record_buffer_upload(128);
+        metrics.record_transfer_time(std::time::Duration::from_millis(250));
+        metrics.record_texture_upload(384);
+        metrics.record_async_transfer(384, std::time::Duration::from_millis(750));
+        assert_eq!(metrics.estimated_upload_bytes_per_second(), Some(512.0));
+    }
 
     #[test]
     fn records_resource_activity() {

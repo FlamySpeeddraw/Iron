@@ -22,6 +22,7 @@ impl Renderer {
             return Err(error);
         }
 
+        self.profiler.record_resource_creation();
         Ok(self.compute_shaders.insert(shader))
     }
 
@@ -34,6 +35,7 @@ impl Renderer {
             .ok_or(EngineError::InvalidGraphicsResource)?;
 
         shader.destroy(&self.gl);
+        self.profiler.record_resource_destruction();
 
         self.check_gl_error()
     }
@@ -76,6 +78,10 @@ impl Renderer {
         let result = result.and(self.check_gl_error());
 
         if result.is_ok() {
+            if previous != Some(program) {
+                self.profiler.record_shader_change();
+                self.profiler.record_shader_change();
+            }
             self.profiler
                 .record_compute_dispatch(groups.x, groups.y, groups.z);
         }

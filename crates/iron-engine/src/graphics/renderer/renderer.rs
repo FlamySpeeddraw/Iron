@@ -341,6 +341,7 @@ impl Renderer {
     }
 
     pub(crate) fn begin_frame(&mut self, width: i32, height: i32) -> EngineResult<()> {
+        let start = self.profiler.enabled().then(std::time::Instant::now);
         self.collect_gpu_uploads();
         self.collect_deferred_resources()?;
 
@@ -356,7 +357,9 @@ impl Renderer {
 
         self.set_viewport(Viewport::full(width, height))?;
 
-        self.profiler.begin_frame(&self.gl);
+        if let Some(start) = start {
+            self.profiler.begin_frame(&self.gl, start);
+        }
 
         self.clear();
 
@@ -365,6 +368,9 @@ impl Renderer {
 
     pub(crate) fn end_frame(&mut self) {
         self.profiler.end_frame(&self.gl);
+        if self.profiler.measures_resources() {
+            self.profiler.record_memory(self.resource_statistics());
+        }
 
         self.debug.check_errors(&self.gl, "End frame");
     }
@@ -373,6 +379,12 @@ impl Renderer {
         self.profiler.shutdown(&self.gl);
         self.shutdown_shared_gpu_context();
         self.finish_deferred_resources();
+
+        if let Some(camera) = self.camera_uniform_buffer.take()
+            && let Err(error) = self.delete_uniform_buffer(camera.id)
+        {
+            eprintln!("[Camera buffer cleanup] {error}");
+        }
 
         if self.debug_context_enabled_for_diagnostics() {
             let report = self.resource_leak_report();
@@ -438,8 +450,6 @@ impl Renderer {
         for buffer in self.vertex_buffers.drain() {
             buffer.destroy(&self.gl);
         }
-
-        self.camera_uniform_buffer = None;
 
         for buffer in self.uniform_buffers.drain() {
             buffer.destroy(&self.gl);
@@ -510,6 +520,7 @@ impl Renderer {
         }
 
         state.apply(&self.gl, Some(&self.render_state));
+        self.profiler.record_render_state_change();
         self.render_state = state;
     }
 

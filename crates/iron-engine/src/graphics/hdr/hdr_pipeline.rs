@@ -179,13 +179,13 @@ impl HdrPipeline {
         ctx: &mut RenderContext<'_>,
         input: TextureId,
     ) -> EngineResult<TextureId> {
-        self.pipeline.process(ctx, input)
+        ctx.profile_render_pass("hdr.process", |ctx| self.pipeline.process(ctx, input))
     }
 
     pub fn present(&self, ctx: &mut RenderContext<'_>, input: TextureId) -> EngineResult<()> {
         self.apply_config(ctx)?;
 
-        self.pipeline.present(ctx, input)
+        ctx.profile_render_pass("hdr.present", |ctx| self.pipeline.present(ctx, input))
     }
 
     pub fn render<F>(&mut self, ctx: &mut RenderContext<'_>, render: F) -> EngineResult<()>
@@ -194,7 +194,7 @@ impl HdrPipeline {
     {
         self.apply_config(ctx)?;
 
-        self.pipeline.render(ctx, render)
+        ctx.profile_render_pass("hdr.render", |ctx| self.pipeline.render(ctx, render))
     }
 
     pub fn render_with_bloom<F>(
@@ -214,17 +214,20 @@ impl HdrPipeline {
 
         self.pipeline.resize(ctx, width as u32, height as u32)?;
 
-        self.pipeline.scene_target().render(ctx, |ctx| {
-            ctx.clear();
+        ctx.profile_render_pass("hdr.scene", |ctx| {
+            self.pipeline.scene_target().render(ctx, |ctx| {
+                ctx.clear();
 
-            render(ctx)
+                render(ctx)
+            })
         })?;
 
         let input = self.pipeline.scene_texture()?;
 
         let output = bloom.apply(ctx, input)?;
 
-        let output = self.pipeline.process(ctx, output)?;
+        let output =
+            ctx.profile_render_pass("hdr.process", |ctx| self.pipeline.process(ctx, output))?;
 
         self.present(ctx, output)
     }

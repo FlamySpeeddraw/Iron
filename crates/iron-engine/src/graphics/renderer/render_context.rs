@@ -91,8 +91,14 @@ impl<'a> RenderContext<'a> {
         self.renderer.shader_storage_buffer_label(id)
     }
 
+    pub fn device(&self) -> super::GraphicsDevice<'_> {
+        super::GraphicsDevice {
+            renderer: self.renderer,
+        }
+    }
+
     pub fn resource_statistics(&self) -> crate::ResourceStatistics {
-        self.renderer.resource_statistics()
+        self.device().resource_statistics()
     }
 
     pub fn set_clear_color(&mut self, r: f32, g: f32, b: f32, a: f32) {

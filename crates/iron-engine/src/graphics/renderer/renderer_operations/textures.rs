@@ -17,6 +17,7 @@ impl Renderer {
         data: &[u8],
         config: TextureConfig,
     ) -> EngineResult<TextureId> {
+        let transfer = self.profiler.transfer_start();
         let texture = Texture2D::new(
             &self.gl,
             width,
@@ -27,6 +28,7 @@ impl Renderer {
             self.capabilities.max_texture_size,
         )?;
 
+        self.profiler.record_transfer(transfer);
         self.profiler.record_texture_upload(data.len() as u64);
         self.profiler.record_resource_creation();
         Ok(self.textures.insert(texture))
@@ -199,6 +201,7 @@ impl Renderer {
 
         self.check_gl_error()?;
 
+        self.profiler.record_texture_change();
         self.texture_bindings[unit as usize] = Some(id);
 
         Ok(())
@@ -221,6 +224,7 @@ impl Renderer {
 
         self.check_gl_error()?;
 
+        self.profiler.record_texture_change();
         self.texture_bindings[unit as usize] = None;
 
         Ok(())
@@ -275,6 +279,7 @@ impl Renderer {
 
         for binding in &mut self.texture_bindings {
             if *binding == Some(id) {
+                self.profiler.record_texture_change();
                 *binding = None;
             }
         }

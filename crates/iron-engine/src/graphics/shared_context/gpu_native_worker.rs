@@ -16,6 +16,7 @@ impl GpuNativeWorker {
         while let Some(task) = queue.receive() {
             let uploaded_bytes = task.request.byte_count();
 
+            let start = task.handle.measure_transfer.then(std::time::Instant::now);
             let resource = match GpuNativeUpload::execute(gl, task.request) {
                 Ok(resource) => resource,
                 Err(error) => {
@@ -39,6 +40,7 @@ impl GpuNativeWorker {
                 match pending.is_ready(gl) {
                     Ok(true) => {
                         let transfer = GpuResourceTransfer {
+                            elapsed: start.map(|time| time.elapsed()),
                             handle: pending.handle().clone(),
                             uploaded_bytes: pending.uploaded_bytes(),
                             resource: pending.into_resource(gl),
