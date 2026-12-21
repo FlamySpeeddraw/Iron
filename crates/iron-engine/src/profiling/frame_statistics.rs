@@ -10,7 +10,9 @@ pub struct FrameStatistics {
 
 impl FrameStatistics {
     pub fn record(&mut self, sample: FrameSample) {
-        self.frame_time.record(sample.frame_time);
+        if !sample.frame_time.is_zero() {
+            self.frame_time.record(sample.frame_time);
+        }
         self.cpu_time.record(sample.cpu_time);
 
         if let Some(duration) = sample.gpu_time {
@@ -23,7 +25,7 @@ impl FrameStatistics {
     }
 
     pub fn frame_count(&self) -> u64 {
-        self.frame_time.sample_count()
+        self.cpu_time.sample_count()
     }
 
     pub fn average_fps(&self) -> f64 {
@@ -32,7 +34,7 @@ impl FrameStatistics {
         if seconds == 0.0 {
             0.0
         } else {
-            self.frame_count() as f64 / seconds
+            self.frame_time.sample_count() as f64 / seconds
         }
     }
 

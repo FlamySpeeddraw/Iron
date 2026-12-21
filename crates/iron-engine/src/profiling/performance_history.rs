@@ -96,13 +96,14 @@ impl PerformanceHistory {
             .samples
             .iter()
             .map(|sample| sample.frame_time)
+            .filter(|duration| !duration.is_zero())
             .collect();
 
         durations.sort_unstable();
 
         let index = (percentile / 100.0 * durations.len() as f64).ceil() as usize;
 
-        Some(durations[index.saturating_sub(1)])
+        durations.get(index.saturating_sub(1)).copied()
     }
 
     pub fn latency_spikes(&self, threshold: Duration) -> impl Iterator<Item = &FrameSample> {
@@ -213,6 +214,26 @@ mod tests {
         assert_eq!(
             history.latest().unwrap().gpu_time,
             Some(Duration::from_millis(3))
+        );
+    }
+
+    #[test]
+    fn first_frame_has_no_previous_interval() {
+        let mut history = PerformanceHistory::new(2);
+        history.push(FrameSample::default());
+        assert_eq!(history.percentile_frame_time(95.0), None);
+        history.push(FrameSample {
+            frame_index: 1,
+            frame_time: Duration::from_millis(10),
+            ..Default::default()
+        });
+        let stats = history.statistics();
+        assert_eq!(stats.frame_count(), 2);
+        assert_eq!(stats.average_fps(), 100.0);
+        assert_eq!(stats.frame_time().sample_count(), 1);
+        assert_eq!(
+            history.percentile_frame_time(0.0),
+            Some(Duration::from_millis(10))
         );
     }
 
