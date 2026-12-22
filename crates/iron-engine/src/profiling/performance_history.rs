@@ -38,7 +38,7 @@ impl PerformanceHistory {
         self.samples.push_back(sample);
     }
 
-    pub(crate) fn record_gpu_sample(&mut self, sample: &super::GpuSample) {
+    pub fn record_gpu_sample(&mut self, sample: &super::GpuSample) {
         if self.capacity == 0 {
             return;
         }

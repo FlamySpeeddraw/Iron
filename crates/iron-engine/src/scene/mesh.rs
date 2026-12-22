@@ -1,0 +1,79 @@
+use crate::{EngineError, EngineResult};
+#[derive(Clone, Copy, Debug)]
+pub struct Vertex {
+    pub position: [f32; 3],
+    pub normal: [f32; 3],
+}
+pub struct Mesh {
+    pub(super) vertices: Vec<Vertex>,
+    pub(super) radius: f32,
+}
+impl Mesh {
+    pub fn new(vertices: Vec<Vertex>) -> EngineResult<Self> {
+        if vertices.is_empty()
+            || !vertices.len().is_multiple_of(3)
+            || vertices.len() > u32::MAX as usize
+        {
+            return Err(EngineError("Expected a nonempty triangle list".into()));
+        }
+        let mut radius = 0.0f32;
+        for v in &vertices {
+            let norm = |a: [f32; 3]| a.iter().map(|x| x * x).sum::<f32>().sqrt();
+            if v.position.iter().chain(&v.normal).any(|x| !x.is_finite())
+                || norm(v.normal) < 1e-6
+                || !norm(v.normal).is_finite()
+                || !norm(v.position).is_finite()
+            {
+                return Err(EngineError("Invalid vertex".into()));
+            }
+            radius = radius.max(norm(v.position));
+        }
+        Ok(Self { vertices, radius })
+    }
+    pub fn vertex_count(&self) -> usize {
+        self.vertices.len()
+    }
+    pub fn load_obj(path: impl AsRef<std::path::Path>) -> EngineResult<Self> {
+        let (models, _) = tobj::load_obj(
+            path.as_ref(),
+            &tobj::LoadOptions {
+                triangulate: true,
+                single_index: true,
+                ignore_lines: true,
+                ignore_points: true,
+            },
+        )
+        .map_err(|e| EngineError(e.to_string()))?;
+        let mut vertices = Vec::new();
+        for model in models {
+            let mesh = model.mesh;
+            for face in mesh.indices.as_chunks::<3>().0 {
+                let mut tri = [Vertex {
+                    position: [0.; 3],
+                    normal: [0.; 3],
+                }; 3];
+                for (v, &index) in tri.iter_mut().zip(face) {
+                    let i = index as usize * 3;
+                    v.position.copy_from_slice(
+                        mesh.positions
+                            .get(i..i + 3)
+                            .ok_or_else(|| EngineError("Invalid OBJ position".into()))?,
+                    );
+                    if let Some(n) = mesh.normals.get(i..i + 3) {
+                        v.normal.copy_from_slice(n);
+                    }
+                }
+                if mesh.normals.is_empty() {
+                    let [a, b, c] = tri.map(|v| v.position);
+                    let [x, y, z] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                    let [u, v, w] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+                    for vertex in &mut tri {
+                        vertex.normal = [y * w - z * v, z * u - x * w, x * v - y * u];
+                    }
+                }
+                vertices.extend(tri);
+            }
+        }
+        Self::new(vertices)
+    }
+}

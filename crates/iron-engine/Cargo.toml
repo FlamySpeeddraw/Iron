@@ -8,11 +8,20 @@ name = "engine"
 path = "src/lib.rs"
 
 [dependencies]
-glfw = "0.63.0"
-glow = "0.18.0"
+glfw = { version = "0.63.0", optional = true }
 iron-math = { path = "../iron-math" }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "hdr"] }
-tobj = "4"
+image = { optional = true, version = "0.25", default-features = false, features = ["png", "jpeg", "hdr"] }
+tobj = { version = "4", optional = true }
+ash = { version = "0.38", optional = true }
+naga = { version = "27", features = ["wgsl-in", "spv-out"], optional = true }
 
 [lints.clippy]
 module_inception = "allow"
+
+[features]
+default = ["vulkan"]
+vulkan = ["dep:ash", "dep:naga", "dep:glfw", "glfw/vulkan", "dep:image", "dep:tobj"]
+
+[[example]]
+name = "sandbox"
+required-features = ["vulkan"]

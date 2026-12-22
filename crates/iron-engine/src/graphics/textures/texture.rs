@@ -1,4 +1,4 @@
-use crate::graphics::resources::ResourceId;
+use crate::ResourceId;
 
 pub enum TextureResource {}
 

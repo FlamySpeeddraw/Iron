@@ -1,0 +1,192 @@
+use super::{BackendResult, VulkanBackend};
+use crate::{
+    CpuProfiler, GpuProfilerStatistics, GpuSample, GpuSubmissionStatistics, PerformanceHistory,
+    PerformanceSnapshot, ResourceStatistics, graphics::DeviceMetrics,
+};
+use ash::vk;
+use std::{sync::Arc, time::Duration};
+
+pub(super) struct Timing {
+    name: Arc<str>,
+    intervals: Vec<(usize, usize)>,
+}
+pub(super) fn timings(plan: &super::FramePlan) -> Vec<Timing> {
+    let mut ranges = Vec::new();
+    let mut compute = Vec::new();
+    let mut graphics = Vec::new();
+    let mut transfers = Vec::new();
+    let end = plan.compiled().pass_count();
+    let scene = plan.scene_index();
+    for (i, kind) in plan.passes().enumerate() {
+        let range = (i, i + 1);
+        if kind.is_compute() {
+            compute.push(range);
+        } else if kind.is_transfer() {
+            transfers.push(range);
+        } else if i != scene {
+            graphics.push(range);
+        }
+        if (kind.is_compute() && plan.compute_passes() > 1) || (i > scene && end - scene > 2) {
+            ranges.push(Timing {
+                name: format!("pass/{}", plan.pass_name(i).unwrap()).into(),
+                intervals: vec![range],
+            });
+        }
+    }
+    let mut add = |name: &str, intervals: Vec<(usize, usize)>| {
+        if !intervals.is_empty() {
+            ranges.push(Timing {
+                name: name.into(),
+                intervals,
+            });
+        }
+    };
+    add("compute", compute);
+    add(
+        if plan.hdr() { "scene" } else { "display" },
+        vec![(scene, scene + 1)],
+    );
+    add("composite", graphics);
+    add("transfer", transfers);
+    add("frame", vec![(0, end)]);
+    ranges
+}
+#[derive(Default)]
+pub(super) struct Metrics {
+    timestamps: Vec<u64>,
+    pub pending: Option<PerformanceSnapshot>,
+    pub latest: Option<PerformanceSnapshot>,
+    pub history: PerformanceHistory,
+    pub gpu: GpuProfilerStatistics,
+    pub completed: u64,
+    pub transfer_pending: bool,
+    pub pending_draw: Option<super::super::Draw>,
+}
+impl VulkanBackend {
+    pub fn device(&self) -> crate::GraphicsDevice<'_> {
+        crate::GraphicsDevice { renderer: self }
+    }
+    pub fn wait_for_submission(&mut self) -> BackendResult<()> {
+        if self.failed {
+            return Err(super::BackendError(
+                "Cannot wait for a failed submission".into(),
+            ));
+        }
+        self.commands.wait()?;
+        self.metrics.transfer_pending = false;
+        if let Some(mut snapshot) = self.metrics.pending.take() {
+            if let Some(super::super::Draw::Indirect { offset }) = self.metrics.pending_draw.take()
+            {
+                let storage = &self
+                    .program
+                    .as_ref()
+                    .or(self.retired.as_ref())
+                    .ok_or_else(|| super::BackendError("Missing pending draw resources".into()))?
+                    .resources
+                    .storage;
+                let mut args = [0u8; 8];
+                storage.mapped(offset + 8, |ptr| unsafe {
+                    std::ptr::copy_nonoverlapping(ptr.add(offset), args.as_mut_ptr(), 8)
+                })?;
+                let vertices = u32::from_ne_bytes(args[..4].try_into().unwrap());
+                let instances = u32::from_ne_bytes(args[4..].try_into().unwrap());
+                snapshot
+                    .drawing
+                    .record_instanced_draw(vertices.into(), instances.into());
+            }
+            let bits = self.device.timestamp_bits;
+            self.metrics.completed = snapshot.frame.frame_index;
+            if bits > 0 {
+                let mask = u64::MAX >> (64 - bits);
+                let program = self
+                    .program
+                    .as_ref()
+                    .or(self.retired.as_ref())
+                    .ok_or_else(|| super::BackendError("Missing timestamp program".into()))?;
+                let timestamps = &mut self.metrics.timestamps;
+                timestamps.resize(program.plan.compiled().pass_count() + 1, 0);
+                unsafe {
+                    self.device.raw.get_query_pool_results(
+                        self.commands.timestamps,
+                        0,
+                        timestamps,
+                        vk::QueryResultFlags::TYPE_64,
+                    )?;
+                }
+                for Timing { name, intervals } in &program.timings {
+                    let ticks = intervals
+                        .iter()
+                        .map(|&(start, end)| timestamps[end].wrapping_sub(timestamps[start]) & mask)
+                        .sum::<u64>();
+                    let elapsed = Duration::from_secs_f64(
+                        ticks as f64 * self.device.limits.timestamp_period as f64 * 1e-9,
+                    );
+                    let sample = GpuSample::new(snapshot.frame.frame_index, name.clone(), elapsed);
+                    self.metrics.gpu.record(&sample);
+                    self.metrics.history.record_gpu_sample(&sample);
+                    if name.as_ref() == "frame" {
+                        snapshot.frame.gpu_time = Some(elapsed);
+                    }
+                }
+            }
+            self.metrics.history.push(snapshot.frame);
+            self.metrics.latest = Some(snapshot);
+        }
+        if self.retired.take().is_some() {
+            self.stats.buffer_bytes = 0;
+            self.stats.texture_bytes = 0;
+        }
+        Ok(())
+    }
+}
+impl DeviceMetrics for VulkanBackend {
+    fn resource_statistics(&self) -> ResourceStatistics {
+        let mut live = self.textures.len() + self.buffers.len();
+        let mut bytes = self.textures.values().map(|t| t.bytes()).sum::<u64>()
+            + self.buffers.values().map(|b| b.size as u64).sum::<u64>();
+        for program in self
+            .program
+            .iter()
+            .chain(self.saved.values())
+            .chain(self.retired.iter())
+        {
+            bytes += program.resources.storage.size as u64
+                + program.resources.texture.bytes()
+                + program.targets.bytes;
+        }
+        for program in self.program.iter().chain(self.saved.values()) {
+            live += 4 + program.targets.count();
+        }
+        ResourceStatistics {
+            live_resources: live,
+            estimated_gpu_bytes: bytes,
+            unmeasured_resources: 2 * (self.saved.len() + usize::from(self.program.is_some())),
+            deferred_resources: self.retired.as_ref().map_or(0, |p| 4 + p.targets.count()),
+        }
+    }
+    fn submission_statistics(&self) -> GpuSubmissionStatistics {
+        GpuSubmissionStatistics {
+            last_submission: self.stats.submissions,
+            completed_submission: self.metrics.completed,
+            pending_fences: usize::from(
+                self.metrics.pending.is_some() || self.metrics.transfer_pending,
+            ),
+            deferred_resources: self.retired.as_ref().map_or(0, |p| 4 + p.targets.count()),
+        }
+    }
+    fn profiling_enabled(&self) -> bool {
+        self.profiler.enabled()
+    }
+    fn cpu_profiler(&self) -> &CpuProfiler {
+        &self.profiler
+    }
+    fn performance_history(&self) -> &PerformanceHistory {
+        &self.metrics.history
+    }
+    fn performance_snapshot(&self) -> Option<PerformanceSnapshot> {
+        self.metrics.latest
+    }
+    fn gpu_profiler_statistics(&self) -> Option<&GpuProfilerStatistics> {
+        (self.device.timestamp_bits != 0).then_some(&self.metrics.gpu)
+    }
+}

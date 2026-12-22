@@ -22,9 +22,7 @@ impl ShaderPermutations {
         values: impl IntoIterator<Item = impl ToString>,
     ) -> EngineResult<&mut Self> {
         if self.axes.contains_key(name) || self.base.definition(name).is_some() {
-            return Err(EngineError::ShaderPreprocessing(format!(
-                "Duplicate permutation axis {name}"
-            )));
+            return Err(EngineError(format!("Duplicate permutation axis {name}")));
         }
         let mut unique = Vec::new();
         for v in values {
@@ -35,9 +33,7 @@ impl ShaderPermutations {
             }
         }
         if unique.is_empty() || self.count().checked_mul(unique.len()).is_none() {
-            return Err(EngineError::ShaderPreprocessing(format!(
-                "Invalid permutation count for {name}"
-            )));
+            return Err(EngineError(format!("Invalid permutation count for {name}")));
         }
         self.axes.insert(name.to_owned(), unique);
         Ok(self)

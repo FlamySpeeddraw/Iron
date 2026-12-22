@@ -23,7 +23,7 @@ impl DrawStatistics {
     pub const fn indirect_draw_calls(&self) -> u64 {
         self.indirect_draw_calls
     }
-    pub(crate) fn record_indirect_draw(&mut self, indexed: bool, count: u64) {
+    pub fn record_indirect_draw(&mut self, indexed: bool, count: u64) {
         self.draw_calls = self.draw_calls.saturating_add(1);
         self.indirect_draw_calls = self.indirect_draw_calls.saturating_add(1);
         self.indirect_commands = self.indirect_commands.saturating_add(count);
@@ -95,21 +95,21 @@ impl DrawStatistics {
     pub const fn shader_changes(&self) -> u64 {
         self.shader_changes
     }
-    pub(crate) fn record_shader_change(&mut self) {
+    pub fn record_shader_change(&mut self) {
         self.shader_changes = self.shader_changes.saturating_add(1);
     }
 
     pub const fn texture_changes(&self) -> u64 {
         self.texture_changes
     }
-    pub(crate) fn record_texture_change(&mut self) {
+    pub fn record_texture_change(&mut self) {
         self.texture_changes = self.texture_changes.saturating_add(1);
     }
 
     pub const fn render_state_changes(&self) -> u64 {
         self.render_state_changes
     }
-    pub(crate) fn record_render_state_change(&mut self) {
+    pub fn record_render_state_change(&mut self) {
         self.render_state_changes = self.render_state_changes.saturating_add(1);
     }
 

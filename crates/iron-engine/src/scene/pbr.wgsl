@@ -1,0 +1,77 @@
+@group(0) @binding(2) var environment:texture_2d<f32>;
+fn sample_env(d:vec3<f32>)->vec3<f32>{
+ let uv=vec2<f32>(atan2(d.z,d.x)*0.159155+0.5,d.y*0.5+0.5);
+ let start=frame.config.y*7u+bitcast<u32>(frame.settings.z)*2u;
+ if arrayLength(&frame.data)>start{
+  let coord=vec2<u32>(clamp(vec2<f32>(uv.x,acos(clamp(d.y,-1.0,1.0))/3.141593)*vec2<f32>(128,64),vec2<f32>(0),vec2<f32>(127,63)));
+  return frame.data[start+coord.y*128u+coord.x].rgb;
+ }
+ return textureLoad(environment,vec2<i32>(uv*vec2<f32>(127,63)),0).rgb;
+}
+fn visibility(p:vec3<f32>)->f32{
+ let s=light_space(p);
+ if frame.config.w==0u || any(s.xy<vec2<f32>(1)) || any(s.xy>=vec2<f32>(255)){return 1.0;}
+ var visible=0.0;
+ for(var y=-1;y<=1;y++){
+  for(var x=-1;x<=1;x++){
+   let depth=frame.shadow[(i32(s.y)+y)*256+i32(s.x)+x];
+   visible+=select(0.0,1.0,bitcast<u32>(max(s.z-0.002,0.0))<=depth);
+  }
+ }
+ return visible/9.0;
+}
+fn smith(x:f32,k:f32)->f32{return x/(x*(1.0-k)+k);}
+@fragment
+fn main(@location(0) p:vec3<f32>,@location(1) normal:vec3<f32>,@location(2) @interpolate(flat) i:u32)->@location(0) vec4<f32>{
+ let n=normalize(normal);
+ let v=normalize(frame.camera.xyz-p);
+ let base=frame.data[6u*i+1u];
+ let m=frame.data[6u*i+2u];
+ let r=max(m.z,0.07);
+ let nv=max(dot(n,v),0.0001);
+ let a2=r*r*r*r;
+ let f0=mix(vec3<f32>(0.04),base.rgb,base.a);
+ let k=(r+1.0)*(r+1.0)/8.0;
+ let view_mask=smith(nv,k);
+ var env_f=f0+(1.0-f0)*pow(clamp(1.0-nv,0.0,1.0),5.0);
+ var direct=vec3<f32>(0.0);
+ for(var j=0u;j<u32(frame.settings.w);j++){
+  let offset=4u*j;
+  let source=frame.lights[offset];
+  let color=frame.lights[offset+1u];
+  var l=source.xyz;
+  var power=color.w;
+  if source.w>0.0{
+   let delta=source.xyz-p;
+   let distance=length(delta);
+   if distance<0.00001{continue;}
+   l=delta/distance;
+   let falloff=frame.lights[offset+2u];
+   power/=falloff.x+distance*(falloff.y+distance*falloff.z);
+   if source.w==2.0{
+    let cone=frame.lights[offset+3u];
+    power*=smoothstep(cone.w,falloff.w,dot(-l,normalize(cone.xyz)));
+   }
+  }else{
+   l=normalize(l);
+  }
+  let half_sum=l+v;
+  let h=half_sum*inverseSqrt(max(dot(half_sum,half_sum),1e-12));
+  let f=f0+(1.0-f0)*pow(clamp(1.0-dot(v,h),0.0,1.0),5.0);
+  let primary=f32(j)==frame.light.w;
+  if primary{env_f=f;}
+  let nl=max(dot(n,l),0.0);
+  if nl<=0.0 || power<=0.0{continue;}
+  let nh=max(dot(n,h),0.0);
+  let d=nh*nh*(a2-1.0)+1.0;
+  let distribution=a2/(3.141593*d*d);
+  let spec=f*distribution*smith(nl,k)*view_mask/max(4.0*nl*nv,0.0001);
+  let diffuse=(1.0-f)*base.rgb*(1.0-base.a);
+  var shadow=1.0;
+  if primary{shadow=visibility(p+n*0.035);}
+  direct+=(diffuse/3.141593+spec)*color.rgb*power*nl*shadow;
+ }
+ let diffuse=(1.0-env_f)*base.rgb*(1.0-base.a);
+ let indirect=diffuse*sample_env(n)*0.32+env_f*mix(sample_env(reflect(-v,n)),sample_env(n),r);
+ return vec4<f32>(indirect+direct+base.rgb*m.w,1.0);
+}

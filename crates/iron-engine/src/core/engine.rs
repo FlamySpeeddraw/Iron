@@ -1,66 +1,91 @@
-use glfw::Glfw;
+use super::{WindowConfig, WindowId};
+use crate::platform::EventLoop;
+use crate::{
+    EngineResult,
+    backend::{BackendResult, GraphicsApi, RendererBackend},
+};
 
-use crate::{error::EngineResult, graphics::OpenGlVersion};
-
-use super::{Window, WindowConfig, WindowHandler, WindowId};
-
+use super::{Window, WindowHandler};
+struct ManagedWindow {
+    window: Window,
+    handler: Box<dyn WindowHandler>,
+}
+impl Drop for ManagedWindow {
+    fn drop(&mut self) {
+        self.handler.on_destroy(&mut self.window);
+    }
+}
+struct Callback<F>(F);
+impl<F: FnMut(&mut dyn RendererBackend, f32) -> BackendResult<bool>> WindowHandler for Callback<F> {
+    fn on_render(&mut self, window: &mut Window, dt: f32) -> EngineResult<()> {
+        if !(self.0)(window.surface.as_mut(), dt)? {
+            window.close();
+        }
+        Ok(())
+    }
+}
 pub struct Engine {
-    windows: Vec<Window>,
-    glfw: Glfw,
+    windows: Vec<ManagedWindow>,
+    events: EventLoop,
     next_window_id: WindowId,
     delta_time: f32,
 }
 
 impl Engine {
     pub fn new() -> EngineResult<Self> {
-        Self::with_opengl_version(OpenGlVersion::DEFAULT)
-    }
-
-    pub fn with_opengl_version(version: OpenGlVersion) -> EngineResult<Self> {
-        let mut glfw = glfw::init(|error, description| {
-            eprintln!("[GLFW] {:?}: {}", error, description);
-        })?;
-
-        glfw.window_hint(glfw::WindowHint::ContextVersion(
-            version.major,
-            version.minor,
-        ));
-        glfw.window_hint(glfw::WindowHint::OpenGlProfile(
-            glfw::OpenGlProfileHint::Core,
-        ));
-
-        #[cfg(target_os = "macos")]
-        glfw.window_hint(glfw::WindowHint::OpenGlForwardCompat(true));
-
         Ok(Self {
             windows: Vec::new(),
-            glfw,
+            events: EventLoop::new()?,
             next_window_id: 0,
             delta_time: 0.0,
         })
     }
-
-    pub fn create_window<H>(&mut self, config: WindowConfig, handler: H) -> EngineResult<WindowId>
-    where
-        H: WindowHandler + 'static,
-    {
+    fn next_id(&mut self) -> WindowId {
         let id = self.next_window_id;
-
-        self.next_window_id = self
-            .next_window_id
-            .checked_add(1)
-            .expect("Window ID overflow");
-
-        let window = Window::new(&mut self.glfw, id, config, handler)?;
-
-        self.windows.push(window);
-
+        self.next_window_id = id.checked_add(1).expect("Window ID overflow");
+        id
+    }
+    pub fn create_backend_window<F>(
+        &mut self,
+        api: GraphicsApi,
+        config: WindowConfig,
+        handler: F,
+    ) -> BackendResult<WindowId>
+    where
+        F: FnMut(&mut dyn RendererBackend, f32) -> BackendResult<bool> + 'static,
+    {
+        self.open_window(api, config, Callback(handler))
+    }
+    pub fn create_window<H: WindowHandler + 'static>(
+        &mut self,
+        config: WindowConfig,
+        handler: H,
+    ) -> EngineResult<WindowId> {
+        self.open_window(GraphicsApi::default(), config, handler)
+    }
+    fn open_window<H: WindowHandler + 'static>(
+        &mut self,
+        api: GraphicsApi,
+        config: WindowConfig,
+        handler: H,
+    ) -> EngineResult<WindowId> {
+        let surface = api.create_surface(&self.events, config)?;
+        let id = self.next_id();
+        let mut managed = ManagedWindow {
+            window: Window { id, surface },
+            handler: Box::new(handler),
+        };
+        managed.handler.on_init(&mut managed.window)?;
+        self.windows.push(managed);
         Ok(id)
     }
-
     pub fn close_window(&mut self, id: WindowId) -> bool {
-        if let Some(window) = self.windows.iter_mut().find(|window| window.id() == id) {
-            window.close();
+        if let Some(window) = self
+            .windows
+            .iter_mut()
+            .find(|window| window.window.id() == id)
+        {
+            window.window.close();
 
             true
         } else {
@@ -93,26 +118,26 @@ impl Engine {
     where
         F: FnMut(f32),
     {
-        let mut last_time = self.glfw.get_time();
+        let mut last_time = self.events.time();
 
         while !self.windows.is_empty() {
-            let current_time = self.glfw.get_time();
+            let current_time = self.events.time();
 
             self.delta_time = (current_time - last_time) as f32;
 
             last_time = current_time;
 
             for window in &mut self.windows {
-                window.begin_input_frame();
+                window.window.surface.begin_input_frame();
             }
 
-            self.glfw.poll_events();
+            self.events.poll();
 
             for window in &mut self.windows {
-                window.process_events();
+                window.window.surface.process_events();
             }
 
-            self.windows.retain(|window| window.is_open());
+            self.windows.retain(|window| window.window.is_open());
 
             if self.windows.is_empty() {
                 break;
@@ -121,22 +146,24 @@ impl Engine {
             update(self.delta_time);
 
             for window in &mut self.windows {
-                if !window.is_renderable() {
+                if !window.window.is_renderable() {
                     continue;
                 }
 
-                window.render(self.delta_time)?;
-
-                if window.is_open() {
-                    window.swap_buffers();
-                }
+                window
+                    .handler
+                    .on_render(&mut window.window, self.delta_time)?;
             }
 
-            self.windows.retain(|window| window.is_open());
+            self.windows.retain(|window| window.window.is_open());
 
-            if !self.windows.is_empty() && self.windows.iter().all(|window| !window.is_renderable())
+            if !self.windows.is_empty()
+                && self
+                    .windows
+                    .iter()
+                    .all(|window| !window.window.is_renderable())
             {
-                self.glfw.wait_events_timeout(0.05);
+                self.events.wait(std::time::Duration::from_millis(50));
             }
         }
 

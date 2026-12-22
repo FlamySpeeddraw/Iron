@@ -1,15 +1,17 @@
-use crate::ModelId;
+use crate::Material;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub struct ModelComponent {
-    pub model: ModelId,
+    pub mesh: usize,
+    pub material: Material,
     pub visible: bool,
 }
 
 impl ModelComponent {
-    pub const fn new(model: ModelId) -> Self {
+    pub const fn new(mesh: usize, material: Material) -> Self {
         Self {
-            model,
+            mesh,
+            material,
             visible: true,
         }
     }

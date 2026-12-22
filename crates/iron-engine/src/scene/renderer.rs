@@ -1,0 +1,315 @@
+use super::{DrawMode, Mesh, Scene};
+use crate::{
+    EngineError, EngineResult,
+    backend::{Draw, FrameProgram, FrameResources, RendererBackend},
+};
+
+const SHADOW_PIXELS: usize = 256 * 256;
+const FRAME_WORDS: usize = 40;
+const LIGHT_START: usize = FRAME_WORDS + SHADOW_PIXELS;
+const HEADER: usize = LIGHT_START + super::lighting::MAX_LIGHTS * 16;
+fn push(words: &mut Vec<[u8; 4]>, values: [f32; 4]) {
+    words.extend(values.map(f32::to_ne_bytes));
+}
+
+mod animated_instances;
+pub use animated_instances::AnimatedInstances;
+
+pub struct SceneRenderer {
+    resources: FrameResources,
+    mode: DrawMode,
+    capacity: usize,
+    count: u32,
+    meshes: std::sync::Arc<[[f32; 4]]>,
+    threading: Option<super::SceneThreading>,
+    cpu_culling: bool,
+    stats: super::ScenePreparationStats,
+    total_vertices: u32,
+    words: Vec<[u8; 4]>,
+}
+
+impl SceneRenderer {
+    pub fn set_threading(&mut self, threading: Option<super::SceneThreading>) {
+        self.threading = threading;
+    }
+    pub fn set_cpu_culling(&mut self, enabled: bool) -> EngineResult<()> {
+        if enabled && self.mode == DrawMode::GpuDriven {
+            return Err(EngineError(
+                "GPU-driven rendering already performs culling".into(),
+            ));
+        }
+        self.cpu_culling = enabled;
+        Ok(())
+    }
+    pub fn preparation_stats(&self) -> super::ScenePreparationStats {
+        self.stats
+    }
+
+    pub fn new(
+        backend: &mut dyn RendererBackend,
+        mesh: &Mesh,
+        capacity: usize,
+        mode: DrawMode,
+    ) -> EngineResult<Self> {
+        Self::with_environment(backend, mesh, capacity, mode, None)
+    }
+    pub fn with_environment(
+        backend: &mut dyn RendererBackend,
+        mesh: &Mesh,
+        capacity: usize,
+        mode: DrawMode,
+        environment: Option<&crate::EnvironmentMap>,
+    ) -> EngineResult<Self> {
+        Self::from_meshes(backend, &[mesh], capacity, mode, environment)
+    }
+    pub fn from_meshes(
+        backend: &mut dyn RendererBackend,
+        meshes: &[&Mesh],
+        capacity: usize,
+        mode: DrawMode,
+        environment: Option<&crate::EnvironmentMap>,
+    ) -> EngineResult<Self> {
+        Self::build(backend, meshes, capacity, mode, environment, None)
+    }
+
+    fn build(
+        backend: &mut dyn RendererBackend,
+        meshes: &[&Mesh],
+        capacity: usize,
+        mode: DrawMode,
+        environment: Option<&crate::EnvironmentMap>,
+        animation: Option<&str>,
+    ) -> EngineResult<Self> {
+        let count = meshes
+            .iter()
+            .map(|m| m.vertex_count())
+            .max()
+            .ok_or_else(|| EngineError("Scene requires a mesh".into()))?;
+        let mut ranges = Vec::with_capacity(meshes.len());
+        let mut total = 0u32;
+        for mesh in meshes {
+            let len = mesh.vertex_count() as u32;
+            ranges.push([f32::from_bits(total), f32::from_bits(len), mesh.radius, 0.]);
+            total = total
+                .checked_add(len)
+                .ok_or_else(|| EngineError("Mesh address overflow".into()))?;
+        }
+        if capacity > u32::MAX as usize {
+            return Err(EngineError("Too many instances".into()));
+        }
+        let size = HEADER as u64
+            + capacity as u64 * 28
+            + total as u64 * 8
+            + environment.map_or(0, |e| e.pixels.len() as u64 * 4);
+        let jobs = if animation.is_some() {
+            capacity as u64
+        } else {
+            (capacity as u64).saturating_mul((count / 3) as u64)
+        };
+        if capacity == 0 || size > u32::MAX as u64 / 4 || jobs > u32::MAX as u64 {
+            return Err(EngineError(
+                "Scene capacity exceeds addressing limits".into(),
+            ));
+        }
+        let shared = include_str!("shared.wgsl");
+        let read = include_str!("read.wgsl");
+        let vertex = [read, shared, include_str!("mesh.wgsl")].concat();
+        let fragment = [read, shared, include_str!("pbr.wgsl")].concat();
+        let compute = [
+            include_str!("storage.wgsl"),
+            shared,
+            include_str!("cull.wgsl"),
+            animation.unwrap_or_default(),
+            if animation.is_some() {include_str!("animated.wgsl")} else {
+                "@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3<u32>){prepare_instance(id.x);}"
+            },
+        ]
+        .concat();
+        let program = FrameProgram {
+            compute: &compute,
+            vertex: &vertex,
+            fragment: &fragment,
+            image_size: [128, 64],
+            buffer_bytes: size as usize * 4,
+            workgroups: [(jobs as u32).max(8192).div_ceil(64), 1, 1],
+        };
+        backend.prepare_hdr(&program, program.hdr_graph()?, include_str!("tone.wgsl"))?;
+        let resources = backend
+            .resources()
+            .ok_or_else(|| EngineError("Missing scene resources".into()))?;
+        let mut words = vec![[0u8; 4]; HEADER + capacity * 28];
+        words.reserve_exact(size as usize - words.len());
+        for v in meshes.iter().flat_map(|mesh| &mesh.vertices) {
+            let [x, y, z] = v.position;
+            push(&mut words, [x, y, z, 1.]);
+            let [x, y, z] = v.normal;
+            push(&mut words, [x, y, z, 0.]);
+        }
+        if let Some(map) = environment {
+            for &pixel in &map.pixels {
+                push(&mut words, pixel);
+            }
+        }
+        backend.write_storage(words.as_flattened())?;
+        words.truncate(HEADER + capacity * 24);
+        words.shrink_to_fit();
+        Ok(Self {
+            resources,
+            mode,
+            capacity,
+            count: count as u32,
+            meshes: ranges.into(),
+            threading: None,
+            cpu_culling: false,
+            stats: Default::default(),
+            total_vertices: total,
+            words,
+        })
+    }
+    pub fn update(&mut self, backend: &mut dyn RendererBackend, scene: &Scene) -> EngineResult<()> {
+        self.update_frame(backend, scene, &scene.camera, &[], &[])
+    }
+    pub fn update_components(
+        &mut self,
+        backend: &mut dyn RendererBackend,
+        components: &mut super::ComponentScene,
+    ) -> EngineResult<()> {
+        components.update_transforms(self.threading.as_ref())?;
+        self.update_frame(
+            backend,
+            &components.scene,
+            components.view.as_ref().unwrap_or(&components.scene.camera),
+            &components.lights,
+            &components.models,
+        )?;
+        self.stats.parallel_transforms = components.parallel_transform_count();
+        Ok(())
+    }
+    pub fn render_components(
+        &mut self,
+        backend: &mut dyn RendererBackend,
+        components: &mut super::ComponentScene,
+    ) -> EngineResult<bool> {
+        self.update_components(backend, components)?;
+        backend.submit()
+    }
+    fn update_frame(
+        &mut self,
+        backend: &mut dyn RendererBackend,
+        scene: &Scene,
+        camera: &crate::Camera,
+        lights: &[super::LightComponent],
+        models: &[(super::ModelComponent, crate::Matrix4)],
+    ) -> EngineResult<()> {
+        if backend.resources() != Some(self.resources) {
+            return Err(EngineError("Scene resources are stale or foreign".into()));
+        }
+        let n = scene.instances.len() + models.len();
+        let fallback = [super::LightComponent::directional(
+            crate::Vector3::from_array(scene.sun),
+            scene.intensity,
+        )];
+        let lights = if lights.is_empty() {
+            &fallback[..]
+        } else {
+            lights
+        };
+        let primary = super::lighting::primary(lights);
+        let (shadow_index, sun) =
+            primary.map_or((-1., [0., 1., 0.]), |(i, d)| (i as f32, d.to_array()));
+        if n > self.capacity || sun.iter().map(|x| x * x).sum::<f32>() < 1e-6 {
+            return Err(EngineError("Invalid scene size or light direction".into()));
+        }
+        let [w, h] = backend.extent();
+        let gpu = self.mode == DrawMode::GpuDriven;
+        let words = &mut self.words;
+        words.clear();
+        words.extend(
+            [
+                self.count,
+                if gpu { 0 } else { n as u32 },
+                0,
+                0,
+                n as u32,
+                self.capacity as u32,
+                if self.cpu_culling { 2 } else { gpu as u32 },
+                (scene.shadows && primary.is_some()) as u32,
+            ]
+            .map(u32::to_ne_bytes),
+        );
+        let mut camera = camera.clone();
+        camera.resize(w.max(1), h.max(1));
+        let crate::Vector3 { x, y, z } = camera.position();
+        push(words, [x, y, z, w.max(1) as f32 / h.max(1) as f32]);
+        let [x, y, z] = sun;
+        push(words, [x, y, z, shadow_index]);
+        push(
+            words,
+            [
+                scene.exposure,
+                scene.bloom,
+                f32::from_bits(self.total_vertices),
+                lights.len() as f32,
+            ],
+        );
+        words.extend(
+            camera
+                .view_projection_matrix()
+                .to_array()
+                .map(f32::to_ne_bytes),
+        );
+        push(words, [0.; 4]);
+        words.resize(LIGHT_START, [255; 4]);
+        for light in lights {
+            for row in super::lighting::encode(light)? {
+                push(words, row);
+            }
+        }
+        words.resize(HEADER, [0; 4]);
+        if words[8..36]
+            .iter()
+            .any(|v| !f32::from_ne_bytes(*v).is_finite())
+        {
+            return Err(EngineError("Non-finite scene parameters".into()));
+        }
+        let culler = if self.cpu_culling {
+            Some(
+                crate::FrustumCuller::new(&camera)
+                    .ok_or_else(|| EngineError("Invalid camera frustum".into()))?,
+            )
+        } else {
+            None
+        };
+        let jobs = self.threading.as_ref().and_then(|t| t.render_jobs(n));
+        let stats = super::preparation::prepare(
+            words,
+            &self.meshes,
+            &scene.instances,
+            models,
+            jobs,
+            culler,
+        )?;
+        let visible = (n - stats.cpu_culled) as u32;
+        if !gpu {
+            words[1] = visible.to_ne_bytes();
+        }
+        backend.write_storage(words.as_flattened())?;
+        backend.set_draw(match self.mode {
+            DrawMode::Direct if visible > 0 => Draw::Direct {
+                vertices: self.count,
+                instances: visible,
+            },
+            _ => Draw::Indirect { offset: 0 },
+        })?;
+        self.stats = stats;
+        Ok(())
+    }
+    pub fn render(
+        &mut self,
+        backend: &mut dyn RendererBackend,
+        scene: &Scene,
+    ) -> EngineResult<bool> {
+        self.update(backend, scene)?;
+        backend.submit()
+    }
+}

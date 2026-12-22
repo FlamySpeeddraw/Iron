@@ -4,9 +4,9 @@ use std::{collections::BTreeMap, path::PathBuf};
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ShaderLanguage {
-    #[default]
     Glsl,
     Hlsl,
+    #[default]
     Wgsl,
 }
 
@@ -51,9 +51,7 @@ impl ShaderVariant {
             || value.contains("/*")
             || value.contains("//")
         {
-            return Err(EngineError::ShaderPreprocessing(format!(
-                "Invalid shader definition {name:?}"
-            )));
+            return Err(EngineError(format!("Invalid shader definition {name:?}")));
         }
         Ok(())
     }

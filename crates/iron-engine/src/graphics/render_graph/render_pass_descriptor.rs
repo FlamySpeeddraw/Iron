@@ -3,9 +3,59 @@ use super::{
     RenderResourceId,
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageRegion {
+    pub origin: [u32; 2],
+    pub extent: [u32; 2],
+}
+impl ImageRegion {
+    pub const fn new(x: u32, y: u32, width: u32, height: u32) -> Self {
+        Self {
+            origin: [x, y],
+            extent: [width, height],
+        }
+    }
+    pub fn fits(self, width: u32, height: u32) -> bool {
+        self.origin
+            .into_iter()
+            .zip(self.extent)
+            .zip([width, height])
+            .all(|((start, size), limit)| {
+                size > 0 && start.checked_add(size).is_some_and(|end| end <= limit)
+            })
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GeometryDraw {
+    pub vertices: u32,
+    pub instances: u32,
+    pub first_vertex: u32,
+    pub first_instance: u32,
+}
+impl GeometryDraw {
+    pub const fn new(vertices: u32, instances: u32) -> Self {
+        Self {
+            vertices,
+            instances,
+            first_vertex: 0,
+            first_instance: 0,
+        }
+    }
+    pub fn is_valid(self) -> bool {
+        self.vertices != 0
+            && self.instances != 0
+            && self.first_vertex.checked_add(self.vertices - 1).is_some()
+            && self
+                .first_instance
+                .checked_add(self.instances - 1)
+                .is_some()
+    }
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderPassDescriptor {
     name: String,
+    regions: Option<[ImageRegion; 2]>,
+    draw: Option<GeometryDraw>,
     kind: RenderPassKind,
     accesses: Vec<RenderResourceAccess>,
     dependencies: Vec<RenderPassId>,
@@ -15,12 +65,28 @@ impl RenderPassDescriptor {
     pub fn new(name: impl Into<String>, kind: RenderPassKind) -> Self {
         Self {
             name: name.into(),
+            regions: None,
+            draw: None,
             kind,
             accesses: Vec::new(),
             dependencies: Vec::new(),
         }
     }
 
+    pub fn with_transfer_regions(mut self, source: ImageRegion, destination: ImageRegion) -> Self {
+        self.regions = Some([source, destination]);
+        self
+    }
+    pub fn transfer_regions(&self) -> Option<[ImageRegion; 2]> {
+        self.regions
+    }
+    pub fn with_geometry(mut self, draw: GeometryDraw) -> Self {
+        self.draw = Some(draw);
+        self
+    }
+    pub fn geometry(&self) -> Option<GeometryDraw> {
+        self.draw
+    }
     pub fn graphics(name: impl Into<String>) -> Self {
         Self::new(name, RenderPassKind::Graphics)
     }
@@ -233,6 +299,12 @@ impl RenderPassDescriptor {
 
     pub fn is_valid(&self) -> bool {
         !self.name.trim().is_empty()
+            && self
+                .draw
+                .is_none_or(|d| self.kind.is_graphics() && d.is_valid())
+            && self.regions.is_none_or(|r| {
+                self.kind.is_transfer() && r.iter().all(|rect| rect.fits(u32::MAX, u32::MAX))
+            })
     }
 }
 

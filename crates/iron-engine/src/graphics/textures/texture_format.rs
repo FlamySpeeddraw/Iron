@@ -100,51 +100,6 @@ impl TextureFormat {
             .checked_mul(height as usize)?
             .checked_mul(self.upload_bytes_per_pixel())
     }
-
-    pub(crate) const fn internal_format(self) -> i32 {
-        match self {
-            Self::R8 => glow::R8 as i32,
-            Self::Rg8 => glow::RG8 as i32,
-            Self::Rgb8 => glow::RGB8 as i32,
-            Self::Rgba8 => glow::RGBA8 as i32,
-            Self::Srgb8 => glow::SRGB8 as i32,
-            Self::Srgb8Alpha8 => glow::SRGB8_ALPHA8 as i32,
-            Self::R16F => glow::R16F as i32,
-            Self::Rg16F => glow::RG16F as i32,
-            Self::Rgb16F => glow::RGB16F as i32,
-            Self::Rgba16F => glow::RGBA16F as i32,
-            Self::R32F => glow::R32F as i32,
-            Self::Rg32F => glow::RG32F as i32,
-            Self::Rgb32F => glow::RGB32F as i32,
-            Self::Rgba32F => glow::RGBA32F as i32,
-            Self::Depth16 => glow::DEPTH_COMPONENT16 as i32,
-            Self::Depth24 => glow::DEPTH_COMPONENT24 as i32,
-            Self::Depth32F => glow::DEPTH_COMPONENT32F as i32,
-        }
-    }
-
-    pub(crate) const fn pixel_format(self) -> u32 {
-        if self.is_depth() {
-            return glow::DEPTH_COMPONENT;
-        }
-
-        match self.channels() {
-            1 => glow::RED,
-            2 => glow::RG,
-            3 => glow::RGB,
-            _ => glow::RGBA,
-        }
-    }
-
-    pub(crate) const fn pixel_type(self) -> u32 {
-        match self {
-            Self::Depth16 => glow::UNSIGNED_SHORT,
-            Self::Depth24 => glow::UNSIGNED_INT,
-            Self::Depth32F => glow::FLOAT,
-            _ if self.is_hdr() => glow::FLOAT,
-            _ => glow::UNSIGNED_BYTE,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -179,12 +134,6 @@ mod tests {
     fn hdr_upload_size() {
         assert_eq!(TextureFormat::Rgb16F.upload_bytes_per_pixel(), 12);
         assert_eq!(TextureFormat::Rgba16F.upload_bytes_per_pixel(), 16);
-    }
-
-    #[test]
-    fn hdr_pixel_types() {
-        assert_eq!(TextureFormat::Rgb16F.pixel_type(), glow::FLOAT);
-        assert_eq!(TextureFormat::Rgba32F.pixel_type(), glow::FLOAT);
     }
 
     #[test]

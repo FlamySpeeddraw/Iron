@@ -1,4 +1,4 @@
-use crate::error::EngineResult;
+use crate::EngineResult;
 
 use super::Window;
 

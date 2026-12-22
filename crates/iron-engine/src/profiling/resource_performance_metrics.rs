@@ -17,11 +17,11 @@ pub struct ResourcePerformanceMetrics {
 }
 
 impl ResourcePerformanceMetrics {
-    pub(crate) fn record_transfer_time(&mut self, duration: std::time::Duration) {
+    pub fn record_transfer_time(&mut self, duration: std::time::Duration) {
         self.submission_time = self.submission_time.saturating_add(duration);
     }
 
-    pub(crate) fn record_async_transfer(&mut self, bytes: u64, duration: std::time::Duration) {
+    pub fn record_async_transfer(&mut self, bytes: u64, duration: std::time::Duration) {
         self.async_transfer_time = self.async_transfer_time.saturating_add(duration);
         self.async_uploaded_bytes = self.async_uploaded_bytes.saturating_add(bytes);
     }

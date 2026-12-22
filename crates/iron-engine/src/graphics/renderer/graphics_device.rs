@@ -1,4 +1,3 @@
-use super::Renderer;
 use crate::{
     CpuProfiler, GpuProfilerStatistics, GpuSubmissionStatistics, PerformanceHistory,
     PerformanceSnapshot, ResourceStatistics,
@@ -6,7 +5,7 @@ use crate::{
 
 #[derive(Clone, Copy)]
 pub struct GraphicsDevice<'a> {
-    pub(super) renderer: &'a Renderer,
+    pub(crate) renderer: &'a dyn DeviceMetrics,
 }
 
 impl<'a> GraphicsDevice<'a> {
@@ -15,7 +14,7 @@ impl<'a> GraphicsDevice<'a> {
     }
 
     pub fn submission_statistics(self) -> GpuSubmissionStatistics {
-        self.renderer.gpu_submission_statistics()
+        self.renderer.submission_statistics()
     }
 
     pub fn profiling_enabled(self) -> bool {
@@ -37,4 +36,14 @@ impl<'a> GraphicsDevice<'a> {
     pub fn gpu_profiler_statistics(self) -> Option<&'a GpuProfilerStatistics> {
         self.renderer.gpu_profiler_statistics()
     }
+}
+
+pub(crate) trait DeviceMetrics {
+    fn resource_statistics(&self) -> ResourceStatistics;
+    fn submission_statistics(&self) -> GpuSubmissionStatistics;
+    fn profiling_enabled(&self) -> bool;
+    fn cpu_profiler(&self) -> &CpuProfiler;
+    fn performance_history(&self) -> &PerformanceHistory;
+    fn performance_snapshot(&self) -> Option<PerformanceSnapshot>;
+    fn gpu_profiler_statistics(&self) -> Option<&GpuProfilerStatistics>;
 }
