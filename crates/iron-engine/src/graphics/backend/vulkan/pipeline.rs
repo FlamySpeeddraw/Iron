@@ -80,7 +80,7 @@ fn compile_stage(
                 ) => *access == naga::StorageAccess::STORE,
                 (
                     ShaderStage::Fragment | ShaderStage::Compute,
-                    2 | 3,
+                    2..=4,
                     _,
                     naga::TypeInner::Image {
                         dim: naga::ImageDimension::D2,
@@ -97,7 +97,10 @@ fn compile_stage(
             if image_compute && (1..=2).contains(&binding.binding) {
                 image_bindings[(binding.binding - 1) as usize] = true;
             }
-            if binding.group != 0 || !valid || (binding.binding == 3 && !dual) {
+            if binding.group != 0
+                || !valid
+                || (binding.binding >= 3 && (!dual || stage != ShaderStage::Fragment))
+            {
                 return Err(BackendError(format!(
                     "Invalid {stage:?} descriptor {binding:?}"
                 )));

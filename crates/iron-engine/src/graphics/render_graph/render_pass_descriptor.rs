@@ -55,6 +55,7 @@ impl GeometryDraw {
 pub struct RenderPassDescriptor {
     name: String,
     regions: Option<[ImageRegion; 2]>,
+    pub(crate) history: bool,
     draw: Option<GeometryDraw>,
     kind: RenderPassKind,
     accesses: Vec<RenderResourceAccess>,
@@ -66,6 +67,7 @@ impl RenderPassDescriptor {
         Self {
             name: name.into(),
             regions: None,
+            history: false,
             draw: None,
             kind,
             accesses: Vec::new(),

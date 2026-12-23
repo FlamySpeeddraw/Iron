@@ -339,6 +339,7 @@ impl VulkanBackend {
             self.program.as_mut().unwrap().resources.texture.initialized = true;
             self.stats.submissions += 1;
             let program = self.program.as_mut().unwrap();
+            program.targets.history_ready = true;
             let probe = program.probe.take();
             if let Some(instance) = probe {
                 program

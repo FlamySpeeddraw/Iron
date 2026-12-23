@@ -1020,7 +1020,7 @@ mod shadows {
     use super::*;
     use engine::{CASCADE_COUNT, CascadeConfig, SHADOW_RESOLUTION};
 
-    const HELP: &str = "J : SSR | G : SSAO | O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
+    const HELP: &str = "K : TAA | J : SSR | G : SSAO | O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
 
     fn marking() -> engine::Decal {
         engine::Decal {
@@ -1110,7 +1110,7 @@ mod shadows {
             box_mesh([1.48, 0.27, 1.48])?,
         ];
         let mut scene = courtyard()?;
-        let mut renderer = SceneRenderer::deferred_ssr(
+        let mut renderer = SceneRenderer::deferred_taa(
             gpu,
             &meshes.each_ref(),
             scene.instances.len(),
@@ -1120,6 +1120,8 @@ mod shadows {
         renderer.set_decals(&[marking()])?;
         let mut ssao = true;
         let mut ssr = true;
+        let mut taa = !verify;
+        renderer.set_taa(taa)?;
         let mut config = CascadeConfig {
             max_distance: 80.,
             split_lambda: 0.6,
@@ -1136,6 +1138,11 @@ mod shadows {
             let dt = last.elapsed().as_secs_f32().min(0.1);
             last = Instant::now();
             let input = gpu.input();
+            if input.is_key_pressed(Key::K) {
+                taa = !taa;
+                renderer.set_taa(taa)?;
+                println!("TAA {taa}");
+            }
             if input.is_key_pressed(Key::J) {
                 ssr = !ssr;
                 renderer.set_ssr(30., 0.25, if ssr { 1. } else { 0. })?;
@@ -1206,6 +1213,69 @@ mod shadows {
                 report = Instant::now();
             }
         }
+        gpu.release()
+    }
+
+    fn check_taa(gpu: &mut VulkanBackend, meshes: &[&Mesh]) -> EngineResult<()> {
+        let mut scene = courtyard()?;
+        scene.instances.truncate(2);
+        scene.instances[0].position = [0., -0.12, 0.];
+        scene.instances[1].mesh = 1;
+        scene.instances[1].position = [0., 3., 3.];
+        scene.instances[1].material = Material {
+            albedo: [1., 0., 0.],
+            roughness: 1.,
+            metallic: 0.,
+            emission: 3.,
+        };
+        scene.intensity = 0.;
+        scene.shadows = false;
+        let mut camera = view();
+        camera.radius = 9.;
+        camera.camera(&mut scene);
+        let mut renderer = SceneRenderer::deferred_taa(gpu, meshes, 2, DrawMode::Direct, None)?;
+        renderer.set_ssao(2., 0.04, 0.)?;
+        renderer.set_ssr(30., 0.25, 0.)?;
+        for j in 0..8 {
+            camera.azimuth = j as f32 * 0.01;
+            camera.camera(&mut scene);
+            scene.instances[1].position[0] = j as f32 * 0.05;
+            assert!(sample(gpu, &mut renderer, &scene)?[0] > 220);
+        }
+        scene.instances[1].position[0] = 12.;
+        let revealed = sample(gpu, &mut renderer, &scene)?;
+        renderer.reset_history();
+        let cleared = sample(gpu, &mut renderer, &scene)?;
+        renderer.set_taa(false)?;
+        let off = sample(gpu, &mut renderer, &scene)?;
+        println!("TAA disocclusion {revealed:?}, reset {cleared:?}, disabled {off:?}");
+        assert!(revealed[0] < 150);
+        for pixel in [revealed, cleared] {
+            assert!(pixel.iter().zip(off).all(|(a, b)| a.abs_diff(b) <= 2));
+        }
+        camera.azimuth = 0.;
+        camera.camera(&mut scene);
+        let mut edge = marking();
+        edge.shape = engine::DecalShape::Rectangle;
+        edge.opacity = 1.;
+        edge.material = scene.instances[1].material;
+        edge.center.x =
+            edge.half_extents.x + camera.radius * 26f32.to_radians().tan() / gpu.extent()[1] as f32;
+        renderer.set_decals(&[edge])?;
+        renderer.set_taa(true)?;
+        let mut ranges = [0; 2];
+        for (index, range) in ranges.iter_mut().enumerate() {
+            let mut values = [0; 8];
+            for v in &mut values {
+                if index == 0 {
+                    renderer.reset_history();
+                }
+                *v = sample(gpu, &mut renderer, &scene)?[0];
+            }
+            println!("TAA edge history={} {values:?}", index == 1);
+            *range = values.iter().max().unwrap() - values.iter().min().unwrap();
+        }
+        assert!(ranges[0] > 50 && ranges[1] < ranges[0]);
         gpu.release()
     }
 
@@ -1288,6 +1358,7 @@ mod shadows {
         };
         check_ssao(gpu, meshes)?;
         check_ssr(gpu, meshes)?;
+        check_taa(gpu, meshes)?;
         use engine::{LightAttenuation, LightComponent, PointLight};
         let point = |x| {
             LightComponent::point(PointLight::new(

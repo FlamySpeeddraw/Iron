@@ -16,6 +16,7 @@ fn push(words: &mut Vec<[u8; 4]>, values: [f32; 4]) {
 }
 
 mod animated_instances;
+mod temporal;
 pub use animated_instances::AnimatedInstances;
 
 enum Path {
@@ -23,10 +24,12 @@ enum Path {
     Deferred,
     Ssao,
     Ssr,
+    Taa,
     Tiled(f32),
     Clustered(f32),
 }
 pub struct SceneRenderer {
+    temporal: Option<Box<temporal::Temporal>>,
     ssr: Option<[f32; 3]>,
     ssao: Option<[f32; 3]>,
     decals: Vec<super::decal::PackedDecal>,
@@ -207,6 +210,39 @@ impl SceneRenderer {
             Path::Ssao,
         )
     }
+    pub fn deferred_taa(
+        backend: &mut dyn RendererBackend,
+        meshes: &[&Mesh],
+        capacity: usize,
+        mode: DrawMode,
+        environment: Option<&crate::EnvironmentMap>,
+    ) -> EngineResult<Self> {
+        Self::build(
+            backend,
+            meshes,
+            capacity,
+            mode,
+            environment,
+            None,
+            Path::Taa,
+        )
+    }
+    pub fn set_taa(&mut self, enabled: bool) -> EngineResult<()> {
+        let state = self
+            .temporal
+            .as_mut()
+            .ok_or_else(|| EngineError("TAA requires the temporal graph".into()))?;
+        if enabled != state.enabled {
+            state.enabled = enabled;
+            state.reset();
+        }
+        Ok(())
+    }
+    pub fn reset_history(&mut self) {
+        if let Some(state) = self.temporal.as_mut() {
+            state.reset();
+        }
+    }
     pub fn deferred_ssr(
         backend: &mut dyn RendererBackend,
         meshes: &[&Mesh],
@@ -330,7 +366,8 @@ impl SceneRenderer {
         path: Path,
     ) -> EngineResult<Self> {
         use crate::backend::ScenePasses;
-        let ssr = matches!(path, Path::Ssr);
+        let taa = matches!(path, Path::Taa);
+        let ssr = taa || matches!(path, Path::Ssr);
         let ssao = ssr || matches!(path, Path::Ssao);
         let deferred = ssao || matches!(path, Path::Deferred);
         let clustered = matches!(path, Path::Clustered(_));
@@ -361,8 +398,9 @@ impl SceneRenderer {
         if capacity > u32::MAX as usize {
             return Err(EngineError("Too many instances".into()));
         }
+        let mesh_start = capacity as u64 * 7 + if taa { 5 + capacity as u64 * 6 } else { 0 };
         let scene_size = HEADER as u64
-            + capacity as u64 * 28
+            + mesh_start * 4
             + total as u64 * 8
             + environment.map_or(0, |e| e.pixels.len() as u64 * 4);
         let shadow_words = if animation.is_some() {
@@ -391,7 +429,7 @@ impl SceneRenderer {
         let decal_count = super::MAX_DECALS;
         let light_count = super::lighting::MAX_LIGHTS;
         let constants = format!(
-            "const DECAL_COUNT:u32={decal_count}u; const LIGHT_COUNT:u32={light_count}u; const SLICES:u32={slices}u; const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
+            "const MESH_START:u32={mesh_start}u; const DECAL_COUNT:u32={decal_count}u; const LIGHT_COUNT:u32={light_count}u; const SLICES:u32={slices}u; const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
         );
         let shared = include_str!("shared.wgsl");
         let read = include_str!("read.wgsl");
@@ -492,6 +530,7 @@ impl SceneRenderer {
             let layout = match path {
                 Path::Ssao => ScenePasses::Ssao,
                 Path::Ssr => ScenePasses::Ssr,
+                Path::Taa => ScenePasses::Taa,
                 Path::Deferred => ScenePasses::Deferred,
                 _ => ScenePasses::Forward,
             };
@@ -524,6 +563,22 @@ impl SceneRenderer {
             } else {
                 String::new()
             };
+            let resolve = if taa {
+                [
+                    constants.as_str(),
+                    read,
+                    shared,
+                    reconstruction,
+                    include_str!("taa.wgsl"),
+                ]
+                .concat()
+            } else {
+                String::new()
+            };
+            let temporal = GraphicsStage {
+                name: "TAA",
+                fragment: &resolve,
+            };
             let occlusion = GraphicsStage {
                 name: "SSAO",
                 fragment: &ao,
@@ -545,13 +600,14 @@ impl SceneRenderer {
                 ScenePasses::Deferred => &[lighting, composite],
                 ScenePasses::Ssao => &[occlusion, lighting, composite],
                 ScenePasses::Ssr => &[occlusion, lighting, reflections, composite],
+                ScenePasses::Taa => &[occlusion, lighting, reflections, temporal, composite],
             };
             backend.prepare_render_graph(&program, graph, stages, passes)?;
         }
         let resources = backend
             .resources()
             .ok_or_else(|| EngineError("Missing scene resources".into()))?;
-        let mut words = vec![[0u8; 4]; HEADER + capacity * 28];
+        let mut words = vec![[0u8; 4]; HEADER + mesh_start as usize * 4];
         words.reserve_exact(scene_size as usize - words.len());
         for v in meshes.iter().flat_map(|mesh| &mesh.vertices) {
             let [x, y, z] = v.position;
@@ -568,6 +624,7 @@ impl SceneRenderer {
         words.truncate(HEADER + capacity * 24);
         words.shrink_to_fit();
         Ok(Self {
+            temporal: taa.then(|| Box::new(temporal::Temporal::new())),
             ssr: ssr.then_some([30., 0.25, 1.]),
             ssao: ssao.then_some([2., 0.04, 2.]),
             decals: Vec::new(),
@@ -828,6 +885,10 @@ impl SceneRenderer {
                 row[19] = self.opacity.get(i).copied().unwrap_or(1.).to_ne_bytes();
             }
         }
+        let submission = backend.statistics().submissions;
+        if let Some(state) = self.temporal.as_mut() {
+            state.prepare(words, self.capacity, n, ids, [w, h], submission);
+        }
         backend.write_storage(words.as_flattened())?;
         backend.set_draw(match self.mode {
             DrawMode::Direct if visible > 0 => Draw::Direct {
@@ -836,6 +897,9 @@ impl SceneRenderer {
             },
             _ => Draw::Indirect { offset: 0 },
         })?;
+        if let Some(state) = self.temporal.as_mut() {
+            state.capture(words, n, ids, [w, h], submission);
+        }
         if let Some(lod) = &mut self.lod {
             lod.commit();
         }

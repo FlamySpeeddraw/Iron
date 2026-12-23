@@ -9,7 +9,7 @@ fn normal_world(n:vec3<f32>,i:u32)->vec3<f32>{
 }
 fn geometry(i:u32)->vec4<f32>{return frame.data[i*6u+2u];}
 fn vertex_offset(v:u32,i:u32)->u32{
- return frame.config.y*7u+(bitcast<u32>(geometry(i).x)+v)*2u;
+ return MESH_START+(bitcast<u32>(geometry(i).x)+v)*2u;
 }
 fn world(v:u32,i:u32)->vec3<f32>{
  let model=frame.data[i*6u];

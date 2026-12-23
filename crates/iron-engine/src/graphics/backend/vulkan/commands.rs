@@ -278,6 +278,16 @@ impl Commands {
                 let target = i
                     .checked_sub(scene)
                     .and_then(|j| program.targets.colors.get(j));
+                let history = program
+                    .targets
+                    .history
+                    .as_ref()
+                    .filter(|(index, _)| i == scene + index);
+                if let Some((_, image)) = history
+                    && !program.targets.history_ready
+                {
+                    targets.update_history(image, None);
+                }
                 if let Some(output) = target {
                     targets.begin(
                         output,
@@ -510,6 +520,9 @@ impl Commands {
                 }
                 if let Some(output) = target {
                     targets.finish(output, pass);
+                    if let Some((_, image)) = history {
+                        targets.update_history(image, Some(output));
+                    }
                 }
                 if self.device.timestamp_bits > 0 {
                     d.cmd_write_timestamp(cmd, S::BOTTOM_OF_PIPE, self.timestamps, i as u32 + 1);

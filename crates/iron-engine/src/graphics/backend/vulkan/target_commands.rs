@@ -107,6 +107,61 @@ impl TargetCommands<'_> {
             ),
         );
     }
+    pub fn update_history(&self, history: &Attachment, source: Option<&Attachment>) {
+        self.barrier(
+            S::ALL_COMMANDS,
+            S::TRANSFER,
+            transition(
+                history.image,
+                L::UNDEFINED,
+                L::TRANSFER_DST_OPTIMAL,
+                A::MEMORY_READ | A::MEMORY_WRITE,
+                A::TRANSFER_WRITE,
+            ),
+        );
+        unsafe {
+            if let Some(src) = source {
+                let layers = vk::ImageSubresourceLayers::default()
+                    .aspect_mask(vk::ImageAspectFlags::COLOR)
+                    .layer_count(1);
+                let region = vk::ImageCopy::default()
+                    .src_subresource(layers)
+                    .dst_subresource(layers)
+                    .extent(vk::Extent3D {
+                        width: history.size.width,
+                        height: history.size.height,
+                        depth: 1,
+                    });
+                self.device.cmd_copy_image(
+                    self.command,
+                    src.image,
+                    L::GENERAL,
+                    history.image,
+                    L::TRANSFER_DST_OPTIMAL,
+                    &[region],
+                );
+            } else {
+                self.device.cmd_clear_color_image(
+                    self.command,
+                    history.image,
+                    L::TRANSFER_DST_OPTIMAL,
+                    &vk::ClearColorValue { float32: [0.; 4] },
+                    &[color_range()],
+                );
+            }
+        }
+        self.barrier(
+            S::TRANSFER,
+            S::FRAGMENT_SHADER,
+            transition(
+                history.image,
+                L::TRANSFER_DST_OPTIMAL,
+                L::GENERAL,
+                A::TRANSFER_WRITE,
+                A::SHADER_READ,
+            ),
+        );
+    }
     pub fn viewport(&self, area: vk::Rect2D) {
         unsafe {
             self.device.cmd_set_viewport(

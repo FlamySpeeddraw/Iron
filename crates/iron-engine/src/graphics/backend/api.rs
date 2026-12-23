@@ -215,7 +215,7 @@ impl FramePlan {
                     size,
                     format,
                     writer: kind,
-                    transfer_source: false,
+                    transfer_source: pass.descriptor().history,
                 });
                 targets.push(output);
                 sampled.push(false);
@@ -282,8 +282,18 @@ impl FramePlan {
             .pass(*self.compiled.execution_order().get(index)?)
             .map(|p| p.descriptor())
     }
+    pub(crate) fn history_target(&self) -> Option<usize> {
+        (0..self.targets.len()).find(|&i| {
+            self.descriptor(self.scene_index + i)
+                .is_some_and(|p| p.history)
+        })
+    }
     pub fn target_bytes(&self, width: u32, height: u32) -> BackendResult<u64> {
-        let mut bytes = 0u64;
+        let mut bytes = if let Some(i) = self.history_target() {
+            self.targets[i].bytes(width, height)?
+        } else {
+            0
+        };
         for (i, t) in self.targets.iter().enumerate() {
             if let Some([source, dest]) = self
                 .descriptor(self.scene_index + i)
@@ -323,6 +333,7 @@ pub(crate) enum ScenePasses {
     Deferred,
     Ssao,
     Ssr,
+    Taa,
 }
 fn hdr_descriptor() -> RenderResourceDescriptor {
     RenderResourceDescriptor::render_target(
@@ -454,7 +465,7 @@ impl<'a> FrameProgram<'a> {
                     lighting = lighting.read(visibility);
                 }
                 graph.add_pass(lighting.read(buffer).write(target))?;
-                if passes == ScenePasses::Ssr {
+                if passes >= ScenePasses::Ssr {
                     let reflected = graph.add_resource("ReflectedHDR", hdr_descriptor())?;
                     graph.add_pass(
                         RenderPassDescriptor::graphics("SSR")
@@ -464,6 +475,17 @@ impl<'a> FrameProgram<'a> {
                             .write(reflected),
                     )?;
                     target = reflected;
+                    if passes == ScenePasses::Taa {
+                        let resolved = graph.add_resource("TemporalHDR", hdr_descriptor())?;
+                        let mut pass = RenderPassDescriptor::graphics("TAA")
+                            .read(gbuffer)
+                            .read(target)
+                            .read(buffer)
+                            .write(resolved);
+                        pass.history = true;
+                        graph.add_pass(pass)?;
+                        target = resolved;
+                    }
                 }
             } else {
                 graph.add_pass(scene.write(target))?;

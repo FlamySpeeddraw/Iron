@@ -165,4 +165,12 @@ fn graph_orders_storage_update_before_hdr_draw() {
         plan.intermediate_inputs(),
         &[[0, 0], [0, 1], [0, 2], [3, 3]]
     );
+
+    let graph = program
+        .build_graph(&stages, true, false, ScenePasses::Taa)
+        .unwrap();
+    let plan = FramePlan::from_graph(&program, graph).unwrap();
+    assert_eq!(plan.pass_name(6), Some("TAA"));
+    assert_eq!(plan.history_target(), Some(4));
+    assert!(plan.targets()[4].transfer_source);
 }

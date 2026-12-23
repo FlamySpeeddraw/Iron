@@ -45,7 +45,7 @@ impl Resources {
                 vk::DescriptorType::STORAGE_IMAGE,
                 vk::DescriptorType::SAMPLED_IMAGE,
             ];
-            let bindings = [0, 1, 2, 3].map(|i| {
+            let bindings = [0, 1, 2, 3, 4].map(|i| {
                 vk::DescriptorSetLayoutBinding::default()
                     .binding(i)
                     .descriptor_type(kinds[i.min(2) as usize])
@@ -68,12 +68,12 @@ impl Resources {
             )?;
             let count = u32::try_from(post_count + 1)
                 .ok()
-                .filter(|n| *n <= u32::MAX / 2)
+                .filter(|n| *n <= u32::MAX / 3)
                 .ok_or_else(|| BackendError("Too many graphics stages".into()))?;
             let sizes = kinds.map(|ty| vk::DescriptorPoolSize {
                 ty,
                 descriptor_count: if ty == vk::DescriptorType::SAMPLED_IMAGE {
-                    2 * count
+                    3 * count
                 } else {
                     count
                 },
@@ -147,7 +147,12 @@ impl Resources {
             .zip(plan.intermediate_inputs())
             .enumerate()
         {
-            self.bind_hdr(set, targets[a].view, targets[b].view);
+            let history = allocated
+                .history
+                .as_ref()
+                .filter(|(index, _)| *index == i + 1)
+                .map_or(targets[a].view, |(_, image)| image.view);
+            self.bind_hdr(set, targets[a].view, targets[b].view, history);
             if plan
                 .targets()
                 .get(i + 1)
@@ -168,7 +173,13 @@ impl Resources {
         }
         Ok(allocated)
     }
-    fn bind_hdr(&self, set: vk::DescriptorSet, view: vk::ImageView, second: vk::ImageView) {
+    fn bind_hdr(
+        &self,
+        set: vk::DescriptorSet,
+        view: vk::ImageView,
+        second: vk::ImageView,
+        history: vk::ImageView,
+    ) {
         let image = [vk::DescriptorImageInfo::default()
             .image_view(view)
             .image_layout(vk::ImageLayout::GENERAL)];
@@ -176,6 +187,7 @@ impl Resources {
             .buffer(self.storage.buffer)
             .range(self.storage.size as u64)];
         let second = [image[0].image_view(second)];
+        let history = [image[0].image_view(history)];
         let write = vk::WriteDescriptorSet::default().dst_set(set);
         unsafe {
             self.device.raw.update_descriptor_sets(
@@ -188,6 +200,10 @@ impl Resources {
                         .dst_binding(3)
                         .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
                         .image_info(&second),
+                    write
+                        .dst_binding(4)
+                        .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                        .image_info(&history),
                     write
                         .dst_binding(0)
                         .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)

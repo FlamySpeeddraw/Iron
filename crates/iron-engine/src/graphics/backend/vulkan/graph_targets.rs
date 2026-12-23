@@ -55,6 +55,7 @@ fn allocate(
     device: Rc<Device>,
     target: &FrameTarget,
     screen: vk::Extent2D,
+    history: bool,
 ) -> BackendResult<Attachment> {
     use vk::{FormatFeatureFlags as F, ImageUsageFlags as U};
     let (width, height) = target
@@ -78,7 +79,10 @@ fn allocate(
             features |= F::BLIT_DST;
         }
     }
-    if target.transfer_source {
+    if history {
+        usage = U::TRANSFER_DST | U::SAMPLED;
+        features = F::TRANSFER_DST | F::SAMPLED_IMAGE;
+    } else if target.transfer_source {
         usage |= U::TRANSFER_SRC;
         features |= F::BLIT_SRC | F::TRANSFER_SRC;
     }
@@ -113,6 +117,8 @@ fn allocate(
 }
 
 pub(super) struct GraphTargets {
+    pub history: Option<(usize, Attachment)>,
+    pub history_ready: bool,
     pub colors: Vec<Rc<Attachment>>,
     physical_count: usize,
     pub depth: Option<Attachment>,
@@ -120,7 +126,9 @@ pub(super) struct GraphTargets {
 }
 impl GraphTargets {
     pub fn count(&self) -> usize {
-        self.physical_count + usize::from(self.depth.is_some())
+        self.physical_count
+            + usize::from(self.history.is_some())
+            + usize::from(self.depth.is_some())
     }
 
     fn depth_size(plan: &FramePlan, screen: vk::Extent2D) -> BackendResult<Option<vk::Extent2D>> {
@@ -162,12 +170,20 @@ impl GraphTargets {
         for (i, target) in plan.targets().iter().enumerate() {
             let slot = plan.target_slot(i).unwrap();
             let color = if slot == i {
-                Rc::new(allocate(device.clone(), target, screen)?)
+                Rc::new(allocate(device.clone(), target, screen, false)?)
             } else {
                 colors[slot].clone()
             };
             colors.push(color);
         }
+        let history = if let Some(i) = plan.history_target() {
+            Some((
+                i,
+                allocate(device.clone(), &plan.targets()[i], screen, true)?,
+            ))
+        } else {
+            None
+        };
         let depth = Self::depth_size(plan, screen)?
             .map(|size| {
                 Attachment::new(
@@ -182,6 +198,8 @@ impl GraphTargets {
         Ok(Self {
             bytes,
             colors,
+            history,
+            history_ready: false,
             physical_count: plan.target_count(),
             depth,
         })
