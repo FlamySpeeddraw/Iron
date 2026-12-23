@@ -1020,7 +1020,7 @@ mod shadows {
     use super::*;
     use engine::{CASCADE_COUNT, CascadeConfig, SHADOW_RESOLUTION};
 
-    const HELP: &str = "O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
+    const HELP: &str = "G : SSAO | O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
 
     fn marking() -> engine::Decal {
         engine::Decal {
@@ -1110,7 +1110,7 @@ mod shadows {
             box_mesh([1.48, 0.27, 1.48])?,
         ];
         let mut scene = courtyard()?;
-        let mut renderer = SceneRenderer::deferred(
+        let mut renderer = SceneRenderer::deferred_ssao(
             gpu,
             &meshes.each_ref(),
             scene.instances.len(),
@@ -1118,6 +1118,7 @@ mod shadows {
             None,
         )?;
         renderer.set_decals(&[marking()])?;
+        let mut ssao = true;
         let mut config = CascadeConfig {
             max_distance: 80.,
             split_lambda: 0.6,
@@ -1134,6 +1135,11 @@ mod shadows {
             let dt = last.elapsed().as_secs_f32().min(0.1);
             last = Instant::now();
             let input = gpu.input();
+            if input.is_key_pressed(Key::G) {
+                ssao = !ssao;
+                renderer.set_ssao(2., 0.04, if ssao { 2. } else { 0. })?;
+                println!("SSAO {ssao}");
+            }
             if input.is_key_pressed(Key::O) {
                 scene.shadows = !scene.shadows;
             }
@@ -1197,6 +1203,31 @@ mod shadows {
         gpu.release()
     }
 
+    fn check_ssao(gpu: &mut VulkanBackend, meshes: &[&Mesh]) -> EngineResult<()> {
+        let mut scene = courtyard()?;
+        scene.instances.truncate(2);
+        scene.instances[0].position = [0., -0.12, 0.];
+        scene.instances[1].mesh = 1;
+        scene.instances[1].position = [0., 3., -1.55];
+        scene.intensity = 0.;
+        scene.shadows = false;
+        let mut camera = view();
+        camera.radius = 6.;
+        camera.camera(&mut scene);
+        let mut renderer = SceneRenderer::deferred_ssao(gpu, meshes, 2, DrawMode::Direct, None)?;
+        assert!(renderer.set_ssao(0., 0., 1.).is_err());
+        renderer.set_ssao(2., 0.04, 0.)?;
+        let baseline = sample(gpu, &mut renderer, &scene)?;
+        renderer.set_ssao(2., 0.04, 3.)?;
+        let shaded = sample(gpu, &mut renderer, &scene)?;
+        scene.instances.pop();
+        let flat = sample(gpu, &mut renderer, &scene)?;
+        println!("SSAO disabled {baseline:?}, corner {shaded:?}, flat {flat:?}");
+        assert_eq!(baseline, flat);
+        assert!(shaded[0].saturating_add(2) < baseline[0]);
+        gpu.release()
+    }
+
     fn compare_paths(gpu: &mut VulkanBackend, meshes: &[&Mesh]) -> EngineResult<()> {
         let mut scene = courtyard()?;
         view().camera(&mut scene);
@@ -1211,6 +1242,7 @@ mod shadows {
             roughness: 0.25,
             emission: 0.4,
         };
+        check_ssao(gpu, meshes)?;
         use engine::{LightAttenuation, LightComponent, PointLight};
         let point = |x| {
             LightComponent::point(PointLight::new(

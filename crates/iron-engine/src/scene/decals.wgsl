@@ -4,7 +4,7 @@ struct Surface {
 }
 fn project_decals(p:vec3<f32>,n:vec3<f32>,initial:Surface)->Surface{
  var result=initial;
- for(var j=0u;j<u32(frame.decal_info.x);j++){
+ for(var j=0u;j<u32(frame.surface_settings.x);j++){
   let offset=j*5u;
   let center=frame.decals[offset];
   let axis=frame.decals[offset+1u];

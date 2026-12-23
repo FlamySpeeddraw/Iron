@@ -39,7 +39,7 @@ fn visibility(p:vec3<f32>,n:vec3<f32>)->f32{
  return 1.0;
 }
 fn smith(x:f32,k:f32)->f32{return x/(x*(1.0-k)+k);}
-fn shade(p:vec3<f32>,normal:vec3<f32>,i:u32,pixel:vec2<f32>)->vec4<f32>{
+fn shade(p:vec3<f32>,normal:vec3<f32>,i:u32,pixel:vec2<f32>,ambient:f32)->vec4<f32>{
  let n=normalize(normal);
  let v=normalize(frame.camera.xyz-p);
  let surface=project_decals(p,n,Surface(frame.data[6u*i+1u],frame.data[6u*i+2u].zw));
@@ -101,7 +101,7 @@ fn shade(p:vec3<f32>,normal:vec3<f32>,i:u32,pixel:vec2<f32>)->vec4<f32>{
  }
  let diffuse=(1.0-env_f)*base.rgb*(1.0-base.a);
  let indirect=diffuse*sample_env(n)*0.32+env_f*mix(sample_env(reflect(-v,n)),sample_env(n),r);
- var result=indirect+direct+base.rgb*surface.properties.y;
+ var result=indirect*ambient+direct+base.rgb*surface.properties.y;
  if frame.config.w!=0u && frame.cascade_filter.y>0.0 {
   let depth=dot(p-frame.camera.xyz,frame.cascade_view.xyz);
   let palette=array<vec3<f32>,4>(vec3<f32>(0.12,0.87,0.65),vec3<f32>(0.18,0.48,1.0),vec3<f32>(1.0,0.55,0.09),vec3<f32>(0.94,0.14,0.49));

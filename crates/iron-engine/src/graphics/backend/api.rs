@@ -367,7 +367,7 @@ impl<'a> FrameProgram<'a> {
         additional: &[ComputeStage<'_>],
         hdr: bool,
     ) -> BackendResult<RenderGraph> {
-        self.build_graph(additional, hdr, true, false)
+        self.build_graph(additional, hdr, true, false, false)
     }
 
     pub(crate) fn build_graph(
@@ -376,6 +376,7 @@ impl<'a> FrameProgram<'a> {
         hdr: bool,
         write_image: bool,
         deferred: bool,
+        ssao: bool,
     ) -> BackendResult<RenderGraph> {
         self.validate()?;
         let desc = self;
@@ -434,12 +435,18 @@ impl<'a> FrameProgram<'a> {
                     ),
                 )?;
                 graph.add_pass(scene.write(gbuffer))?;
-                graph.add_pass(
-                    RenderPassDescriptor::graphics("Lighting")
-                        .read(gbuffer)
-                        .read(buffer)
-                        .write(target),
-                )?;
+                let mut lighting = RenderPassDescriptor::graphics("Lighting").read(gbuffer);
+                if ssao {
+                    let visibility = graph.add_resource("AmbientVisibility", hdr_descriptor())?;
+                    graph.add_pass(
+                        RenderPassDescriptor::graphics("SSAO")
+                            .read(gbuffer)
+                            .read(buffer)
+                            .write(visibility),
+                    )?;
+                    lighting = lighting.read(visibility);
+                }
+                graph.add_pass(lighting.read(buffer).write(target))?;
             } else {
                 graph.add_pass(scene.write(target))?;
             }

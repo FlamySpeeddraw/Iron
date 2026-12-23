@@ -21,10 +21,12 @@ pub use animated_instances::AnimatedInstances;
 enum Path {
     Forward,
     Deferred,
+    Ssao,
     Tiled(f32),
     Clustered(f32),
 }
 pub struct SceneRenderer {
+    ssao: Option<[f32; 3]>,
     decals: Vec<super::decal::PackedDecal>,
     threshold: Option<f32>,
     opacity: Vec<f32>,
@@ -186,6 +188,39 @@ impl SceneRenderer {
         )
     }
 
+    pub fn deferred_ssao(
+        backend: &mut dyn RendererBackend,
+        meshes: &[&Mesh],
+        capacity: usize,
+        mode: DrawMode,
+        environment: Option<&crate::EnvironmentMap>,
+    ) -> EngineResult<Self> {
+        Self::build(
+            backend,
+            meshes,
+            capacity,
+            mode,
+            environment,
+            None,
+            Path::Ssao,
+        )
+    }
+    pub fn set_ssao(&mut self, radius: f32, bias: f32, strength: f32) -> EngineResult<()> {
+        let params = self
+            .ssao
+            .as_mut()
+            .ok_or_else(|| EngineError("SSAO requires the deferred SSAO graph".into()))?;
+        if !radius.is_finite()
+            || radius <= 0.
+            || !(0.0..1.).contains(&bias)
+            || !strength.is_finite()
+            || strength < 0.
+        {
+            return Err(EngineError("Invalid SSAO parameters".into()));
+        }
+        *params = [radius, bias, strength];
+        Ok(())
+    }
     pub fn forward_plus(
         backend: &mut dyn RendererBackend,
         meshes: &[&Mesh],
@@ -259,7 +294,8 @@ impl SceneRenderer {
         animation: Option<&str>,
         path: Path,
     ) -> EngineResult<Self> {
-        let deferred = matches!(path, Path::Deferred);
+        let ssao = matches!(path, Path::Ssao);
+        let deferred = ssao || matches!(path, Path::Deferred);
         let clustered = matches!(path, Path::Clustered(_));
         let slices = if clustered { 16u32 } else { 1 };
         let threshold = if let Path::Tiled(t) | Path::Clustered(t) = path {
@@ -338,6 +374,7 @@ impl SceneRenderer {
         ]
         .concat();
         let sky = include_str!("sky.wgsl");
+        let reconstruction = include_str!("reconstruct.wgsl");
         let pbr = [
             constants.as_str(),
             read,
@@ -345,6 +382,8 @@ impl SceneRenderer {
             sky,
             if tiled {include_str!("tile_read.wgsl")}else{"fn light_mask(pixel:vec2<f32>,p:vec3<f32>,word:u32)->u32{return 0xffffffffu;} fn covered(pixel:vec2<f32>,i:u32)->bool{return true;}\n"},
             include_str!("decals.wgsl"), include_str!("pbr.wgsl"),
+            if deferred { reconstruction }else{""},
+            if ssao {include_str!("ssao_filter.wgsl")}else if deferred {"fn visibility_at(pixel:vec2<i32>)->f32{return 1.0;}\n"}else{""},
             if deferred {
                 include_str!("lighting.wgsl")
             } else {
@@ -413,8 +452,24 @@ impl SceneRenderer {
                 },
             ];
             let stages = &stages[..1 + usize::from(tiled)];
-            let graph = program.build_graph(stages, true, false, deferred)?;
+            let graph = program.build_graph(stages, true, false, deferred, ssao)?;
+            let ao = if ssao {
+                [
+                    constants.as_str(),
+                    read,
+                    shared,
+                    reconstruction,
+                    include_str!("ssao.wgsl"),
+                ]
+                .concat()
+            } else {
+                String::new()
+            };
             let passes = [
+                GraphicsStage {
+                    name: "SSAO",
+                    fragment: &ao,
+                },
                 GraphicsStage {
                     name: "Lighting",
                     fragment: &pbr,
@@ -428,7 +483,7 @@ impl SceneRenderer {
                 &program,
                 graph,
                 stages,
-                &passes[usize::from(!deferred)..],
+                &passes[usize::from(!ssao) + usize::from(!deferred)..],
             )?;
         }
         let resources = backend
@@ -451,6 +506,7 @@ impl SceneRenderer {
         words.truncate(HEADER + capacity * 24);
         words.shrink_to_fit();
         Ok(Self {
+            ssao: ssao.then_some([2., 0.04, 2.]),
             decals: Vec::new(),
             threshold,
             opacity: Vec::new(),
@@ -621,7 +677,8 @@ impl SceneRenderer {
             }
         }
         words.resize(DECAL_START, [0; 4]);
-        push(words, [self.decals.len() as f32, 0., 0., 0.]);
+        let [radius, bias, strength] = self.ssao.unwrap_or_default();
+        push(words, [self.decals.len() as f32, radius, bias, strength]);
         for decal in &self.decals {
             for &row in decal {
                 push(words, row);
