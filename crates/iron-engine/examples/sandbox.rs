@@ -1020,7 +1020,7 @@ mod shadows {
     use super::*;
     use engine::{CASCADE_COUNT, CascadeConfig, SHADOW_RESOLUTION};
 
-    const HELP: &str = "I : eclairage volumetrique | D : profondeur de champ | N / L : mise au point | M : flou | K : TAA | J : SSR | G : SSAO | O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
+    const HELP: &str = "B : brouillard local | I : eclairage volumetrique | D : profondeur de champ | N / L : mise au point | M : flou | K : TAA | J : SSR | G : SSAO | O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
 
     fn marking() -> engine::Decal {
         engine::Decal {
@@ -1120,6 +1120,28 @@ mod shadows {
         renderer.set_decals(&[marking()])?;
         let mut ssao = true;
         let mut ssr = true;
+        let fog = [
+            engine::FogVolume {
+                center: Vector3::new(0., 1., -10.),
+                shape: engine::FogShape::Box {
+                    half_extents: Vector3::new(9., 1.5, 17.),
+                },
+                density: 0.065,
+                scattering: Vector3::new(0.5, 0.72, 1.),
+                absorption: Vector3::new(0.32, 0.16, 0.04),
+            },
+            engine::FogVolume {
+                center: Vector3::new(-3., 2., -3.),
+                shape: engine::FogShape::Sphere { radius: 3. },
+                density: 0.12,
+                scattering: Vector3::new(1., 0.68, 0.3),
+                absorption: Vector3::new(0.04, 0.14, 0.3),
+            },
+        ];
+        let mut local_fog = !verify;
+        if local_fog {
+            renderer.set_fog_volumes(&fog)?;
+        }
         let mut volume = !verify;
         renderer.set_volumetric_lighting(if volume { 0.025 } else { 0. }, 0.35, 80.)?;
         let mut focus = 15.0_f32;
@@ -1145,6 +1167,11 @@ mod shadows {
             let dt = last.elapsed().as_secs_f32().min(0.1);
             last = Instant::now();
             let input = gpu.input();
+            if input.is_key_pressed(Key::B) {
+                local_fog = !local_fog;
+                renderer.set_fog_volumes(if local_fog { &fog } else { &[] })?;
+                println!("Local fog {local_fog}");
+            }
             if input.is_key_pressed(Key::I) {
                 volume = !volume;
                 renderer.set_volumetric_lighting(if volume { 0.025 } else { 0. }, 0.35, 80.)?;
@@ -1266,6 +1293,77 @@ mod shadows {
         }
         Ok(scene)
     }
+    fn check_fog(
+        gpu: &mut VulkanBackend,
+        renderer: &mut SceneRenderer,
+        scene: &Scene,
+        clear: [u8; 4],
+    ) -> EngineResult<()> {
+        use engine::{FogShape, FogVolume, MAX_FOG_VOLUMES};
+        let sphere = FogVolume {
+            center: Vector3::new(0., 0., 5.),
+            shape: FogShape::Sphere { radius: 1. },
+            density: 0.5,
+            scattering: Vector3::X,
+            absorption: Vector3::ZERO,
+        };
+        let mut slab = FogVolume {
+            shape: FogShape::Box {
+                half_extents: Vector3::ONE,
+            },
+            ..sphere
+        };
+        renderer.set_fog_volumes(&[sphere])?;
+        let red = sample(gpu, renderer, scene)?;
+        assert!(red[0] > clear[0].saturating_add(50));
+        assert_eq!(&red[1..], &clear[1..]);
+        assert!(
+            renderer
+                .set_fog_volumes(&[sphere; MAX_FOG_VOLUMES + 1])
+                .is_err()
+        );
+        assert_eq!(sample(gpu, renderer, scene)?, red);
+        renderer.set_fog_volumes(&[slab])?;
+        let equivalent = sample(gpu, renderer, scene)?;
+        assert!(equivalent[0].abs_diff(red[0]) <= 1);
+        let thin = FogVolume {
+            shape: FogShape::Box {
+                half_extents: Vector3::new(1., 1., 0.01),
+            },
+            density: 50.,
+            ..slab
+        };
+        renderer.set_volumetric_lighting(0.05, 0., 12.)?;
+        renderer.set_fog_volumes(&[])?;
+        let global = sample(gpu, renderer, scene)?;
+        renderer.set_fog_volumes(&[thin])?;
+        let combined = sample(gpu, renderer, scene)?;
+        assert!(combined[0] > global[0]);
+        assert_eq!(&combined[1..], &global[1..]);
+        renderer.set_volumetric_lighting(0., 0., 12.)?;
+        assert!(sample(gpu, renderer, scene)?[0].abs_diff(red[0]) <= 1);
+        slab.scattering = Vector3::ZERO;
+        slab.absorption = Vector3::X;
+        renderer.set_fog_volumes(&[sphere, slab])?;
+        let absorbed = sample(gpu, renderer, scene)?;
+        renderer.set_fog_volumes(&[slab, sphere])?;
+        assert_eq!(sample(gpu, renderer, scene)?, absorbed);
+        assert!(absorbed[0] < red[0] && absorbed[0] > clear[0]);
+        slab.center.z = -3.;
+        renderer.set_fog_volumes(&[slab])?;
+        assert_eq!(sample(gpu, renderer, scene)?, clear);
+        renderer.set_fog_volumes(&[FogVolume {
+            center: Vector3::new(0., 0., 9.),
+            ..sphere
+        }])?;
+        let inside = sample(gpu, renderer, scene)?;
+        assert!(inside[0] > clear[0] && inside[0] < red[0]);
+        renderer.set_fog_volumes(&[])?;
+        assert_eq!(sample(gpu, renderer, scene)?, clear);
+        println!("Fog clear {clear:?}, sphere {red:?}, absorption {absorbed:?}, inside {inside:?}");
+        Ok(())
+    }
+
     fn check_volumetric_lighting(gpu: &mut VulkanBackend, meshes: &[&Mesh]) -> EngineResult<()> {
         use engine::{LightAttenuation, LightComponent, PointLight, SpotLight};
         let mut scene = edge_scene()?;
@@ -1296,6 +1394,7 @@ mod shadows {
         assert!(renderer.set_volumetric_lighting(0.1, 1., 10.).is_err());
         renderer.set_volumetric_lighting(0., 0., 12.)?;
         let off = sample(gpu, &mut renderer, &scene)?;
+        check_fog(gpu, &mut renderer, &scene, off)?;
         renderer.set_volumetric_lighting(0.1, 0., 12.)?;
         let lit = sample(gpu, &mut renderer, &scene)?;
         scene.shadows = true;

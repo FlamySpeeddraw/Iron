@@ -17,7 +17,7 @@ fn main(@builtin(position) pos:vec4<f32>)->@location(0) vec4<f32>{
 
  var p:vec3<f32>;
  if g.w>=0.0{
-  if frame.volume.x==0.0{return vec4<f32>(0);}
+  if frame.volume.x==0.0 && frame.fog_info.x==0.0{return vec4<f32>(0);}
   let ray=volume_ray(pos.xy);
   p=ray.origin+ray.direction*frame.volume.z;
  }else{p=position_at(g);}

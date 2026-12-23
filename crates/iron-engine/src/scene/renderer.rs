@@ -10,7 +10,8 @@ const SHADOW_PIXELS: usize = CASCADE_COUNT * SHADOW_RESOLUTION * SHADOW_RESOLUTI
 const FRAME_WORDS: usize = 40;
 const LIGHT_START: usize = FRAME_WORDS + cascades::PARAM_WORDS;
 const DECAL_START: usize = LIGHT_START + super::lighting::MAX_LIGHTS * 16;
-pub(super) const HEADER: usize = DECAL_START + 16 + super::MAX_DECALS * 20;
+pub(super) const HEADER: usize =
+    DECAL_START + 20 + super::MAX_DECALS * 20 + super::MAX_FOG_VOLUMES * 16;
 fn push(words: &mut Vec<[u8; 4]>, values: [f32; 4]) {
     words.extend(values.map(f32::to_ne_bytes));
 }
@@ -32,6 +33,7 @@ enum Path {
     Clustered(f32),
 }
 pub struct SceneRenderer {
+    fog: Vec<super::fog::PackedFog>,
     volume: Option<[f32; 3]>,
     lens: Option<[f32; 2]>,
     temporal: Option<Box<temporal::Temporal>>,
@@ -231,6 +233,34 @@ impl SceneRenderer {
             None,
             Path::VolumetricLighting,
         )
+    }
+    pub fn set_fog_volumes(&mut self, volumes: &[super::FogVolume]) -> EngineResult<()> {
+        if self.volume.is_none() {
+            return Err(EngineError(
+                "Fog volumes require the volumetric lighting graph".into(),
+            ));
+        }
+        if volumes.len() > super::MAX_FOG_VOLUMES {
+            return Err(EngineError(format!(
+                "Scene exceeds {} fog volumes",
+                super::MAX_FOG_VOLUMES
+            )));
+        }
+        let mut packed = [[[0.; 4]; 4]; super::MAX_FOG_VOLUMES];
+        let mut count = 0;
+        for volume in volumes {
+            let item = volume.encode()?;
+            if item[2..].iter().flatten().any(|&v| v > 0.) {
+                packed[count] = item;
+                count += 1;
+            }
+        }
+        if self.fog != packed[..count] {
+            self.fog.clear();
+            self.fog.extend_from_slice(&packed[..count]);
+            self.reset_history();
+        }
+        Ok(())
     }
     pub fn set_volumetric_lighting(
         &mut self,
@@ -541,10 +571,11 @@ impl SceneRenderer {
             ));
         }
         let data_count = (scene_size - HEADER as u64) / 4;
+        let fog_count = super::MAX_FOG_VOLUMES;
         let decal_count = super::MAX_DECALS;
         let light_count = super::lighting::MAX_LIGHTS;
         let constants = format!(
-            "const MESH_START:u32={mesh_start}u; const DECAL_COUNT:u32={decal_count}u; const LIGHT_COUNT:u32={light_count}u; const SLICES:u32={slices}u; const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
+            "const FOG_COUNT:u32={fog_count}u; const MESH_START:u32={mesh_start}u; const DECAL_COUNT:u32={decal_count}u; const LIGHT_COUNT:u32={light_count}u; const SLICES:u32={slices}u; const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
         );
         let shared = include_str!("shared.wgsl");
         let read = include_str!("read.wgsl");
@@ -691,6 +722,7 @@ impl SceneRenderer {
                     reconstruction,
                     light_sampling,
                     ray,
+                    include_str!("fog.wgsl"),
                     include_str!("volumetric_lighting.wgsl"),
                 ]
                 .concat()
@@ -850,6 +882,7 @@ impl SceneRenderer {
         words.truncate(HEADER + capacity * 24);
         words.shrink_to_fit();
         Ok(Self {
+            fog: Vec::new(),
             volume: volume.then_some([0.025, 0.35, 80.]),
             lens: dof.then_some([10., 0.2]),
             temporal: taa.then(|| Box::new(temporal::Temporal::new(blur))),
@@ -1046,6 +1079,13 @@ impl SceneRenderer {
             0.
         };
         push(words, [extinction, anisotropy, range, phase]);
+        push(words, [self.fog.len() as f32, 0., 0., 0.]);
+        for fog in &self.fog {
+            for &row in fog {
+                push(words, row);
+            }
+        }
+        words.resize(DECAL_START + 20 + super::MAX_FOG_VOLUMES * 16, [0; 4]);
         for decal in &self.decals {
             for &row in decal {
                 push(words, row);

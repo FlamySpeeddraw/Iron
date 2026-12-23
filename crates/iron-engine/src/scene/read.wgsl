@@ -21,6 +21,8 @@ struct Frame {
  reflection:vec4<f32>,
  lens:vec4<f32>,
  volume:vec4<f32>,
+ fog_info:vec4<f32>,
+ fog:array<vec4<f32>,FOG_COUNT*4u>,
  decals:array<vec4<f32>,DECAL_COUNT*5u>,
  data:array<vec4<f32>,DATA_COUNT>,
  shadow:array<u32>,
