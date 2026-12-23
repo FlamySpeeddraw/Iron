@@ -1,3 +1,7 @@
+mod cascades;
+pub use cascades::{
+    CASCADE_COUNT, CascadeConfig, SHADOW_RESOLUTION, ShadowCascade, shadow_cascades,
+};
 mod spatial;
 pub use spatial::{SpatialIndex, SpatialObject, SpatialPartition, SpatialStats};
 mod lod;

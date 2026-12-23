@@ -1,12 +1,14 @@
-use super::{DrawMode, Mesh, Scene};
+use super::{
+    CASCADE_COUNT, CascadeConfig, DrawMode, Mesh, SHADOW_RESOLUTION, Scene, ShadowCascade, cascades,
+};
 use crate::{
     EngineError, EngineResult,
-    backend::{Draw, FrameProgram, FrameResources, RendererBackend},
+    backend::{ComputeStage, Draw, FrameProgram, FrameResources, GraphicsStage, RendererBackend},
 };
 
-const SHADOW_PIXELS: usize = 256 * 256;
+const SHADOW_PIXELS: usize = CASCADE_COUNT * SHADOW_RESOLUTION * SHADOW_RESOLUTION;
 const FRAME_WORDS: usize = 40;
-const LIGHT_START: usize = FRAME_WORDS + SHADOW_PIXELS;
+const LIGHT_START: usize = FRAME_WORDS + cascades::PARAM_WORDS;
 pub(super) const HEADER: usize = LIGHT_START + super::lighting::MAX_LIGHTS * 16;
 fn push(words: &mut Vec<[u8; 4]>, values: [f32; 4]) {
     words.extend(values.map(f32::to_ne_bytes));
@@ -23,6 +25,8 @@ pub struct SceneRenderer {
     meshes: std::sync::Arc<[[f32; 4]]>,
     threading: Option<super::SceneThreading>,
     cpu_culling: bool,
+    cascade_config: CascadeConfig,
+    cascades: Option<[ShadowCascade; CASCADE_COUNT]>,
     spatial: Option<Box<super::SpatialIndex>>,
     spatial_ready: bool,
     occlusion: Option<super::occlusion::Occlusion>,
@@ -33,6 +37,18 @@ pub struct SceneRenderer {
 }
 
 impl SceneRenderer {
+    pub fn set_cascade_config(&mut self, config: CascadeConfig) -> EngineResult<()> {
+        if !config.is_valid() {
+            return Err(EngineError("Invalid shadow cascade configuration".into()));
+        }
+        self.cascade_config = config;
+        Ok(())
+    }
+
+    pub fn cascades(&self) -> Option<&[ShadowCascade; CASCADE_COUNT]> {
+        self.cascades.as_ref()
+    }
+
     pub fn set_spatial_partition(&mut self, partition: Option<super::SpatialPartition>) {
         if self.spatial.as_ref().map(|index| index.partition()) != partition {
             self.spatial = partition.map(|kind| Box::new(super::SpatialIndex::new(kind)));
@@ -145,10 +161,16 @@ impl SceneRenderer {
         if capacity > u32::MAX as usize {
             return Err(EngineError("Too many instances".into()));
         }
-        let size = HEADER as u64
+        let scene_size = HEADER as u64
             + capacity as u64 * 28
             + total as u64 * 8
             + environment.map_or(0, |e| e.pixels.len() as u64 * 4);
+        let shadow_words = if animation.is_some() {
+            4
+        } else {
+            SHADOW_PIXELS
+        };
+        let size = scene_size + shadow_words as u64;
         let jobs = if animation.is_some() {
             capacity as u64
         } else {
@@ -159,17 +181,26 @@ impl SceneRenderer {
                 "Scene capacity exceeds addressing limits".into(),
             ));
         }
+        let data_count = (scene_size - HEADER as u64) / 4;
+        let constants = format!(
+            "const DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
+        );
         let shared = include_str!("shared.wgsl");
         let read = include_str!("read.wgsl");
-        let vertex = [read, shared, include_str!("mesh.wgsl")].concat();
-        let fragment = [read, shared, include_str!("pbr.wgsl")].concat();
+        let storage = include_str!("storage.wgsl");
+        let vertex = [constants.as_str(), read, shared, include_str!("mesh.wgsl")].concat();
+        let fragment = [constants.as_str(), read, shared, include_str!("pbr.wgsl")].concat();
         let compute = [
-            include_str!("storage.wgsl"),
+            constants.as_str(),
+            storage,
             shared,
+            include_str!("environment.wgsl"),
             include_str!("cull.wgsl"),
             animation.unwrap_or_default(),
-            if animation.is_some() {include_str!("animated.wgsl")} else {
-                "@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3<u32>){prepare_instance(id.x);}"
+            if animation.is_some() {
+                include_str!("animated.wgsl")
+            } else {
+                include_str!("prepare.wgsl")
             },
         ]
         .concat();
@@ -179,14 +210,40 @@ impl SceneRenderer {
             fragment: &fragment,
             image_size: [128, 64],
             buffer_bytes: size as usize * 4,
-            workgroups: [(jobs as u32).max(8192).div_ceil(64), 1, 1],
+            workgroups: [(capacity as u32).max(8192).div_ceil(64), 1, 1],
         };
-        backend.prepare_hdr(&program, program.hdr_graph()?, include_str!("tone.wgsl"))?;
+        let composite = include_str!("tone.wgsl");
+        if animation.is_some() {
+            backend.prepare_hdr(&program, program.hdr_graph()?, composite)?;
+        } else {
+            let shader = [
+                constants.as_str(),
+                storage,
+                shared,
+                include_str!("shadows.wgsl"),
+            ]
+            .concat();
+            let stages = [ComputeStage {
+                name: "CascadedShadows",
+                shader: &shader,
+                workgroups: [(jobs as u32).div_ceil(64), 1, 1],
+            }];
+            let graph = program.build_graph(&stages, true, false)?;
+            backend.prepare_render_graph(
+                &program,
+                graph,
+                &stages,
+                &[GraphicsStage {
+                    name: "Composite",
+                    fragment: composite,
+                }],
+            )?;
+        }
         let resources = backend
             .resources()
             .ok_or_else(|| EngineError("Missing scene resources".into()))?;
         let mut words = vec![[0u8; 4]; HEADER + capacity * 28];
-        words.reserve_exact(size as usize - words.len());
+        words.reserve_exact(scene_size as usize - words.len());
         for v in meshes.iter().flat_map(|mesh| &mesh.vertices) {
             let [x, y, z] = v.position;
             push(&mut words, [x, y, z, 1.]);
@@ -210,6 +267,8 @@ impl SceneRenderer {
             meshes: ranges.into(),
             threading: None,
             cpu_culling: false,
+            cascade_config: Default::default(),
+            cascades: None,
             spatial: None,
             spatial_ready: false,
             lod: None,
@@ -321,7 +380,18 @@ impl SceneRenderer {
                 .map(f32::to_ne_bytes),
         );
         push(words, [0.; 4]);
-        words.resize(LIGHT_START, [255; 4]);
+        let cascades = if scene.shadows && primary.is_some() {
+            let levels = cascades::shadow_cascades(
+                &camera,
+                crate::Vector3::from_array(sun),
+                self.cascade_config,
+            )?;
+            cascades::write(words, &levels, &camera, self.cascade_config);
+            Some(levels)
+        } else {
+            None
+        };
+        words.resize(LIGHT_START, [0; 4]);
         for light in lights {
             for row in super::lighting::encode(light)? {
                 push(words, row);
@@ -395,6 +465,7 @@ impl SceneRenderer {
             lod.commit();
         }
         self.spatial_ready = self.spatial.is_some();
+        self.cascades = cascades;
         self.stats = stats;
         Ok(())
     }

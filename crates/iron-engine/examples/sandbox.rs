@@ -167,8 +167,8 @@ fn submitted(gpu: &VulkanBackend) -> u64 {
         .map_or(0, |s| s.drawing.submitted_instances().saturating_sub(1))
 }
 
-const MODES: [Key; 5] = [Key::F1, Key::F2, Key::F3, Key::F4, Key::F5];
-const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | Echap Quitter";
+const MODES: [Key; 6] = [Key::F1, Key::F2, Key::F3, Key::F4, Key::F5, Key::F6];
+const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | Echap Quitter";
 
 fn running(gpu: &mut VulkanBackend) -> bool {
     gpu.poll_events()
@@ -178,11 +178,12 @@ fn running(gpu: &mut VulkanBackend) -> bool {
 
 fn main() -> EngineResult<()> {
     let mut gpu = VulkanBackend::new(1280, 720, "Iron | Sandbox", false)?;
-    let mut mode = Key::F1;
+    let mut mode = Key::F6;
     loop {
         println!("{MENU}");
         gpu.set_vsync(false);
         match mode {
+            Key::F6 => shadows::run(&mut gpu, false)?,
             Key::F1 => occlusion::run(&mut gpu, false)?,
             Key::F3 => lod::run(&mut gpu, false)?,
             _ => wave(&mut gpu, mode, false)?,
@@ -406,6 +407,7 @@ mod tests {
     #[test]
     fn vulkan_scenes() -> EngineResult<()> {
         let mut gpu = VulkanBackend::with_validation(1280, 720, "Iron | Tests", false, true)?;
+        shadows::run(&mut gpu, true)?;
         occlusion::run(&mut gpu, true)?;
         wave(&mut gpu, Key::F2, true)?;
         lod::run(&mut gpu, true)
@@ -1011,5 +1013,277 @@ mod occlusion {
             }
         }
         Ok(())
+    }
+}
+
+mod shadows {
+    use super::*;
+    use engine::{CASCADE_COUNT, CascadeConfig, SHADOW_RESOLUTION};
+
+    const HELP: &str = "O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
+
+    fn courtyard() -> EngineResult<Scene> {
+        let mut scene = Scene {
+            camera: Camera::perspective(52f32.to_radians(), 16. / 9., 0.5, 250.).unwrap(),
+            sun: [-0.8, 1., -0.5],
+            intensity: 5.,
+            bloom: 0.,
+            ..Scene::default()
+        };
+        let mut add = |mesh, position, scale, albedo| {
+            scene.instances.push(Instance {
+                mesh,
+                position,
+                scale,
+                yaw: 0.,
+                material: Material {
+                    albedo,
+                    metallic: 0.08,
+                    roughness: 0.67,
+                    emission: 0.,
+                },
+            })
+        };
+        for z in -8..=4 {
+            for x in -5..=5 {
+                let shade = if (x + z) % 2 == 0 { 0.52 } else { 0.42 };
+                add(
+                    0,
+                    [x as f32 * 8., -0.12, z as f32 * 8.],
+                    1.,
+                    [shade, shade * 0.94, shade * 0.84],
+                );
+            }
+        }
+        for row in 0..10 {
+            let z = -2.25 - 6. * row as f32;
+            for x in [-3.6, 3.6] {
+                add(
+                    1,
+                    [x, 3., z],
+                    1.,
+                    if x < 0. {
+                        [0.67, 0.19, 0.07]
+                    } else {
+                        [0.04, 0.29, 0.34]
+                    },
+                );
+                for h in [0.27, 5.95] {
+                    add(2, [x, h, z], 1., [0.8, 0.63, 0.4]);
+                }
+            }
+        }
+        Ok(scene)
+    }
+
+    fn view() -> Controls {
+        Controls {
+            radius: 15.,
+            azimuth: 0.,
+            elevation: 0.4,
+            paused: true,
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn run(gpu: &mut VulkanBackend, verify: bool) -> EngineResult<()> {
+        let meshes = [
+            box_mesh([4., 0.12, 4.])?,
+            box_mesh([1.25, 3., 1.25])?,
+            box_mesh([1.48, 0.27, 1.48])?,
+        ];
+        let mut scene = courtyard()?;
+        let mut renderer = SceneRenderer::from_meshes(
+            gpu,
+            &meshes.each_ref(),
+            scene.instances.len(),
+            DrawMode::GpuDriven,
+            None,
+        )?;
+        let mut config = CascadeConfig {
+            max_distance: 80.,
+            split_lambda: 0.6,
+            ..Default::default()
+        };
+        renderer.set_cascade_config(config)?;
+        let mut camera = view();
+        let mut last = Instant::now();
+        let mut report = last;
+        let mut frames = 0;
+        let mut vsync = false;
+        println!("{HELP}");
+        while running(gpu) {
+            let dt = last.elapsed().as_secs_f32().min(0.1);
+            last = Instant::now();
+            let input = gpu.input();
+            if input.is_key_pressed(Key::O) {
+                scene.shadows = !scene.shadows;
+            }
+            if input.is_key_pressed(Key::C) {
+                config.visualize = !config.visualize;
+            }
+            if input.is_key_pressed(Key::F) {
+                config.filter_radius = (config.filter_radius + 1) % 3;
+            }
+            if input.is_key_pressed(Key::T) {
+                config.transition = if config.transition > 0. { 0. } else { 0.15 };
+            }
+            if input.is_key_pressed(Key::H) {
+                println!("{MENU}\n{HELP}");
+            }
+            camera.update(input, dt);
+            if input.is_key_pressed(Key::R) {
+                camera = view();
+            }
+            if input.is_key_pressed(Key::V) {
+                vsync = !vsync;
+                gpu.set_vsync(vsync);
+            }
+            let (s, c) = (camera.phase * 0.2).sin_cos();
+            scene.sun = [-0.8 * c + 0.5 * s, 1., -0.5 * c - 0.8 * s];
+            camera.camera(&mut scene);
+            renderer.set_cascade_config(config)?;
+            if !renderer.render(gpu, &scene)? {
+                std::thread::sleep(std::time::Duration::from_millis(16));
+                continue;
+            }
+            frames += 1;
+            if verify {
+                return check(gpu, &mut renderer, &mut scene, config);
+            }
+            let elapsed = report.elapsed().as_secs_f32();
+            if elapsed >= 1. {
+                let splits = renderer
+                    .cascades()
+                    .map(|levels| levels.map(|c| c.far.round()));
+                let side = 2 * config.filter_radius + 1;
+                let ms = gpu
+                    .device()
+                    .gpu_profiler_statistics()
+                    .and_then(|p| p.statistics("pass/CascadedShadows"))
+                    .map_or_else(
+                        || "n/d".to_owned(),
+                        |p| format!("{:.3} ms", p.average_duration().as_secs_f64() * 1000.),
+                    );
+                println!(
+                    "{:.1} FPS | {:.2} ms/image | passe ombres (moy.) {ms} | seuils {splits:?} | PCF {side}x{side} | transition {:.0}% | VSync {vsync}",
+                    frames as f32 / elapsed,
+                    elapsed * 1000. / frames as f32,
+                    config.transition * 100.
+                );
+                frames = 0;
+                report = Instant::now();
+            }
+        }
+        gpu.release()
+    }
+
+    fn sample(
+        gpu: &mut VulkanBackend,
+        renderer: &mut SceneRenderer,
+        scene: &Scene,
+    ) -> EngineResult<[u8; 4]> {
+        renderer.update(gpu, scene)?;
+        gpu.submit_sample()?
+            .ok_or_else(|| BackendError("Skipped cascade test frame".into()))
+    }
+
+    fn check(
+        gpu: &mut VulkanBackend,
+        renderer: &mut SceneRenderer,
+        scene: &mut Scene,
+        config: CascadeConfig,
+    ) -> EngineResult<()> {
+        gpu.wait_for_submission()?;
+        let mut data = vec![0; gpu.statistics().buffer_bytes];
+        gpu.read_storage(&mut data)?;
+        let bytes = SHADOW_RESOLUTION * SHADOW_RESOLUTION * 4;
+        let maps = &data[data.len() - CASCADE_COUNT * bytes..];
+        let mut counts = Vec::new();
+        for map in maps.chunks_exact(bytes) {
+            let count = map
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|&&b| f32::from_ne_bytes(b) < 1.)
+                .count();
+            assert!(count > 0);
+            counts.push(count);
+        }
+        println!("Shadow map populated texels {counts:?}");
+        if let Some(stats) = gpu.device().gpu_profiler_statistics() {
+            assert!(stats.statistics("pass/CascadedShadows").is_some());
+        }
+        let mut camera = view();
+        for distance in [6., 14., 30., 54., 85.] {
+            camera.radius = distance;
+            camera.camera(scene);
+            scene.shadows = true;
+            let dark = sample(gpu, renderer, scene)?;
+            scene.shadows = false;
+            let lit = sample(gpu, renderer, scene)?;
+            println!("Depth {distance} shadow {dark:?} lit {lit:?}");
+            if distance < config.max_distance {
+                assert!(lit[0].saturating_sub(dark[0]) > 5);
+                let columns = scene
+                    .instances
+                    .split_off(scene.instances.iter().position(|v| v.mesh != 0).unwrap());
+                scene.shadows = true;
+                let clear = sample(gpu, renderer, scene)?;
+                scene.instances.extend(columns);
+                println!("Ground without columns at {distance}: {clear:?}");
+                assert!(clear[0].saturating_sub(dark[0]) > 50);
+            } else {
+                assert_eq!(dark, lit);
+            }
+        }
+        scene.shadows = true;
+        let levels =
+            engine::shadow_cascades(&scene.camera, Vector3::from_array(scene.sun), config)?;
+        for cascade in levels {
+            camera.radius = cascade.far - 0.005;
+            camera.camera(scene);
+            let before = sample(gpu, renderer, scene)?;
+            camera.radius = cascade.far + 0.005;
+            camera.camera(scene);
+            let after = sample(gpu, renderer, scene)?;
+            assert!(
+                before.iter().zip(after).all(|(&a, b)| a.abs_diff(b) < 8),
+                "{before:?} {after:?}"
+            );
+        }
+        camera.radius = (levels[3].blend_start + levels[3].far) * 0.5;
+        camera.camera(scene);
+        let blended = sample(gpu, renderer, scene)?;
+        renderer.set_cascade_config(CascadeConfig {
+            transition: 0.,
+            ..config
+        })?;
+        let hard = sample(gpu, renderer, scene)?;
+        scene.shadows = false;
+        let lit = sample(gpu, renderer, scene)?;
+        assert!(
+            hard[0] < blended[0] && blended[0] < lit[0],
+            "{hard:?} {blended:?} {lit:?}"
+        );
+        scene.shadows = true;
+        camera.radius = 14.;
+        camera.camera(scene);
+        for filter_radius in [0, 1, 2] {
+            renderer.set_cascade_config(CascadeConfig {
+                filter_radius,
+                ..config
+            })?;
+            let pixel = sample(gpu, renderer, scene)?;
+            assert!(pixel[0] < lit[0]);
+            renderer.set_cascade_config(CascadeConfig {
+                filter_radius,
+                visualize: true,
+                ..config
+            })?;
+            assert_ne!(sample(gpu, renderer, scene)?, pixel);
+        }
+        println!("Verified cascade transitions, visualization and PCF filters");
+        gpu.release()
     }
 }

@@ -133,6 +133,13 @@ impl FramePlan {
             compute_count += usize::from(kind.is_compute());
             graphics_count += usize::from(kind.is_graphics());
             if !scene && kind.is_compute() {
+                if index > 0
+                    && pass.access_count() == 1
+                    && pass.reads_resource(storage.id())
+                    && pass.writes_resource(storage.id())
+                {
+                    continue;
+                }
                 if !pass.writes_resource(image.id())
                     || pass.reads_resource(image.id())
                     || !pass.writes_resource(storage.id())
@@ -360,6 +367,15 @@ impl<'a> FrameProgram<'a> {
         additional: &[ComputeStage<'_>],
         hdr: bool,
     ) -> BackendResult<RenderGraph> {
+        self.build_graph(additional, hdr, true)
+    }
+
+    pub(crate) fn build_graph(
+        &self,
+        additional: &[ComputeStage<'_>],
+        hdr: bool,
+        write_image: bool,
+    ) -> BackendResult<RenderGraph> {
         self.validate()?;
         let desc = self;
         let [w, h] = self.image_size;
@@ -395,11 +411,12 @@ impl<'a> FrameProgram<'a> {
             if stage.workgroups.contains(&0) {
                 return Err(BackendError("Invalid compute stage dimensions".into()));
             }
-            graph.add_pass(
-                RenderPassDescriptor::compute(stage.name)
-                    .read_write(buffer)
-                    .write(texture),
-            )?;
+            let pass = RenderPassDescriptor::compute(stage.name).read_write(buffer);
+            graph.add_pass(if write_image {
+                pass.write(texture)
+            } else {
+                pass
+            })?;
         }
         if hdr {
             let target = graph.add_resource("HDR", hdr_descriptor())?;

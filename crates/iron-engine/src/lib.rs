@@ -28,10 +28,11 @@ pub mod scene;
 pub use assets::*;
 #[cfg(feature = "vulkan")]
 pub use scene::{
-    AnimatedInstances, CameraComponent, ComponentScene, DrawMode, Entity, EntityId, Instance,
-    LightComponent, LodChain, LodLevel, LodMetric, Material, Mesh, ModelComponent, Scene,
-    ScenePreparationStats, SceneRenderer, SceneThreading, SceneThreadingConfig, SpatialIndex,
-    SpatialObject, SpatialPartition, SpatialStats, TransformComponent, Vertex,
+    AnimatedInstances, CASCADE_COUNT, CameraComponent, CascadeConfig, ComponentScene, DrawMode,
+    Entity, EntityId, Instance, LightComponent, LodChain, LodLevel, LodMetric, Material, Mesh,
+    ModelComponent, SHADOW_RESOLUTION, Scene, ScenePreparationStats, SceneRenderer, SceneThreading,
+    SceneThreadingConfig, ShadowCascade, SpatialIndex, SpatialObject, SpatialPartition,
+    SpatialStats, TransformComponent, Vertex, shadow_cascades,
 };
 
 pub use backend::BackendError as EngineError;

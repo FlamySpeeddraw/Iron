@@ -15,9 +15,7 @@ fn world(v:u32,i:u32)->vec3<f32>{
  let model=frame.data[i*6u];
  return model.xyz+basis(i)*frame.data[vertex_offset(v,i)].xyz;
 }
-fn light_space(p:vec3<f32>)->vec3<f32>{
- let l=normalize(frame.light.xyz);
- let x=normalize(cross(select(vec3<f32>(0,1,0),vec3<f32>(1,0,0),abs(l.y)>0.98),l));
- let y=cross(l,x);
- return vec3<f32>(vec2<f32>(dot(p,x),dot(p,y))*16.0+128.0,0.5-dot(p,l)/32.0);
+fn light_space(p:vec3<f32>,level:u32)->vec3<f32>{
+ let s=frame.cascade_matrix[level]*vec4<f32>(p,1.0);
+ return vec3<f32>(s.xy*f32(SHADOW_SIZE),s.z);
 }

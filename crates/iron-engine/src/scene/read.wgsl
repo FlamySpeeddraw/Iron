@@ -9,8 +9,15 @@ struct Frame {
  settings:vec4<f32>,
  view_projection:mat4x4<f32>,
  animation:vec4<f32>,
- shadow:array<u32,65536>,
+ cascade_matrix:array<mat4x4<f32>,4>,
+ cascade_end:vec4<f32>,
+ cascade_blend:vec4<f32>,
+ cascade_texel:vec4<f32>,
+ cascade_bias:vec4<f32>,
+ cascade_view:vec4<f32>,
+ cascade_filter:vec4<f32>,
  lights:array<vec4<f32>,128>,
- data:array<vec4<f32>>,
+ data:array<vec4<f32>,DATA_COUNT>,
+ shadow:array<u32>,
 }
 @group(0) @binding(0) var<storage,read> frame:Frame;
