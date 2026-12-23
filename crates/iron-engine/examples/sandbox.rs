@@ -1032,7 +1032,7 @@ mod shadows {
     use super::*;
     use engine::{CASCADE_COUNT, CascadeConfig, SHADOW_RESOLUTION};
 
-    const HELP: &str = "B : brouillard local | I : eclairage volumetrique | D : profondeur de champ | N / L : mise au point | M : flou | K : TAA | J : SSR | G : SSAO | O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
+    const HELP: &str = "U : illumination globale | B : brouillard local | I : eclairage volumetrique | D : profondeur de champ | N / L : mise au point | M : flou | K : TAA | J : SSR | G : SSAO | O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
 
     fn marking() -> engine::Decal {
         engine::Decal {
@@ -1122,7 +1122,7 @@ mod shadows {
             box_mesh([1.48, 0.27, 1.48])?,
         ];
         let mut scene = courtyard()?;
-        let mut renderer = SceneRenderer::deferred_volumetric_lighting(
+        let mut renderer = SceneRenderer::deferred_global_illumination(
             gpu,
             &meshes.each_ref(),
             scene.instances.len(),
@@ -1154,6 +1154,8 @@ mod shadows {
         if local_fog {
             renderer.set_fog_volumes(&fog)?;
         }
+        let mut gi = !verify;
+        renderer.set_global_illumination(6., 0.25, if gi { 1. } else { 0. }, 4)?;
         let mut volume = !verify;
         renderer.set_volumetric_lighting(if volume { 0.025 } else { 0. }, 0.35, 80.)?;
         let mut focus = 15.0_f32;
@@ -1183,6 +1185,11 @@ mod shadows {
                 local_fog = !local_fog;
                 renderer.set_fog_volumes(if local_fog { &fog } else { &[] })?;
                 println!("Local fog {local_fog}");
+            }
+            if input.is_key_pressed(Key::U) {
+                gi = !gi;
+                renderer.set_global_illumination(6., 0.25, if gi { 1. } else { 0. }, 4)?;
+                println!("Diffuse GI {gi}");
             }
             if input.is_key_pressed(Key::I) {
                 volume = !volume;
@@ -1275,8 +1282,16 @@ mod shadows {
                         || "n/d".to_owned(),
                         |p| format!("{:.3} ms", p.average_duration().as_secs_f64() * 1000.),
                     );
+                let gi_ms = gpu
+                    .device()
+                    .gpu_profiler_statistics()
+                    .and_then(|p| p.statistics("pass/DiffuseGI"))
+                    .map_or_else(
+                        || "n/d".to_owned(),
+                        |p| format!("{:.3} ms", p.average_duration().as_secs_f64() * 1000.),
+                    );
                 println!(
-                    "{:.1} FPS | {:.2} ms/image | passe ombres (moy.) {ms} | seuils {splits:?} | PCF {side}x{side} | transition {:.0}% | VSync {vsync}",
+                    "{:.1} FPS | {:.2} ms/image | GI (moy.) {gi_ms} | passe ombres (moy.) {ms} | seuils {splits:?} | PCF {side}x{side} | transition {:.0}% | VSync {vsync}",
                     frames as f32 / elapsed,
                     elapsed * 1000. / frames as f32,
                     config.transition * 100.
@@ -1614,6 +1629,93 @@ mod shadows {
         gpu.release()
     }
 
+    fn check_gi(gpu: &mut VulkanBackend, meshes: &[&Mesh]) -> EngineResult<()> {
+        let mut scene = courtyard()?;
+        scene.instances.truncate(2);
+        scene.instances[0].position = [0., -0.12, 0.];
+        scene.instances[0].material = Material {
+            albedo: [0.85; 3],
+            roughness: 1.,
+            metallic: 0.,
+            emission: 0.,
+        };
+        scene.instances[1].mesh = 1;
+        scene.instances[1].position = [0., 3., -1.85];
+        scene.instances[1].material = Material {
+            albedo: [1., 0., 0.],
+            roughness: 1.,
+            metallic: 0.,
+            emission: 3.,
+        };
+        scene.intensity = 0.;
+        scene.shadows = false;
+        let mut camera = view();
+        camera.radius = 6.;
+        camera.camera(&mut scene);
+        let mut renderer =
+            SceneRenderer::deferred_global_illumination(gpu, meshes, 2, DrawMode::Direct, None)?;
+        renderer.set_taa(false)?;
+        renderer.set_motion_blur(0.)?;
+        renderer.set_depth_of_field(6., 0.)?;
+        renderer.set_ssr(30., 0.25, 0.)?;
+        renderer.set_ssao(2., 0.04, 0.)?;
+        renderer.set_volumetric_lighting(0., 0., 80.)?;
+        assert!(renderer.set_global_illumination(6., 0.25, 1., 0).is_err());
+        renderer.set_global_illumination(6., 0.25, 0., 16)?;
+        let baseline = sample(gpu, &mut renderer, &scene)?;
+        renderer.set_global_illumination(6., 0.25, 1., 16)?;
+        let red = sample(gpu, &mut renderer, &scene)?;
+        scene.instances[1].material.albedo = [0., 1., 0.];
+        let green = sample(gpu, &mut renderer, &scene)?;
+        println!("GI IBL {baseline:?}, red {red:?}, green {green:?}");
+        assert!(
+            red[0] > baseline[0].saturating_add(15) && green[1] > baseline[1].saturating_add(15)
+        );
+        scene.instances[0].material.metallic = 1.;
+        let metal = sample(gpu, &mut renderer, &scene)?;
+        let source = scene.instances.pop().unwrap();
+        assert_eq!(sample(gpu, &mut renderer, &scene)?, metal);
+        scene.instances[0].material.metallic = 0.;
+        assert_eq!(sample(gpu, &mut renderer, &scene)?, baseline);
+        scene.instances.push(source);
+        renderer.set_taa(true)?;
+        for rays in [1, 4, 8] {
+            renderer.set_global_illumination(6., 0.25, 1., rays)?;
+            for _ in 0..3 {
+                sample(gpu, &mut renderer, &scene)?;
+            }
+            gpu.wait_for_submission()?;
+            let timing = |gpu: &VulkanBackend, name: &str| {
+                gpu.device()
+                    .gpu_profiler_statistics()
+                    .and_then(|p| p.statistics(name))
+                    .map(|s| (s.sample_count(), s.total_duration()))
+            };
+            let before = timing(gpu, "pass/DiffuseGI");
+            let filter = timing(gpu, "pass/FilterGI");
+            for _ in 0..12 {
+                sample(gpu, &mut renderer, &scene)?;
+            }
+            gpu.wait_for_submission()?;
+            if let (Some((n0, t0)), Some((n1, t1))) = (before, timing(gpu, "pass/DiffuseGI")) {
+                assert!(n1 > n0);
+                if let (Some((a, t)), Some((b, u))) = (filter, timing(gpu, "pass/FilterGI")) {
+                    assert!(b > a);
+                    println!(
+                        "GI filter {:.3} ms",
+                        (u - t).as_secs_f64() * 1000. / (b - a) as f64
+                    );
+                }
+                println!(
+                    "GI {rays} rays {:?} {:.3} ms",
+                    gpu.extent(),
+                    (t1 - t0).as_secs_f64() * 1000. / (n1 - n0) as f64
+                );
+            }
+        }
+        gpu.release()
+    }
+
     fn check_ssr(gpu: &mut VulkanBackend, meshes: &[&Mesh]) -> EngineResult<()> {
         let mut scene = courtyard()?;
         scene.instances.truncate(2);
@@ -1697,6 +1799,7 @@ mod shadows {
         check_motion_blur(gpu, meshes)?;
         check_depth_of_field(gpu, meshes)?;
         check_volumetric_lighting(gpu, meshes)?;
+        check_gi(gpu, meshes)?;
         use engine::{LightAttenuation, LightComponent, PointLight};
         let point = |x| {
             LightComponent::point(PointLight::new(

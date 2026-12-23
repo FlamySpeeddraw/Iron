@@ -197,4 +197,17 @@ fn graph_orders_storage_update_before_hdr_draw() {
     assert_eq!(plan.pass_name(6), Some("VolumetricLighting"));
     assert_eq!(plan.pass_name(8), Some("TAA"));
     assert_eq!(&plan.intermediate_inputs()[3..6], &[[0, 3], [0, 0], [5, 4]]);
+    let graph = program
+        .build_graph(&stages, true, false, ScenePasses::GlobalIllumination)
+        .unwrap();
+    let plan = FramePlan::from_graph(&program, graph).unwrap();
+    assert_eq!(plan.history_target(), Some(8));
+    assert_eq!(plan.pass_name(5), Some("DiffuseGI"));
+    assert_eq!(plan.pass_name(6), Some("FilterGI"));
+    assert_eq!(plan.pass_name(7), Some("SSR"));
+    assert_eq!(plan.pass_name(10), Some("TAA"));
+    assert_eq!(
+        &plan.intermediate_inputs()[2..6],
+        &[[0, 2], [3, 2], [0, 4], [0, 5]]
+    );
 }

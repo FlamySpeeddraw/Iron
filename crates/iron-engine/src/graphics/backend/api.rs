@@ -340,6 +340,7 @@ pub(crate) enum ScenePasses {
     MotionBlur,
     DepthOfField,
     VolumetricLighting,
+    GlobalIllumination,
 }
 fn hdr_descriptor() -> RenderResourceDescriptor {
     RenderResourceDescriptor::render_target(
@@ -476,6 +477,25 @@ impl<'a> FrameProgram<'a> {
                     lighting = lighting.read(visibility);
                 }
                 graph.add_pass(lighting.read(buffer).write(target))?;
+                if passes == ScenePasses::GlobalIllumination {
+                    let indirect = graph.add_resource("IndirectHDR", hdr_descriptor())?;
+                    graph.add_pass(
+                        RenderPassDescriptor::graphics("DiffuseGI")
+                            .read(gbuffer)
+                            .read(target)
+                            .read(buffer)
+                            .write(indirect),
+                    )?;
+                    let combined = graph.add_resource("CombinedHDR", hdr_descriptor())?;
+                    graph.add_pass(
+                        RenderPassDescriptor::graphics("FilterGI")
+                            .read(indirect)
+                            .read(target)
+                            .read(buffer)
+                            .write(combined),
+                    )?;
+                    target = combined;
+                }
                 if passes >= ScenePasses::Ssr {
                     let reflected = graph.add_resource("ReflectedHDR", hdr_descriptor())?;
                     let reflections = graph.add_pass(
@@ -486,7 +506,7 @@ impl<'a> FrameProgram<'a> {
                             .write(reflected),
                     )?;
                     target = reflected;
-                    let before_velocity = if passes == ScenePasses::VolumetricLighting {
+                    let before_velocity = if passes >= ScenePasses::VolumetricLighting {
                         let scattered = graph.add_resource("ScatteredHDR", hdr_descriptor())?;
                         let pass = graph.add_pass(
                             RenderPassDescriptor::graphics("VolumetricLighting")

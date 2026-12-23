@@ -11,7 +11,7 @@ const FRAME_WORDS: usize = 40;
 const LIGHT_START: usize = FRAME_WORDS + cascades::PARAM_WORDS;
 const DECAL_START: usize = LIGHT_START + super::lighting::MAX_LIGHTS * 16;
 pub(super) const HEADER: usize =
-    DECAL_START + 20 + super::MAX_DECALS * 20 + super::MAX_FOG_VOLUMES * 16;
+    DECAL_START + 24 + super::MAX_DECALS * 20 + super::MAX_FOG_VOLUMES * 16;
 fn push(words: &mut Vec<[u8; 4]>, values: [f32; 4]) {
     words.extend(values.map(f32::to_ne_bytes));
 }
@@ -30,10 +30,12 @@ enum Path {
     MotionBlur,
     DepthOfField,
     VolumetricLighting,
+    GlobalIllumination,
     Tiled(f32),
     Clustered(f32),
 }
 pub struct SceneRenderer {
+    indirect: Option<[f32; 4]>,
     particles: Option<super::particles::ParticleFrame>,
     fog: Vec<super::fog::PackedFog>,
     volume: Option<[f32; 3]>,
@@ -252,6 +254,49 @@ impl SceneRenderer {
         self.particles
             .as_ref()
             .map(|_| (HEADER + 4 * (self.capacity * 7 + super::particles::INPUT_ROWS)) * 4)
+    }
+    pub fn deferred_global_illumination(
+        backend: &mut dyn RendererBackend,
+        meshes: &[&Mesh],
+        capacity: usize,
+        mode: DrawMode,
+        environment: Option<&crate::EnvironmentMap>,
+    ) -> EngineResult<Self> {
+        Self::build(
+            backend,
+            meshes,
+            capacity,
+            mode,
+            environment,
+            None,
+            Path::GlobalIllumination,
+        )
+    }
+    pub fn set_global_illumination(
+        &mut self,
+        distance: f32,
+        thickness: f32,
+        strength: f32,
+        rays: u32,
+    ) -> EngineResult<()> {
+        if !distance.is_finite()
+            || distance <= 0.
+            || !thickness.is_finite()
+            || thickness <= 0.
+            || !(0.0..=1.0).contains(&strength)
+            || !(1..=16).contains(&rays)
+        {
+            return Err(EngineError("Invalid diffuse GI parameters".into()));
+        }
+        let params = self.indirect.as_mut().ok_or_else(|| {
+            EngineError("Diffuse GI requires the global illumination graph".into())
+        })?;
+        let next = [distance, thickness, strength, rays as f32];
+        if *params != next {
+            *params = next;
+            self.reset_history();
+        }
+        Ok(())
     }
     pub fn deferred_volumetric_lighting(
         backend: &mut dyn RendererBackend,
@@ -548,7 +593,8 @@ impl SceneRenderer {
         path: Path,
     ) -> EngineResult<Self> {
         use crate::backend::ScenePasses;
-        let volume = matches!(path, Path::VolumetricLighting);
+        let gi = matches!(path, Path::GlobalIllumination);
+        let volume = gi || matches!(path, Path::VolumetricLighting);
         let dof = volume || matches!(path, Path::DepthOfField);
         let blur = dof || matches!(path, Path::MotionBlur);
         let taa = blur || matches!(path, Path::Taa);
@@ -739,6 +785,7 @@ impl SceneRenderer {
                 Path::MotionBlur => ScenePasses::MotionBlur,
                 Path::DepthOfField => ScenePasses::DepthOfField,
                 Path::VolumetricLighting => ScenePasses::VolumetricLighting,
+                Path::GlobalIllumination => ScenePasses::GlobalIllumination,
                 Path::Deferred => ScenePasses::Deferred,
                 _ => ScenePasses::Forward(None),
             };
@@ -755,7 +802,7 @@ impl SceneRenderer {
             } else {
                 String::new()
             };
-            let reflection = if ssr {
+            let screen_pass = |shader: &str| {
                 [
                     constants.as_str(),
                     read,
@@ -765,11 +812,28 @@ impl SceneRenderer {
                     include_str!("environment_sample.wgsl"),
                     include_str!("decals.wgsl"),
                     reconstruction,
-                    include_str!("ssr.wgsl"),
+                    include_str!("screen_ray.wgsl"),
+                    shader,
                 ]
                 .concat()
+            };
+            let reflection = if ssr {
+                screen_pass(include_str!("ssr.wgsl"))
             } else {
                 String::new()
+            };
+            let indirect = if gi {
+                screen_pass(include_str!("diffuse_gi.wgsl"))
+            } else {
+                String::new()
+            };
+            let filter_gi = GraphicsStage {
+                name: "FilterGI",
+                fragment: include_str!("filter_gi.wgsl"),
+            };
+            let bounce = GraphicsStage {
+                name: "DiffuseGI",
+                fragment: &indirect,
             };
             let ray = include_str!("volume_ray.wgsl");
             let scattering = if volume {
@@ -885,6 +949,20 @@ impl SceneRenderer {
                     temporal,
                     composite,
                 ],
+                ScenePasses::GlobalIllumination => &[
+                    occlusion,
+                    lighting,
+                    bounce,
+                    filter_gi,
+                    reflections,
+                    volumetric,
+                    velocity,
+                    temporal,
+                    motion_blur,
+                    circle,
+                    focus,
+                    composite,
+                ],
                 ScenePasses::VolumetricLighting => &[
                     occlusion,
                     lighting,
@@ -942,6 +1020,7 @@ impl SceneRenderer {
         Ok(Self {
             particles: particles.then(Default::default),
             fog: Vec::new(),
+            indirect: gi.then_some([6., 0.25, 1., 4.]),
             volume: volume.then_some([0.025, 0.35, 80.]),
             lens: dof.then_some([10., 0.2]),
             temporal: taa.then(|| Box::new(temporal::Temporal::new(blur))),
@@ -1159,13 +1238,14 @@ impl SceneRenderer {
             0.
         };
         push(words, [extinction, anisotropy, range, phase]);
+        push(words, self.indirect.unwrap_or_default());
         push(words, [self.fog.len() as f32, 0., 0., 0.]);
         for fog in &self.fog {
             for &row in fog {
                 push(words, row);
             }
         }
-        words.resize(DECAL_START + 20 + super::MAX_FOG_VOLUMES * 16, [0; 4]);
+        words.resize(DECAL_START + 24 + super::MAX_FOG_VOLUMES * 16, [0; 4]);
         for decal in &self.decals {
             for &row in decal {
                 push(words, row);
