@@ -87,7 +87,9 @@ fn external_resources_and_weak_cache() {
     fs::write(&png, &bytes[offset..]).unwrap();
     fs::write(&bin, bytes).unwrap();
     doc["buffers"][0]["uri"] = "data%20buffer.bin".into();
+    doc["images"][0] = serde_json::json!({"uri":"texture.png"});
     fs::write(&file, to_vec(&doc).unwrap()).unwrap();
+    let source = crate::ModelSource::load(&file).unwrap();
     let mut assets = AssetManager::default();
     let model = assets.load_model(&file).unwrap();
     let texture = assets.load_texture(&png).unwrap();
@@ -103,4 +105,9 @@ fn external_resources_and_weak_cache() {
         fs::remove_file(path).unwrap();
     }
     fs::remove_dir(dir).unwrap();
+    let restored = ImportedModel::from_slice(source.bytes()).unwrap();
+    assert_eq!(
+        restored.images()[0].pixels(),
+        source.model().images()[0].pixels()
+    );
 }

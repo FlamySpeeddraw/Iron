@@ -1,5 +1,5 @@
 use crate::{EngineError, EngineResult};
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Vertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
@@ -42,6 +42,14 @@ impl Mesh {
             })
             .collect();
         Self::build(vertices, geometry.indices().to_vec())
+    }
+    pub(crate) fn static_occluder(&self) -> EngineResult<bool> {
+        if self.skin.is_some() || !self.morphs.is_empty() {
+            return Err(EngineError(
+                "Archive deformable meshes with their model source".into(),
+            ));
+        }
+        Ok(self.occluder)
     }
     pub fn indices(&self) -> &[u32] {
         &self.indices

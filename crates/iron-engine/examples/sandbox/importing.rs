@@ -1,8 +1,17 @@
 use super::*;
-use engine::{ComponentScene, ImportedModel, PlaybackMode, SkeletonPose};
+use engine::{AssetArchive, AssetEntry, AssetResource, ComponentScene, PlaybackMode, SkeletonPose};
 
 pub fn check(gpu: &mut VulkanBackend) -> EngineResult<()> {
-    let model = ImportedModel::from_slice(include_bytes!("../assets/animated_triangle.gltf"))?;
+    let mut archive = AssetArchive::default();
+    archive.insert(AssetEntry::new(
+        "triangle",
+        AssetResource::model(include_bytes!("../assets/animated_triangle.gltf").to_vec())?,
+    ))?;
+    let restored = AssetArchive::from_json(&archive.to_json()?)?;
+    let AssetResource::Model(source) = &restored.get("triangle").unwrap().resource else {
+        panic!("Expected model")
+    };
+    let model = source.model();
     let image = &model.images()[model.textures()[0].image];
     let id = image.upload(gpu)?;
     let mut pixels = vec![0; image.pixels().len()];

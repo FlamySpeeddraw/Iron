@@ -23,6 +23,15 @@ impl TextureAsset {
             pixels: rgba.into_raw(),
         })
     }
+    pub fn from_rgba8(size: [u32; 2], pixels: Vec<u8>) -> EngineResult<Self> {
+        let length = (size[0] as usize)
+            .checked_mul(size[1] as usize)
+            .and_then(|n| n.checked_mul(4));
+        if size.contains(&0) || length != Some(pixels.len()) {
+            return Err(err("Invalid RGBA8 dimensions or pixel count"));
+        }
+        Ok(Self { size, pixels })
+    }
     pub fn size(&self) -> [u32; 2] {
         self.size
     }

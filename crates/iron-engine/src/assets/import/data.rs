@@ -2,7 +2,7 @@ use super::{EngineError, EngineResult, err};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::path::{Component, Path};
 
-pub(super) fn uri(root: Option<&Path>, uri: &str) -> EngineResult<Vec<u8>> {
+pub(in crate::assets) fn uri(root: Option<&Path>, uri: &str) -> EngineResult<Vec<u8>> {
     if let Some(data) = uri.strip_prefix("data:") {
         let (kind, payload) = data
             .split_once(',')

@@ -1,5 +1,5 @@
 mod animation;
-mod data;
+pub(super) mod data;
 mod material;
 mod model;
 mod primitive;

@@ -47,7 +47,7 @@ pub enum DrawMode {
     GpuDriven,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Material {
     pub albedo: [f32; 3],
     pub metallic: f32,
