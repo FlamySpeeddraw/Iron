@@ -181,4 +181,12 @@ fn graph_orders_storage_update_before_hdr_draw() {
     assert_eq!(plan.history_target(), Some(5));
     assert_eq!(plan.pass_name(8), Some("MotionBlur"));
     assert_eq!(&plan.intermediate_inputs()[4..], &[[4, 3], [4, 5], [6, 6]]);
+    let graph = program
+        .build_graph(&stages, true, false, ScenePasses::DepthOfField)
+        .unwrap();
+    let plan = FramePlan::from_graph(&program, graph).unwrap();
+    assert_eq!(plan.history_target(), Some(5));
+    assert_eq!(plan.pass_name(9), Some("CircleOfConfusion"));
+    assert_eq!(plan.pass_name(10), Some("DepthOfField"));
+    assert_eq!(&plan.intermediate_inputs()[6..], &[[0, 6], [7, 7], [8, 8]]);
 }

@@ -335,6 +335,7 @@ pub(crate) enum ScenePasses {
     Ssr,
     Taa,
     MotionBlur,
+    DepthOfField,
 }
 fn hdr_descriptor() -> RenderResourceDescriptor {
     RenderResourceDescriptor::render_target(
@@ -494,7 +495,7 @@ impl<'a> FrameProgram<'a> {
                         pass.history = true;
                         graph.add_pass(pass)?;
                         target = resolved;
-                        if passes == ScenePasses::MotionBlur {
+                        if passes >= ScenePasses::MotionBlur {
                             let blurred = graph.add_resource("MotionHDR", hdr_descriptor())?;
                             graph.add_pass(
                                 RenderPassDescriptor::graphics("MotionBlur")
@@ -504,6 +505,24 @@ impl<'a> FrameProgram<'a> {
                                     .write(blurred),
                             )?;
                             target = blurred;
+                            if passes == ScenePasses::DepthOfField {
+                                let coc = graph.add_resource("SignedCoC", hdr_descriptor())?;
+                                graph.add_pass(
+                                    RenderPassDescriptor::graphics("CircleOfConfusion")
+                                        .read(gbuffer)
+                                        .read(blurred)
+                                        .read(buffer)
+                                        .write(coc),
+                                )?;
+                                let focused = graph.add_resource("FocusedHDR", hdr_descriptor())?;
+                                graph.add_pass(
+                                    RenderPassDescriptor::graphics("DepthOfField")
+                                        .read(coc)
+                                        .read(buffer)
+                                        .write(focused),
+                                )?;
+                                target = focused;
+                            }
                         }
                     }
                 }

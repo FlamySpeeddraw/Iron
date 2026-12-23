@@ -10,7 +10,7 @@ const SHADOW_PIXELS: usize = CASCADE_COUNT * SHADOW_RESOLUTION * SHADOW_RESOLUTI
 const FRAME_WORDS: usize = 40;
 const LIGHT_START: usize = FRAME_WORDS + cascades::PARAM_WORDS;
 const DECAL_START: usize = LIGHT_START + super::lighting::MAX_LIGHTS * 16;
-pub(super) const HEADER: usize = DECAL_START + 8 + super::MAX_DECALS * 20;
+pub(super) const HEADER: usize = DECAL_START + 12 + super::MAX_DECALS * 20;
 fn push(words: &mut Vec<[u8; 4]>, values: [f32; 4]) {
     words.extend(values.map(f32::to_ne_bytes));
 }
@@ -26,10 +26,12 @@ enum Path {
     Ssr,
     Taa,
     MotionBlur,
+    DepthOfField,
     Tiled(f32),
     Clustered(f32),
 }
 pub struct SceneRenderer {
+    lens: Option<[f32; 2]>,
     temporal: Option<Box<temporal::Temporal>>,
     ssr: Option<[f32; 3]>,
     ssao: Option<[f32; 3]>,
@@ -210,6 +212,43 @@ impl SceneRenderer {
             None,
             Path::Ssao,
         )
+    }
+    pub fn deferred_depth_of_field(
+        backend: &mut dyn RendererBackend,
+        meshes: &[&Mesh],
+        capacity: usize,
+        mode: DrawMode,
+        environment: Option<&crate::EnvironmentMap>,
+    ) -> EngineResult<Self> {
+        Self::build(
+            backend,
+            meshes,
+            capacity,
+            mode,
+            environment,
+            None,
+            Path::DepthOfField,
+        )
+    }
+    pub fn set_depth_of_field(
+        &mut self,
+        focus_distance: f32,
+        aperture_diameter: f32,
+    ) -> EngineResult<()> {
+        if !focus_distance.is_finite()
+            || focus_distance <= 0.
+            || !aperture_diameter.is_finite()
+            || aperture_diameter < 0.
+        {
+            return Err(EngineError(
+                "Invalid focus distance or aperture diameter".into(),
+            ));
+        }
+        let lens = self.lens.as_mut().ok_or_else(|| {
+            EngineError("Depth of field requires the depth of field graph".into())
+        })?;
+        *lens = [focus_distance, aperture_diameter];
+        Ok(())
     }
     pub fn deferred_motion_blur(
         backend: &mut dyn RendererBackend,
@@ -396,7 +435,8 @@ impl SceneRenderer {
         path: Path,
     ) -> EngineResult<Self> {
         use crate::backend::ScenePasses;
-        let blur = matches!(path, Path::MotionBlur);
+        let dof = matches!(path, Path::DepthOfField);
+        let blur = dof || matches!(path, Path::MotionBlur);
         let taa = blur || matches!(path, Path::Taa);
         let ssr = taa || matches!(path, Path::Ssr);
         let ssao = ssr || matches!(path, Path::Ssao);
@@ -563,6 +603,7 @@ impl SceneRenderer {
                 Path::Ssr => ScenePasses::Ssr,
                 Path::Taa => ScenePasses::Taa,
                 Path::MotionBlur => ScenePasses::MotionBlur,
+                Path::DepthOfField => ScenePasses::DepthOfField,
                 Path::Deferred => ScenePasses::Deferred,
                 _ => ScenePasses::Forward,
             };
@@ -645,6 +686,36 @@ impl SceneRenderer {
                 name: "Composite",
                 fragment: composite,
             };
+            let coc = if dof {
+                [
+                    constants.as_str(),
+                    read,
+                    shared,
+                    reconstruction,
+                    include_str!("circle_of_confusion.wgsl"),
+                ]
+                .concat()
+            } else {
+                String::new()
+            };
+            let lens = if dof {
+                [
+                    constants.as_str(),
+                    read,
+                    include_str!("depth_of_field.wgsl"),
+                ]
+                .concat()
+            } else {
+                String::new()
+            };
+            let circle = GraphicsStage {
+                name: "CircleOfConfusion",
+                fragment: &coc,
+            };
+            let focus = GraphicsStage {
+                name: "DepthOfField",
+                fragment: &lens,
+            };
             let passes: &[GraphicsStage<'_>] = match layout {
                 ScenePasses::Forward => &[composite],
                 ScenePasses::Deferred => &[lighting, composite],
@@ -656,6 +727,17 @@ impl SceneRenderer {
                     reflections,
                     velocity,
                     temporal,
+                    composite,
+                ],
+                ScenePasses::DepthOfField => &[
+                    occlusion,
+                    lighting,
+                    reflections,
+                    velocity,
+                    temporal,
+                    motion_blur,
+                    circle,
+                    focus,
                     composite,
                 ],
                 ScenePasses::MotionBlur => &[
@@ -690,6 +772,7 @@ impl SceneRenderer {
         words.truncate(HEADER + capacity * 24);
         words.shrink_to_fit();
         Ok(Self {
+            lens: dof.then_some([10., 0.2]),
             temporal: taa.then(|| Box::new(temporal::Temporal::new(blur))),
             ssr: ssr.then_some([30., 0.25, 1.]),
             ssao: ssao.then_some([2., 0.04, 2.]),
@@ -875,6 +958,8 @@ impl SceneRenderer {
                 f32::from(camera.projection().is_orthographic()),
             ],
         );
+        let [focus, aperture] = self.lens.unwrap_or_default();
+        push(words, [focus, aperture, 0., 0.]);
         for decal in &self.decals {
             for &row in decal {
                 push(words, row);

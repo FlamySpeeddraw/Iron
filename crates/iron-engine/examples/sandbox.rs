@@ -1020,7 +1020,7 @@ mod shadows {
     use super::*;
     use engine::{CASCADE_COUNT, CascadeConfig, SHADOW_RESOLUTION};
 
-    const HELP: &str = "M : flou | K : TAA | J : SSR | G : SSAO | O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
+    const HELP: &str = "D : profondeur de champ | N / L : mise au point | M : flou | K : TAA | J : SSR | G : SSAO | O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
 
     fn marking() -> engine::Decal {
         engine::Decal {
@@ -1110,7 +1110,7 @@ mod shadows {
             box_mesh([1.48, 0.27, 1.48])?,
         ];
         let mut scene = courtyard()?;
-        let mut renderer = SceneRenderer::deferred_motion_blur(
+        let mut renderer = SceneRenderer::deferred_depth_of_field(
             gpu,
             &meshes.each_ref(),
             scene.instances.len(),
@@ -1120,6 +1120,9 @@ mod shadows {
         renderer.set_decals(&[marking()])?;
         let mut ssao = true;
         let mut ssr = true;
+        let mut focus = 15.0_f32;
+        let mut dof = !verify;
+        renderer.set_depth_of_field(focus, if dof { 0.35 } else { 0. })?;
         let mut blur = !verify;
         renderer.set_motion_blur(if blur { 0.5 } else { 0. })?;
         let mut taa = !verify;
@@ -1140,6 +1143,22 @@ mod shadows {
             let dt = last.elapsed().as_secs_f32().min(0.1);
             last = Instant::now();
             let input = gpu.input();
+            if input.is_key_pressed(Key::D)
+                || input.is_key_pressed(Key::N)
+                || input.is_key_pressed(Key::L)
+            {
+                if input.is_key_pressed(Key::D) {
+                    dof = !dof;
+                }
+                if input.is_key_pressed(Key::N) {
+                    focus = (focus / 1.5).max(0.5);
+                }
+                if input.is_key_pressed(Key::L) {
+                    focus = (focus * 1.5).min(250.);
+                }
+                renderer.set_depth_of_field(focus, if dof { 0.35 } else { 0. })?;
+                println!("Depth of field {dof}, focus {focus:.2}");
+            }
             if input.is_key_pressed(Key::M) {
                 blur = !blur;
                 renderer.set_motion_blur(if blur { 0.5 } else { 0. })?;
@@ -1223,7 +1242,7 @@ mod shadows {
         gpu.release()
     }
 
-    fn check_motion_blur(gpu: &mut VulkanBackend, meshes: &[&Mesh]) -> EngineResult<()> {
+    fn edge_scene() -> EngineResult<Scene> {
         let mut scene = courtyard()?;
         scene.instances.truncate(2);
         scene.intensity = 0.;
@@ -1238,6 +1257,54 @@ mod shadows {
                 emission: 1.,
             };
         }
+        Ok(scene)
+    }
+    fn check_depth_of_field(gpu: &mut VulkanBackend, meshes: &[&Mesh]) -> EngineResult<()> {
+        let mut scene = edge_scene()?;
+        let mut camera = view();
+        camera.radius = 9.;
+        camera.elevation = 0.;
+        camera.camera(&mut scene);
+        let mut renderer =
+            SceneRenderer::deferred_depth_of_field(gpu, meshes, 2, DrawMode::Direct, None)?;
+        renderer.set_taa(false)?;
+        renderer.set_motion_blur(0.)?;
+        renderer.set_ssr(30., 0.25, 0.)?;
+        renderer.set_ssao(2., 0.04, 0.)?;
+        assert!(renderer.set_depth_of_field(0., 0.4).is_err());
+        assert!(renderer.set_depth_of_field(6., f32::NAN).is_err());
+        renderer.set_depth_of_field(3., 0.)?;
+        let off = sample(gpu, &mut renderer, &scene)?;
+        renderer.set_depth_of_field(6., 0.4)?;
+        let sharp = sample(gpu, &mut renderer, &scene)?;
+        renderer.set_depth_of_field(12., 0.4)?;
+        let near = sample(gpu, &mut renderer, &scene)?;
+        renderer.set_depth_of_field(3., 0.4)?;
+        let far = sample(gpu, &mut renderer, &scene)?;
+        println!("DoF off {off:?}, sharp {sharp:?}, near {near:?}, far {far:?}");
+        assert_eq!(sharp, off);
+        for pixel in [near, far] {
+            assert!(pixel[2] > sharp[2].saturating_add(20) && pixel[0] < sharp[0]);
+        }
+        scene.instances[0].position[0] = 0.;
+        scene.instances[1].position[2] += 3.;
+        scene.instances[1].position[0] = 1.22;
+        let foreground = sample(gpu, &mut renderer, &scene)?;
+        renderer.set_depth_of_field(3., 0.)?;
+        let foreground_reference = sample(gpu, &mut renderer, &scene)?;
+        assert_eq!(foreground, foreground_reference);
+        scene.instances[1].position[0] = 1.28;
+        let background = sample(gpu, &mut renderer, &scene)?;
+        renderer.set_depth_of_field(6., 0.4)?;
+        let overlap = sample(gpu, &mut renderer, &scene)?;
+        println!("DoF foreground edge {foreground:?}, overlap {overlap:?}");
+        assert_eq!(background, sharp);
+        assert!(overlap[2] > background[2].saturating_add(20));
+        gpu.release()
+    }
+
+    fn check_motion_blur(gpu: &mut VulkanBackend, meshes: &[&Mesh]) -> EngineResult<()> {
+        let mut scene = edge_scene()?;
         let mut camera = view();
         camera.radius = 9.;
         camera.camera(&mut scene);
@@ -1427,6 +1494,7 @@ mod shadows {
         check_ssr(gpu, meshes)?;
         check_taa(gpu, meshes)?;
         check_motion_blur(gpu, meshes)?;
+        check_depth_of_field(gpu, meshes)?;
         use engine::{LightAttenuation, LightComponent, PointLight};
         let point = |x| {
             LightComponent::point(PointLight::new(
