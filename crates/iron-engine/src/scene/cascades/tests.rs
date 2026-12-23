@@ -127,7 +127,7 @@ fn graph_orders_storage_update_before_hdr_draw() {
         workgroups: [1; 3],
     }];
     let graph = program
-        .build_graph(&stages, true, false, ScenePasses::Forward)
+        .build_graph(&stages, true, false, ScenePasses::Forward(None))
         .unwrap();
     let storage = graph.find_resource("Storage").unwrap();
     let plan = FramePlan::from_graph(&program, graph).unwrap();

@@ -11,6 +11,7 @@ pub struct Entity {
     model: Option<ModelComponent>,
     camera: Option<CameraComponent>,
     light: Option<LightComponent>,
+    emitter: Option<super::ParticleEmitter>,
 }
 
 impl Entity {
@@ -25,6 +26,7 @@ impl Entity {
             model: None,
             camera: None,
             light: None,
+            emitter: None,
         }
     }
 
@@ -96,6 +98,15 @@ impl Entity {
         self.camera.take()
     }
 
+    pub fn particle_emitter(&self) -> Option<&super::ParticleEmitter> {
+        self.emitter.as_ref()
+    }
+    pub fn set_particle_emitter(&mut self, emitter: super::ParticleEmitter) {
+        self.emitter = Some(emitter);
+    }
+    pub fn remove_particle_emitter(&mut self) -> Option<super::ParticleEmitter> {
+        self.emitter.take()
+    }
     pub fn light(&self) -> Option<&LightComponent> {
         self.light.as_ref()
     }

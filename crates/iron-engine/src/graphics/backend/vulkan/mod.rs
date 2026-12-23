@@ -352,7 +352,8 @@ impl VulkanBackend {
             self.stats.dispatches += dispatches as u64;
             let post_count = self.active()?.plan.graphics_passes() - 1;
             self.stats.blits += self.active()?.plan.transfer_passes() as u64;
-            self.stats.draws += 1 + post_count as u64;
+            self.stats.draws +=
+                1 + post_count as u64 + u64::from(self.active()?.plan.alpha_indirect().is_some());
             let mut snapshot = crate::PerformanceSnapshot::default();
             snapshot.frame.frame_index = self.stats.submissions;
             snapshot.frame.cpu_time = started.elapsed();

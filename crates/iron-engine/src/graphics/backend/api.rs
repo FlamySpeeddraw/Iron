@@ -282,6 +282,9 @@ impl FramePlan {
             .pass(*self.compiled.execution_order().get(index)?)
             .map(|p| p.descriptor())
     }
+    pub fn alpha_indirect(&self) -> Option<usize> {
+        self.descriptor(self.scene_index)?.alpha_indirect
+    }
     pub(crate) fn history_target(&self) -> Option<usize> {
         (0..self.targets.len()).find(|&i| {
             self.descriptor(self.scene_index + i)
@@ -329,7 +332,7 @@ impl FramePlan {
 }
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ScenePasses {
-    Forward,
+    Forward(Option<usize>),
     Deferred,
     Ssao,
     Ssr,
@@ -388,7 +391,7 @@ impl<'a> FrameProgram<'a> {
         additional: &[ComputeStage<'_>],
         hdr: bool,
     ) -> BackendResult<RenderGraph> {
-        self.build_graph(additional, hdr, true, ScenePasses::Forward)
+        self.build_graph(additional, hdr, true, ScenePasses::Forward(None))
     }
 
     pub(crate) fn build_graph(
@@ -443,9 +446,14 @@ impl<'a> FrameProgram<'a> {
         if hdr {
             let deferred = passes >= ScenePasses::Deferred;
             let mut target = graph.add_resource("HDR", hdr_descriptor())?;
-            let scene = RenderPassDescriptor::graphics(if deferred { "Geometry" } else { "Scene" })
-                .read(texture)
-                .read(buffer);
+            let mut scene =
+                RenderPassDescriptor::graphics(if deferred { "Geometry" } else { "Scene" })
+                    .read(texture)
+                    .read(buffer);
+            if let ScenePasses::Forward(Some(offset)) = passes {
+                Draw::Indirect { offset }.validate(desc.buffer_bytes)?;
+                scene.alpha_indirect = Some(offset);
+            }
             if deferred {
                 let gbuffer = graph.add_resource(
                     "GBuffer",

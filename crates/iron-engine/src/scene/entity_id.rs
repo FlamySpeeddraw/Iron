@@ -30,6 +30,9 @@ impl EntityId {
         self.scene.0 == scene.0
     }
 
+    pub(super) fn scene_index(self) -> u64 {
+        self.scene.0
+    }
     pub const fn index(self) -> u64 {
         self.index
     }

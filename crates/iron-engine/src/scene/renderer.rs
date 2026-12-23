@@ -21,6 +21,7 @@ mod temporal;
 pub use animated_instances::AnimatedInstances;
 
 enum Path {
+    Particles,
     Forward,
     Deferred,
     Ssao,
@@ -33,6 +34,7 @@ enum Path {
     Clustered(f32),
 }
 pub struct SceneRenderer {
+    particles: Option<super::particles::ParticleFrame>,
     fog: Vec<super::fog::PackedFog>,
     volume: Option<[f32; 3]>,
     lens: Option<[f32; 2]>,
@@ -216,6 +218,40 @@ impl SceneRenderer {
             None,
             Path::Ssao,
         )
+    }
+    pub fn with_particles(
+        backend: &mut dyn RendererBackend,
+        meshes: &[&Mesh],
+        capacity: usize,
+        environment: Option<&crate::EnvironmentMap>,
+    ) -> EngineResult<Self> {
+        Self::build(
+            backend,
+            meshes,
+            capacity,
+            DrawMode::GpuDriven,
+            environment,
+            None,
+            Path::Particles,
+        )
+    }
+    pub fn update_particles(
+        &mut self,
+        backend: &mut dyn RendererBackend,
+        components: &mut super::ComponentScene,
+        delta_seconds: f32,
+    ) -> EngineResult<()> {
+        if self.particles.is_none() || !delta_seconds.is_finite() || delta_seconds < 0. {
+            return Err(EngineError(
+                "Expected particle graph and finite nonnegative frame duration".into(),
+            ));
+        }
+        self.prepare_components(backend, components, delta_seconds)
+    }
+    pub fn particle_draw_offset(&self) -> Option<usize> {
+        self.particles
+            .as_ref()
+            .map(|_| (HEADER + 4 * (self.capacity * 7 + super::particles::INPUT_ROWS)) * 4)
     }
     pub fn deferred_volumetric_lighting(
         backend: &mut dyn RendererBackend,
@@ -496,6 +532,10 @@ impl SceneRenderer {
                 return Err(EngineError("Invalid scene light".into()));
             }
         }
+        if let Some(state) = &mut self.particles {
+            state.emitters.clear();
+            state.dt = 0.;
+        }
         self.update_frame(backend, scene, &scene.camera, lights, &[], &[])
     }
     fn build(
@@ -543,7 +583,13 @@ impl SceneRenderer {
         if capacity > u32::MAX as usize {
             return Err(EngineError("Too many instances".into()));
         }
-        let mesh_start = capacity as u64 * 7 + if taa { 6 + capacity as u64 * 6 } else { 0 };
+        let particles = matches!(path, Path::Particles);
+        let particle_start = capacity as u64 * 7 + super::particles::INPUT_ROWS as u64;
+        let mesh_start = if particles {
+            particle_start + super::particles::STATE_ROWS as u64
+        } else {
+            capacity as u64 * 7
+        } + if taa { 6 + capacity as u64 * 6 } else { 0 };
         let scene_size = HEADER as u64
             + mesh_start * 4
             + total as u64 * 8
@@ -574,8 +620,10 @@ impl SceneRenderer {
         let fog_count = super::MAX_FOG_VOLUMES;
         let decal_count = super::MAX_DECALS;
         let light_count = super::lighting::MAX_LIGHTS;
+        let pool = super::MAX_PARTICLES;
+        let emitters = super::MAX_PARTICLE_EMITTERS;
         let constants = format!(
-            "const FOG_COUNT:u32={fog_count}u; const MESH_START:u32={mesh_start}u; const DECAL_COUNT:u32={decal_count}u; const LIGHT_COUNT:u32={light_count}u; const SLICES:u32={slices}u; const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
+            "const PARTICLES:bool={particles};const POOL:u32={pool}u;const EMITTERS:u32={emitters}u;const PARTICLE_START:u32={particle_start}u;const FOG_COUNT:u32={fog_count}u; const MESH_START:u32={mesh_start}u; const DECAL_COUNT:u32={decal_count}u; const LIGHT_COUNT:u32={light_count}u; const SLICES:u32={slices}u; const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
         );
         let shared = include_str!("shared.wgsl");
         let read = include_str!("read.wgsl");
@@ -591,7 +639,7 @@ impl SceneRenderer {
                 include_str!("geometry.wgsl")
             } else {
                 include_str!("mesh.wgsl")
-            },
+            },if deferred{""}else if particles{include_str!("particle_vertex.wgsl")}else{"@vertex fn main(@builtin(vertex_index) v:u32,@builtin(instance_index) index:u32)->Output{return mesh_vertex(v,index);}\n"},
         ]
         .concat();
         let sky = include_str!("sky.wgsl");
@@ -657,6 +705,11 @@ impl SceneRenderer {
             } else {
                 String::new()
             };
+            let simulation = if particles {
+                [constants.as_str(), storage, include_str!("particles.wgsl")].concat()
+            } else {
+                String::new()
+            };
             let stages = [
                 ComputeStage {
                     name: "CascadedShadows",
@@ -664,17 +717,22 @@ impl SceneRenderer {
                     workgroups: [(jobs as u32).div_ceil(64), 1, 1],
                 },
                 ComputeStage {
-                    name: if clustered {
+                    name: if particles {
+                        "Particles"
+                    } else if clustered {
                         "ClusterLights"
                     } else {
                         "TileLights"
                     },
-                    shader: &tiles,
-                    workgroups: [9, 1, slices],
+                    shader: if particles { &simulation } else { &tiles },
+                    workgroups: if particles { [1; 3] } else { [9, 1, slices] },
                 },
             ];
-            let stages = &stages[..1 + usize::from(tiled)];
+            let stages = &stages[..1 + usize::from(tiled || particles)];
             let layout = match path {
+                Path::Particles => {
+                    ScenePasses::Forward(Some((HEADER + 4 * particle_start as usize) * 4))
+                }
                 Path::Ssao => ScenePasses::Ssao,
                 Path::Ssr => ScenePasses::Ssr,
                 Path::Taa => ScenePasses::Taa,
@@ -682,7 +740,7 @@ impl SceneRenderer {
                 Path::DepthOfField => ScenePasses::DepthOfField,
                 Path::VolumetricLighting => ScenePasses::VolumetricLighting,
                 Path::Deferred => ScenePasses::Deferred,
-                _ => ScenePasses::Forward,
+                _ => ScenePasses::Forward(None),
             };
             let graph = program.build_graph(stages, true, false, layout)?;
             let ao = if ssao {
@@ -815,7 +873,7 @@ impl SceneRenderer {
                 fragment: &lens,
             };
             let passes: &[GraphicsStage<'_>] = match layout {
-                ScenePasses::Forward => &[composite],
+                ScenePasses::Forward(_) => &[composite],
                 ScenePasses::Deferred => &[lighting, composite],
                 ScenePasses::Ssao => &[occlusion, lighting, composite],
                 ScenePasses::Ssr => &[occlusion, lighting, reflections, composite],
@@ -882,6 +940,7 @@ impl SceneRenderer {
         words.truncate(HEADER + capacity * 24);
         words.shrink_to_fit();
         Ok(Self {
+            particles: particles.then(Default::default),
             fog: Vec::new(),
             volume: volume.then_some([0.025, 0.35, 80.]),
             lens: dof.then_some([10., 0.2]),
@@ -910,6 +969,10 @@ impl SceneRenderer {
         })
     }
     pub fn update(&mut self, backend: &mut dyn RendererBackend, scene: &Scene) -> EngineResult<()> {
+        if let Some(state) = &mut self.particles {
+            state.emitters.clear();
+            state.dt = 0.;
+        }
         self.update_frame(backend, scene, &scene.camera, &[], &[], &[])
     }
     pub fn update_components(
@@ -917,7 +980,24 @@ impl SceneRenderer {
         backend: &mut dyn RendererBackend,
         components: &mut super::ComponentScene,
     ) -> EngineResult<()> {
+        self.prepare_components(backend, components, 0.)
+    }
+    fn prepare_components(
+        &mut self,
+        backend: &mut dyn RendererBackend,
+        components: &mut super::ComponentScene,
+        dt: f32,
+    ) -> EngineResult<()> {
         components.update_transforms(self.threading.as_ref())?;
+        if let Some(state) = &mut self.particles {
+            state.dt = dt;
+            std::mem::swap(&mut state.emitters, &mut components.emitters);
+            components.emitters.clear();
+        } else if !components.emitters.is_empty() {
+            return Err(EngineError(
+                "Particle emitters require the particle graph".into(),
+            ));
+        }
         self.update_frame(
             backend,
             &components.scene,
@@ -1160,6 +1240,15 @@ impl SceneRenderer {
                 .enumerate()
             {
                 row[19] = self.opacity.get(i).copied().unwrap_or(1.).to_ne_bytes();
+            }
+        }
+        if let Some(state) = &self.particles {
+            words.resize(HEADER + self.capacity * 28, [0; 4]);
+            push(words, [state.dt, state.emitters.len() as f32, 0., 0.]);
+            for emitter in &state.emitters {
+                for &row in emitter {
+                    push(words, row);
+                }
             }
         }
         let submission = backend.statistics().submissions;

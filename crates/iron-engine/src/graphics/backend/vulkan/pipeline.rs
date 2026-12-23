@@ -290,8 +290,21 @@ impl Pipelines {
                 .color_blend_state(&blend)
                 .dynamic_state(&dynamic)
                 .layout(p.layout);
+            let alpha_attachment = [attachments[0]
+                .blend_enable(true)
+                .src_color_blend_factor(vk::BlendFactor::SRC_ALPHA)
+                .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
+                .src_alpha_blend_factor(vk::BlendFactor::ONE)
+                .dst_alpha_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)];
+            let alpha =
+                vk::PipelineColorBlendStateCreateInfo::default().attachments(&alpha_attachment);
+            let scene = if format.alpha {
+                graphics.color_blend_state(&alpha)
+            } else {
+                graphics
+            };
             p.graphics = d
-                .create_graphics_pipelines(vk::PipelineCache::null(), &[graphics], None)
+                .create_graphics_pipelines(vk::PipelineCache::null(), &[scene], None)
                 .map_err(cleanup)?[0];
             let mut custom_vertices = first_vertex..start;
             for (i, (_, vertex, _)) in composite.iter().enumerate() {

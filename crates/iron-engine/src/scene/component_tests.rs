@@ -180,3 +180,68 @@ fn invalid_local_lights_are_rejected() {
         assert!(scene.update_world_transforms().is_err());
     }
 }
+
+#[test]
+fn particle_emitters_follow_enabled_parents_and_validate_parameters() {
+    let mut scene = ComponentScene::new();
+    let parent = scene.create_entity("Root");
+    let child = scene.create_entity("Jet");
+    scene.set_parent(child, Some(parent)).unwrap();
+    scene
+        .set_transform(
+            parent,
+            Transform::new(
+                Vector3::Y,
+                Quaternion::from_rotation_z(std::f32::consts::FRAC_PI_2),
+                Vector3::ONE,
+            ),
+        )
+        .unwrap();
+    let emitter = ParticleEmitter {
+        rate: 10.,
+        lifetime: 2.,
+        velocity: Vector3::X,
+        spread: 0.,
+        acceleration: -Vector3::Y,
+        radius: 0.1,
+        color: [1.; 4],
+    };
+    scene
+        .entity_mut(child)
+        .unwrap()
+        .set_particle_emitter(emitter);
+    scene.update_transforms(None).unwrap();
+    let packed = scene.emitters[0];
+    assert_eq!(packed[0], [0., 1., 0., 10.]);
+    assert!((packed[1][1] - 1.).abs() < 1e-5);
+    scene.entity_mut(parent).unwrap().set_enabled(false);
+    scene.update_transforms(None).unwrap();
+    assert!(scene.emitters.is_empty());
+    scene.entity_mut(parent).unwrap().set_enabled(true);
+    for invalid in [
+        ParticleEmitter {
+            lifetime: 0.,
+            ..emitter
+        },
+        ParticleEmitter {
+            rate: f32::NAN,
+            ..emitter
+        },
+        ParticleEmitter {
+            color: [2.; 4],
+            ..emitter
+        },
+    ] {
+        scene
+            .entity_mut(child)
+            .unwrap()
+            .set_particle_emitter(invalid);
+        assert!(scene.update_transforms(None).is_err());
+    }
+    scene.entity_mut(child).unwrap().remove_particle_emitter();
+    for _ in 0..=MAX_PARTICLE_EMITTERS {
+        let id = scene.create_entity("Jet");
+        scene.entity_mut(id).unwrap().set_particle_emitter(emitter);
+    }
+    assert!(scene.update_transforms(None).is_err());
+}

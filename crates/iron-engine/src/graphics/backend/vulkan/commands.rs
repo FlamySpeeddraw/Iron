@@ -506,6 +506,17 @@ impl Commands {
                                 ),
                             }
                         }
+                        if i == scene
+                            && let Some(offset) = program.plan.alpha_indirect()
+                        {
+                            d.cmd_draw_indirect(
+                                cmd,
+                                resources.storage.buffer,
+                                offset as u64,
+                                1,
+                                16,
+                            );
+                        }
                         d.cmd_end_rendering(cmd);
                     }
                     RenderPassKind::Transfer => {

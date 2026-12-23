@@ -13,6 +13,7 @@ pub struct ComponentScene {
     pub(super) model_ids: Vec<EntityId>,
     pub(super) models: Vec<(ModelComponent, Matrix4)>,
     pub(super) view: Option<crate::Camera>,
+    pub(super) emitters: Vec<super::particles::PackedEmitter>,
     pub(super) lights: Vec<super::LightComponent>,
 }
 
@@ -34,6 +35,7 @@ impl ComponentScene {
             model_ids: Vec::new(),
             models: Vec::new(),
             view: None,
+            emitters: Vec::new(),
             lights: Vec::new(),
         }
     }
@@ -144,6 +146,7 @@ impl ComponentScene {
         self.model_ids.clear();
         self.view = None;
         self.lights.clear();
+        self.emitters.clear();
         self.stack.extend(
             self.entities
                 .values()
@@ -180,6 +183,12 @@ impl ComponentScene {
                         return Err(EngineError("Invalid camera pose".into()));
                     }
                     self.view = Some(camera);
+                }
+                if let Some(emitter) = e.particle_emitter() {
+                    if self.emitters.len() >= super::MAX_PARTICLE_EMITTERS {
+                        return Err(EngineError("Too many active particle emitters".into()));
+                    }
+                    self.emitters.push(emitter.encode(id, world)?);
                 }
                 if let Some(light) = e.light() {
                     if self.lights.len() == super::lighting::MAX_LIGHTS {

@@ -30,10 +30,11 @@ pub use assets::*;
 pub use scene::{
     AnimatedInstances, CASCADE_COUNT, CameraComponent, CascadeConfig, ComponentScene, Decal,
     DecalShape, DrawMode, Entity, EntityId, FogShape, FogVolume, Instance, LightComponent,
-    LodChain, LodLevel, LodMetric, MAX_DECALS, MAX_FOG_VOLUMES, Material, Mesh, ModelComponent,
-    SHADOW_RESOLUTION, Scene, ScenePreparationStats, SceneRenderer, SceneThreading,
-    SceneThreadingConfig, ShadowCascade, SpatialIndex, SpatialObject, SpatialPartition,
-    SpatialStats, TransformComponent, Vertex, shadow_cascades,
+    LodChain, LodLevel, LodMetric, MAX_DECALS, MAX_FOG_VOLUMES, MAX_PARTICLE_EMITTERS,
+    MAX_PARTICLES, Material, Mesh, ModelComponent, ParticleEmitter, SHADOW_RESOLUTION, Scene,
+    ScenePreparationStats, SceneRenderer, SceneThreading, SceneThreadingConfig, ShadowCascade,
+    SpatialIndex, SpatialObject, SpatialPartition, SpatialStats, TransformComponent, Vertex,
+    shadow_cascades,
 };
 
 pub use backend::BackendError as EngineError;

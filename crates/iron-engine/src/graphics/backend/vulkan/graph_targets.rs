@@ -6,6 +6,7 @@ use std::rc::Rc;
 #[derive(PartialEq)]
 pub(super) struct GraphFormats {
     pub graphics: Vec<vk::Format>,
+    pub alpha: bool,
     pub initial_compute: usize,
     pub geometry: Vec<bool>,
 }
@@ -20,6 +21,7 @@ impl GraphFormats {
         graphics.push(display);
         Ok(Self {
             graphics,
+            alpha: plan.alpha_indirect().is_some(),
             initial_compute: plan.scene_index(),
             geometry: plan
                 .passes()
@@ -56,6 +58,7 @@ fn allocate(
     target: &FrameTarget,
     screen: vk::Extent2D,
     history: bool,
+    alpha: bool,
 ) -> BackendResult<Attachment> {
     use vk::{FormatFeatureFlags as F, ImageUsageFlags as U};
     let (width, height) = target
@@ -66,6 +69,9 @@ fn allocate(
     let format = format(target.format)?;
     let mut features = F::SAMPLED_IMAGE;
     let mut usage = U::SAMPLED;
+    if alpha {
+        features |= F::COLOR_ATTACHMENT_BLEND;
+    }
     if target.writer.is_graphics() {
         usage |= U::COLOR_ATTACHMENT;
         features |= F::COLOR_ATTACHMENT;
@@ -170,7 +176,13 @@ impl GraphTargets {
         for (i, target) in plan.targets().iter().enumerate() {
             let slot = plan.target_slot(i).unwrap();
             let color = if slot == i {
-                Rc::new(allocate(device.clone(), target, screen, false)?)
+                Rc::new(allocate(
+                    device.clone(),
+                    target,
+                    screen,
+                    false,
+                    i == 0 && plan.alpha_indirect().is_some(),
+                )?)
             } else {
                 colors[slot].clone()
             };
@@ -179,7 +191,7 @@ impl GraphTargets {
         let history = if let Some(i) = plan.history_target() {
             Some((
                 i,
-                allocate(device.clone(), &plan.targets()[i], screen, true)?,
+                allocate(device.clone(), &plan.targets()[i], screen, true, false)?,
             ))
         } else {
             None

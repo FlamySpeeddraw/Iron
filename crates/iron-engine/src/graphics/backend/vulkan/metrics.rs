@@ -83,8 +83,16 @@ impl VulkanBackend {
         }
         self.metrics.transfer_pending = false;
         if let Some(mut snapshot) = self.metrics.pending.take() {
-            if let Some(super::super::Draw::Indirect { offset }) = self.metrics.pending_draw.take()
-            {
+            let extra = self
+                .program
+                .as_ref()
+                .or(self.retired.as_ref())
+                .and_then(|program| program.plan.alpha_indirect());
+            let indirect = match self.metrics.pending_draw.take() {
+                Some(super::super::Draw::Indirect { offset }) => Some(offset),
+                _ => None,
+            };
+            for offset in indirect.into_iter().chain(extra) {
                 let storage = &self
                     .program
                     .as_ref()
