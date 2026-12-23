@@ -1093,7 +1093,7 @@ mod shadows {
             box_mesh([1.48, 0.27, 1.48])?,
         ];
         let mut scene = courtyard()?;
-        let mut renderer = SceneRenderer::from_meshes(
+        let mut renderer = SceneRenderer::deferred(
             gpu,
             &meshes.each_ref(),
             scene.instances.len(),
@@ -1149,7 +1149,8 @@ mod shadows {
             }
             frames += 1;
             if verify {
-                return check(gpu, &mut renderer, &mut scene, config);
+                check(gpu, &mut renderer, &mut scene, config)?;
+                return compare_paths(gpu, &meshes.each_ref());
             }
             let elapsed = report.elapsed().as_secs_f32();
             if elapsed >= 1. {
@@ -1176,6 +1177,52 @@ mod shadows {
             }
         }
         gpu.release()
+    }
+
+    fn compare_paths(gpu: &mut VulkanBackend, meshes: &[&Mesh]) -> EngineResult<()> {
+        let mut scene = courtyard()?;
+        view().camera(&mut scene);
+        scene.shadows = false;
+        scene.instances.truncate(2);
+        scene.instances[0].position = [0., 0., 0.];
+        scene.instances[1].position = [0., 1., 3.];
+        scene.instances[1].mesh = 1;
+        scene.instances[1].material = Material {
+            albedo: [0.9, 0.12, 0.04],
+            metallic: 0.8,
+            roughness: 0.25,
+            emission: 0.4,
+        };
+        let mut reference = None;
+        for mode in [DrawMode::Direct, DrawMode::Indirect, DrawMode::GpuDriven] {
+            for deferred in [false, true] {
+                let mut renderer = if deferred {
+                    SceneRenderer::deferred(gpu, meshes, 2, mode, None)?
+                } else {
+                    SceneRenderer::from_meshes(gpu, meshes, 2, mode, None)?
+                };
+                let front = sample(gpu, &mut renderer, &scene)?;
+                scene.instances.reverse();
+                assert_eq!(front, sample(gpu, &mut renderer, &scene)?);
+                scene.instances.reverse();
+                let object = scene.instances.pop().unwrap();
+                let back = sample(gpu, &mut renderer, &scene)?;
+                scene.instances.push(object);
+                assert_ne!(front, back);
+                let pixels = [front, back];
+                let expected = reference.get_or_insert(pixels);
+                assert!(
+                    pixels
+                        .iter()
+                        .flatten()
+                        .zip(expected.iter().flatten())
+                        .all(|(a, b)| a.abs_diff(*b) <= 1),
+                    "{mode:?} deferred={deferred} {pixels:?} vs {expected:?}"
+                );
+                gpu.release()?;
+            }
+        }
+        Ok(())
     }
 
     fn sample(

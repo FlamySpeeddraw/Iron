@@ -126,7 +126,7 @@ fn graph_orders_storage_update_before_hdr_draw() {
         shader: program.compute,
         workgroups: [1; 3],
     }];
-    let graph = program.build_graph(&stages, true, false).unwrap();
+    let graph = program.build_graph(&stages, true, false, false).unwrap();
     let storage = graph.find_resource("Storage").unwrap();
     let plan = FramePlan::from_graph(&program, graph).unwrap();
     assert_eq!(plan.scene_index(), 2);
@@ -135,4 +135,14 @@ fn graph_orders_storage_update_before_hdr_draw() {
     assert_eq!(pass.access_count(), 1);
     assert!(pass.reads_resource(storage) && pass.writes_resource(storage));
     assert!(plan.descriptor(2).unwrap().reads_resource(storage));
+
+    let graph = program.build_graph(&stages, true, false, true).unwrap();
+    let buffer = graph.find_resource("GBuffer").unwrap();
+    let plan = FramePlan::from_graph(&program, graph).unwrap();
+    assert_eq!(plan.pass_name(2), Some("Geometry"));
+    assert_eq!(plan.pass_name(3), Some("Lighting"));
+    assert_eq!(plan.pass_name(4), Some("Composite"));
+    assert!(plan.descriptor(2).unwrap().writes_resource(buffer));
+    assert!(plan.descriptor(3).unwrap().reads_resource(buffer));
+    assert_eq!(plan.intermediate_inputs(), &[[0, 0], [1, 1]]);
 }

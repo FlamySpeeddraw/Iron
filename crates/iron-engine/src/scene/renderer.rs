@@ -133,7 +133,16 @@ impl SceneRenderer {
         mode: DrawMode,
         environment: Option<&crate::EnvironmentMap>,
     ) -> EngineResult<Self> {
-        Self::build(backend, meshes, capacity, mode, environment, None)
+        Self::build(backend, meshes, capacity, mode, environment, None, false)
+    }
+    pub fn deferred(
+        backend: &mut dyn RendererBackend,
+        meshes: &[&Mesh],
+        capacity: usize,
+        mode: DrawMode,
+        environment: Option<&crate::EnvironmentMap>,
+    ) -> EngineResult<Self> {
+        Self::build(backend, meshes, capacity, mode, environment, None, true)
     }
 
     fn build(
@@ -143,6 +152,7 @@ impl SceneRenderer {
         mode: DrawMode,
         environment: Option<&crate::EnvironmentMap>,
         animation: Option<&str>,
+        deferred: bool,
     ) -> EngineResult<Self> {
         let count = meshes
             .iter()
@@ -188,12 +198,44 @@ impl SceneRenderer {
         let shared = include_str!("shared.wgsl");
         let read = include_str!("read.wgsl");
         let storage = include_str!("storage.wgsl");
-        let vertex = [constants.as_str(), read, shared, include_str!("mesh.wgsl")].concat();
-        let fragment = [constants.as_str(), read, shared, include_str!("pbr.wgsl")].concat();
+        if deferred && (capacity > 1 << 24 || count / 3 > 1 << 24) {
+            return Err(EngineError("G-buffer index exceeds float precision".into()));
+        }
+        let vertex = [
+            constants.as_str(),
+            read,
+            shared,
+            if deferred {
+                include_str!("geometry.wgsl")
+            } else {
+                include_str!("mesh.wgsl")
+            },
+        ]
+        .concat();
+        let sky = include_str!("sky.wgsl");
+        let pbr = [
+            constants.as_str(),
+            read,
+            shared,
+            sky,
+            include_str!("pbr.wgsl"),
+            if deferred {
+                include_str!("lighting.wgsl")
+            } else {
+                include_str!("forward.wgsl")
+            },
+        ]
+        .concat();
+        let fragment = if deferred {
+            include_str!("gbuffer.wgsl")
+        } else {
+            &pbr
+        };
         let compute = [
             constants.as_str(),
             storage,
             shared,
+            sky,
             include_str!("environment.wgsl"),
             include_str!("cull.wgsl"),
             animation.unwrap_or_default(),
@@ -207,7 +249,7 @@ impl SceneRenderer {
         let program = FrameProgram {
             compute: &compute,
             vertex: &vertex,
-            fragment: &fragment,
+            fragment,
             image_size: [128, 64],
             buffer_bytes: size as usize * 4,
             workgroups: [(capacity as u32).max(8192).div_ceil(64), 1, 1],
@@ -228,15 +270,22 @@ impl SceneRenderer {
                 shader: &shader,
                 workgroups: [(jobs as u32).div_ceil(64), 1, 1],
             }];
-            let graph = program.build_graph(&stages, true, false)?;
+            let graph = program.build_graph(&stages, true, false, deferred)?;
+            let passes = [
+                GraphicsStage {
+                    name: "Lighting",
+                    fragment: &pbr,
+                },
+                GraphicsStage {
+                    name: "Composite",
+                    fragment: composite,
+                },
+            ];
             backend.prepare_render_graph(
                 &program,
                 graph,
                 &stages,
-                &[GraphicsStage {
-                    name: "Composite",
-                    fragment: composite,
-                }],
+                &passes[usize::from(!deferred)..],
             )?;
         }
         let resources = backend

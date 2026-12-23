@@ -32,6 +32,7 @@ impl AnimatedInstances {
             DrawMode::GpuDriven,
             None,
             Some(animation),
+            false,
         )?;
         renderer.update(backend, scene)?;
         Ok(Self {

@@ -367,7 +367,7 @@ impl<'a> FrameProgram<'a> {
         additional: &[ComputeStage<'_>],
         hdr: bool,
     ) -> BackendResult<RenderGraph> {
-        self.build_graph(additional, hdr, true)
+        self.build_graph(additional, hdr, true, false)
     }
 
     pub(crate) fn build_graph(
@@ -375,6 +375,7 @@ impl<'a> FrameProgram<'a> {
         additional: &[ComputeStage<'_>],
         hdr: bool,
         write_image: bool,
+        deferred: bool,
     ) -> BackendResult<RenderGraph> {
         self.validate()?;
         let desc = self;
@@ -420,12 +421,28 @@ impl<'a> FrameProgram<'a> {
         }
         if hdr {
             let target = graph.add_resource("HDR", hdr_descriptor())?;
-            graph.add_pass(
-                RenderPassDescriptor::graphics("Scene")
-                    .read(texture)
-                    .read(buffer)
-                    .write(target),
-            )?;
+            let scene = RenderPassDescriptor::graphics(if deferred { "Geometry" } else { "Scene" })
+                .read(texture)
+                .read(buffer);
+            if deferred {
+                let gbuffer = graph.add_resource(
+                    "GBuffer",
+                    RenderResourceDescriptor::render_target(
+                        RenderResourceSize::FullResolution,
+                        TextureFormat::Rgba32F,
+                        true,
+                    ),
+                )?;
+                graph.add_pass(scene.write(gbuffer))?;
+                graph.add_pass(
+                    RenderPassDescriptor::graphics("Lighting")
+                        .read(gbuffer)
+                        .read(buffer)
+                        .write(target),
+                )?;
+            } else {
+                graph.add_pass(scene.write(target))?;
+            }
             graph.add_pass(
                 RenderPassDescriptor::graphics("Composite")
                     .read(target)

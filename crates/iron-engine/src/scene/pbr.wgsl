@@ -1,4 +1,3 @@
-@group(0) @binding(2) var environment:texture_2d<f32>;
 fn sample_env(d:vec3<f32>)->vec3<f32>{
  let uv=vec2<f32>(atan2(d.z,d.x)*0.159155+0.5,d.y*0.5+0.5);
  let start=frame.config.y*7u+bitcast<u32>(frame.settings.z)*2u;
@@ -6,7 +5,7 @@ fn sample_env(d:vec3<f32>)->vec3<f32>{
   let coord=vec2<u32>(clamp(vec2<f32>(uv.x,acos(clamp(d.y,-1.0,1.0))/3.141593)*vec2<f32>(128,64),vec2<f32>(0),vec2<f32>(127,63)));
   return frame.data[start+coord.y*128u+coord.x].rgb;
  }
- return textureLoad(environment,vec2<i32>(uv*vec2<f32>(127,63)),0).rgb;
+ return sky_sample(vec2<i32>(uv*vec2<f32>(127,63)));
 }
 fn cascade_visibility(level:u32,p:vec3<f32>,n:vec3<f32>)->f32{
  let s=light_space(p+n*frame.cascade_texel[level]*frame.cascade_view.w,level);
@@ -40,8 +39,7 @@ fn visibility(p:vec3<f32>,n:vec3<f32>)->f32{
  return 1.0;
 }
 fn smith(x:f32,k:f32)->f32{return x/(x*(1.0-k)+k);}
-@fragment
-fn main(@location(0) p:vec3<f32>,@location(1) normal:vec3<f32>,@location(2) @interpolate(flat) i:u32)->@location(0) vec4<f32>{
+fn shade(p:vec3<f32>,normal:vec3<f32>,i:u32)->vec4<f32>{
  let n=normalize(normal);
  let v=normalize(frame.camera.xyz-p);
  let base=frame.data[6u*i+1u];
