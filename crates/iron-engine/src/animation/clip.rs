@@ -50,29 +50,51 @@ impl BoneTrack {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrackChannel {
+    Transform,
+    Translation,
+    Rotation,
+    Scale,
+}
 #[derive(Debug)]
 pub struct AnimationClip {
     skeleton: Skeleton,
     duration: f32,
     tracks: Vec<BoneTrack>,
+    channels: Vec<TrackChannel>,
 }
 impl AnimationClip {
-    pub fn new(
+    pub fn new(skeleton: &Skeleton, duration: f32, tracks: Vec<BoneTrack>) -> EngineResult<Self> {
+        Self::from_channels(
+            skeleton,
+            duration,
+            tracks.into_iter().map(|t| (t, TrackChannel::Transform)),
+        )
+    }
+    pub fn from_channels(
         skeleton: &Skeleton,
         duration: f32,
-        mut tracks: Vec<BoneTrack>,
+        tracks: impl IntoIterator<Item = (BoneTrack, TrackChannel)>,
     ) -> EngineResult<Self> {
+        let (mut tracks, channels): (Vec<_>, Vec<_>) = tracks.into_iter().unzip();
         if !duration.is_finite() || duration <= 0. || tracks.is_empty() {
             return Err(EngineError(
                 "Expected positive clip duration and animation tracks".into(),
             ));
         }
-        let mut used = vec![false; skeleton.bones().len()];
-        for track in &mut tracks {
-            if track.bone >= used.len() || used[track.bone] || track.keys.is_empty() {
+        let mut used = vec![0u8; skeleton.bones().len()];
+        for (track, channel) in tracks.iter_mut().zip(&channels) {
+            let mask = match channel {
+                TrackChannel::Transform => 7,
+                TrackChannel::Translation => 1,
+                TrackChannel::Rotation => 2,
+                TrackChannel::Scale => 4,
+            };
+            if track.bone >= used.len() || used[track.bone] & mask != 0 || track.keys.is_empty() {
                 return Err(EngineError("Invalid or duplicate bone track".into()));
             }
-            used[track.bone] = true;
+            used[track.bone] |= mask;
             let mut last = None;
             for key in &mut track.keys {
                 if !(0.0..=duration).contains(&key.time) || last.is_some_and(|t| key.time <= t) {
@@ -88,6 +110,7 @@ impl AnimationClip {
             skeleton: skeleton.clone(),
             duration,
             tracks,
+            channels,
         })
     }
     pub fn duration(&self) -> f32 {
@@ -95,6 +118,9 @@ impl AnimationClip {
     }
     pub fn skeleton(&self) -> &Skeleton {
         &self.skeleton
+    }
+    pub fn channels(&self) -> &[TrackChannel] {
+        &self.channels
     }
     pub fn tracks(&self) -> &[BoneTrack] {
         &self.tracks
@@ -126,8 +152,15 @@ impl AnimationClip {
         for (local, bone) in locals.iter_mut().zip(self.skeleton.bones()) {
             *local = bone.bind_local;
         }
-        for track in &self.tracks {
-            locals[track.bone] = track.at(t)?;
+        for (track, channel) in self.tracks.iter().zip(&self.channels) {
+            let value = track.at(t)?;
+            let local = &mut locals[track.bone];
+            match channel {
+                TrackChannel::Transform => *local = value,
+                TrackChannel::Translation => local.position = value.position,
+                TrackChannel::Rotation => local.rotation = value.rotation,
+                TrackChannel::Scale => local.scale = value.scale,
+            }
         }
         Ok(())
     }

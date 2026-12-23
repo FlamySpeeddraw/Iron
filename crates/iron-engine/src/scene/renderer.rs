@@ -653,8 +653,8 @@ impl SceneRenderer {
             meshes
                 .iter()
                 .filter_map(|m| m.skin.as_ref())
-                .try_fold(0u64, |rows, (rig, _)| {
-                    rows.checked_add(rig.bones().len() as u64 * 4)
+                .try_fold(0u64, |rows, skin| {
+                    rows.checked_add(skin.len() as u64 * 4)
                         .filter(|&n| n <= u32::MAX as u64)
                         .ok_or_else(|| EngineError("Skin palette address overflow".into()))
                 })?;
@@ -714,7 +714,14 @@ impl SceneRenderer {
             (palette_start + skin_rows) as usize,
             morph_rows as usize,
         );
-        let skinning = skinning::Skinning::new(meshes, palette_start as usize)?;
+        let mut skinning = skinning::Skinning::new(meshes, palette_start as usize)?;
+        for (i, m) in meshes.iter().enumerate() {
+            if let Some(skin) = &m.skin
+                && skin.palette.is_some()
+            {
+                ranges[i][2] = skinning.initialize(i, &skin.skeleton)?;
+            }
+        }
         let data_count = (scene_size - HEADER as u64) / 4;
         let fog_count = super::MAX_FOG_VOLUMES;
         let decal_count = super::MAX_DECALS;

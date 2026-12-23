@@ -6,6 +6,7 @@ struct Binding {
     skeleton: Skeleton,
     radius: f32,
     first: usize,
+    palette: Option<super::super::mesh::JointPalette>,
 }
 #[derive(Default)]
 pub(super) struct Skinning {
@@ -22,7 +23,7 @@ impl Skinning {
             ..Default::default()
         };
         for (mesh, m) in meshes.iter().enumerate() {
-            if let Some((skeleton, _)) = &m.skin {
+            if let Some(skin) = &m.skin {
                 if m.occluder {
                     return Err(EngineError(
                         "Skinned meshes cannot be static occluders".into(),
@@ -30,14 +31,14 @@ impl Skinning {
                 }
                 state.bindings.push(Binding {
                     mesh,
-                    skeleton: skeleton.clone(),
+                    skeleton: skin.skeleton.clone(),
+                    palette: skin.palette.clone(),
                     radius: m.radius,
                     first: state.matrices.len(),
                 });
-                state.matrices.resize(
-                    state.matrices.len() + skeleton.bones().len(),
-                    Matrix4::IDENTITY,
-                );
+                state
+                    .matrices
+                    .resize(state.matrices.len() + skin.len(), Matrix4::IDENTITY);
             }
         }
         Ok(state)
@@ -60,29 +61,41 @@ impl Skinning {
     pub fn influences(&self, meshes: &[&Mesh], words: &mut Vec<[u8; 4]>) {
         for b in &self.bindings {
             let base = (self.start + b.first * 4) as u32;
-            for v in &meshes[b.mesh].skin.as_ref().unwrap().1 {
+            for v in &meshes[b.mesh].skin.as_ref().unwrap().weights {
                 words.extend(v.joints.map(|j| (base + j * 4).to_ne_bytes()));
                 push(words, v.weights);
             }
         }
     }
     fn update(&mut self, mesh: usize, pose: &SkeletonPose) -> EngineResult<f32> {
+        self.write(mesh, pose.skeleton(), pose.global_matrices())
+    }
+    pub fn initialize(&mut self, mesh: usize, skeleton: &Skeleton) -> EngineResult<f32> {
+        self.write(mesh, skeleton, skeleton.bind_matrices())
+    }
+    fn write(
+        &mut self,
+        mesh: usize,
+        skeleton: &Skeleton,
+        globals: &[Matrix4],
+    ) -> EngineResult<f32> {
         let b = self
             .bindings
             .iter()
             .find(|b| b.mesh == mesh)
             .ok_or_else(|| EngineError("Expected a skinned mesh".into()))?;
-        if !b.skeleton.same_rig(pose.skeleton()) {
+        if !b.skeleton.same_rig(skeleton) {
             return Err(EngineError("Incompatible mesh skeleton".into()));
         }
         self.scratch.clear();
         let mut radius = b.radius;
-        for (&global, &inverse) in pose
-            .global_matrices()
-            .iter()
-            .zip(b.skeleton.inverse_bind_matrices())
-        {
-            let m = global * inverse;
+        let count = b.palette.as_ref().map_or(globals.len(), |p| p.len());
+        for i in 0..count {
+            let (node, inverse) = b
+                .palette
+                .as_ref()
+                .map_or_else(|| (i, b.skeleton.inverse_bind_matrices()[i]), |p| p[i]);
+            let m = globals[node] * inverse;
             let stretch =
                 (m.x_axis.length_squared() + m.y_axis.length_squared() + m.z_axis.length_squared())
                     .sqrt();

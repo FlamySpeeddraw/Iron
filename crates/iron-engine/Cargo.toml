@@ -8,6 +8,9 @@ name = "engine"
 path = "src/lib.rs"
 
 [dependencies]
+gltf = { version = "1.4", default-features = false, features = ["utils", "names"], optional = true }
+base64 = { version = "0.22", optional = true }
+
 glfw = { version = "0.63.0", optional = true }
 iron-math = { path = "../iron-math" }
 image = { optional = true, version = "0.25", default-features = false, features = ["png", "jpeg", "hdr"] }
@@ -21,7 +24,7 @@ module_inception = "allow"
 
 [features]
 default = ["vulkan"]
-vulkan = ["dep:ash", "dep:naga", "dep:glfw", "glfw/vulkan", "dep:image", "dep:tobj", "dep:glslang"]
+vulkan = ["dep:ash", "dep:naga", "dep:glfw", "glfw/vulkan", "dep:image", "dep:tobj", "dep:glslang", "dep:gltf", "dep:base64"]
 
 [[example]]
 name = "sandbox"

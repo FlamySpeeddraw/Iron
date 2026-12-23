@@ -1,4 +1,4 @@
-use super::{AssetStatistics, EnvironmentMap};
+use super::{AssetStatistics, EnvironmentMap, ImportedModel, TextureAsset};
 use crate::{EngineError, EngineResult, Mesh};
 use std::{
     collections::HashMap,
@@ -9,6 +9,8 @@ use std::{
 #[derive(Default)]
 pub struct AssetManager {
     models: HashMap<PathBuf, Weak<Mesh>>,
+    imported: HashMap<PathBuf, Weak<ImportedModel>>,
+    textures: HashMap<PathBuf, Weak<TextureAsset>>,
     maps: HashMap<PathBuf, Weak<EnvironmentMap>>,
 }
 
@@ -29,6 +31,14 @@ fn load<T>(
 }
 
 impl AssetManager {
+    pub fn load_model(&mut self, path: impl AsRef<Path>) -> EngineResult<Arc<ImportedModel>> {
+        load(&mut self.imported, path.as_ref(), |p| {
+            ImportedModel::load(p)
+        })
+    }
+    pub fn load_texture(&mut self, path: impl AsRef<Path>) -> EngineResult<Arc<TextureAsset>> {
+        load(&mut self.textures, path.as_ref(), |p| TextureAsset::load(p))
+    }
     pub fn load_obj(&mut self, path: impl AsRef<Path>) -> EngineResult<Arc<Mesh>> {
         load(&mut self.models, path.as_ref(), |p| Mesh::load_obj(p))
     }
@@ -40,18 +50,40 @@ impl AssetManager {
     }
     pub fn prune(&mut self) {
         self.models.retain(|_, a| a.strong_count() > 0);
+        self.imported.retain(|_, a| a.strong_count() > 0);
+        self.textures.retain(|_, a| a.strong_count() > 0);
         self.maps.retain(|_, a| a.strong_count() > 0);
     }
     pub fn statistics(&self) -> AssetStatistics {
         AssetStatistics {
             models: self
-                .models
+                .imported
                 .values()
                 .filter(|v| v.strong_count() > 0)
-                .count(),
-            model_references: self.models.values().map(Weak::strong_count).sum(),
-            textures: self.maps.values().filter(|v| v.strong_count() > 0).count(),
-            texture_references: self.maps.values().map(Weak::strong_count).sum(),
+                .count()
+                + self
+                    .models
+                    .values()
+                    .filter(|v| v.strong_count() > 0)
+                    .count(),
+            model_references: self
+                .imported
+                .values()
+                .map(Weak::strong_count)
+                .sum::<usize>()
+                + self.models.values().map(Weak::strong_count).sum::<usize>(),
+            textures: self
+                .textures
+                .values()
+                .filter(|v| v.strong_count() > 0)
+                .count()
+                + self.maps.values().filter(|v| v.strong_count() > 0).count(),
+            texture_references: self
+                .textures
+                .values()
+                .map(Weak::strong_count)
+                .sum::<usize>()
+                + self.maps.values().map(Weak::strong_count).sum::<usize>(),
             ..Default::default()
         }
     }

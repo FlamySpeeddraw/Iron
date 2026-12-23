@@ -3,7 +3,7 @@
 pub mod animation;
 pub use animation::{
     AnimationClip, AnimationLayer, AnimationPlayer, AnimationState, BlendTree, Bone, BoneTrack,
-    Interpolation, Keyframe, PlaybackMode, Skeleton, SkeletonPose,
+    Interpolation, Keyframe, PlaybackMode, Skeleton, SkeletonPose, TrackChannel,
 };
 
 #[cfg(feature = "vulkan")]

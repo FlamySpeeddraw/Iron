@@ -10,10 +10,23 @@ pub struct VertexWeights {
     pub weights: [f32; 4],
 }
 
+pub(crate) type JointPalette = std::sync::Arc<[(usize, crate::Matrix4)]>;
+pub(super) struct MeshSkin {
+    pub skeleton: crate::Skeleton,
+    pub weights: Vec<VertexWeights>,
+    pub palette: Option<JointPalette>,
+}
+impl MeshSkin {
+    pub fn len(&self) -> usize {
+        self.palette
+            .as_ref()
+            .map_or_else(|| self.skeleton.bones().len(), |p| p.len())
+    }
+}
 pub struct Mesh {
     indices: Vec<u32>,
     pub(super) morphs: Vec<super::MorphTarget>,
-    pub(super) skin: Option<(crate::Skeleton, Vec<VertexWeights>)>,
+    pub(super) skin: Option<MeshSkin>,
     pub(super) occluder: bool,
     pub(super) vertices: Vec<Vertex>,
     pub(super) radius: f32,
@@ -64,6 +77,16 @@ impl Mesh {
     pub fn new(vertices: Vec<Vertex>) -> EngineResult<Self> {
         Self::build(vertices, Vec::new())
     }
+    pub fn from_indexed_vertices(vertices: Vec<Vertex>, indices: Vec<u32>) -> EngineResult<Self> {
+        if indices.is_empty()
+            || indices.len() > u32::MAX as usize
+            || !indices.len().is_multiple_of(3)
+            || indices.iter().any(|&i| i as usize >= vertices.len())
+        {
+            return Err(EngineError("Invalid triangle indices".into()));
+        }
+        Self::build(vertices, indices)
+    }
     fn build(vertices: Vec<Vertex>, indices: Vec<u32>) -> EngineResult<Self> {
         if vertices.is_empty()
             || (indices.is_empty() && !vertices.len().is_multiple_of(3))
@@ -96,10 +119,28 @@ impl Mesh {
         &self.vertices
     }
     pub fn with_skin(
+        self,
+        skeleton: &crate::Skeleton,
+        influences: Vec<VertexWeights>,
+    ) -> EngineResult<Self> {
+        self.with_palette(skeleton, influences, None)
+    }
+    pub(crate) fn with_palette(
         mut self,
         skeleton: &crate::Skeleton,
         mut influences: Vec<VertexWeights>,
+        palette: Option<JointPalette>,
     ) -> EngineResult<Self> {
+        let count = palette
+            .as_ref()
+            .map_or_else(|| skeleton.bones().len(), |p| p.len());
+        if palette.as_ref().is_some_and(|p| {
+            p.iter().any(|(i, m)| {
+                *i >= skeleton.bones().len() || !m.is_affine() || m.try_inverse().is_none()
+            })
+        }) {
+            return Err(EngineError("Invalid joint palette".into()));
+        }
         if influences.len() != self.vertices.len() {
             return Err(EngineError("Expected one weight set per vertex".into()));
         }
@@ -108,15 +149,17 @@ impl Mesh {
             if !sum.is_normal()
                 || sum <= 0.
                 || v.weights.iter().any(|&w| w < 0.)
-                || v.joints
-                    .iter()
-                    .any(|&j| j as usize >= skeleton.bones().len())
+                || v.joints.iter().any(|&j| j as usize >= count)
             {
                 return Err(EngineError("Invalid skin weights or joint indices".into()));
             }
             v.weights = v.weights.map(|w| w / sum);
         }
-        self.skin = Some((skeleton.clone(), influences));
+        self.skin = Some(MeshSkin {
+            skeleton: skeleton.clone(),
+            weights: influences,
+            palette,
+        });
         Ok(self)
     }
     pub fn with_occluder(mut self, enabled: bool) -> Self {

@@ -146,6 +146,9 @@ fn submitted(gpu: &VulkanBackend) -> u64 {
 
 #[path = "sandbox/geometry.rs"]
 mod geometry;
+#[cfg(test)]
+#[path = "sandbox/importing.rs"]
+mod importing;
 #[path = "sandbox/optimization.rs"]
 mod optimization;
 #[path = "sandbox/particles.rs"]
@@ -422,6 +425,7 @@ mod tests {
         terrain::run(&mut gpu, true)?;
         tessellation::run(&mut gpu, true)?;
         optimization::run(&mut gpu, true)?;
+        importing::check(&mut gpu)?;
         particles::check(&mut gpu)?;
         shadows::run(&mut gpu, true)?;
         occlusion::run(&mut gpu, true)?;
