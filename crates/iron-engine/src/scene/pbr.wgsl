@@ -39,7 +39,7 @@ fn visibility(p:vec3<f32>,n:vec3<f32>)->f32{
  return 1.0;
 }
 fn smith(x:f32,k:f32)->f32{return x/(x*(1.0-k)+k);}
-fn shade(p:vec3<f32>,normal:vec3<f32>,i:u32)->vec4<f32>{
+fn shade(p:vec3<f32>,normal:vec3<f32>,i:u32,pixel:vec2<f32>)->vec4<f32>{
  let n=normalize(normal);
  let v=normalize(frame.camera.xyz-p);
  let base=frame.data[6u*i+1u];
@@ -52,7 +52,12 @@ fn shade(p:vec3<f32>,normal:vec3<f32>,i:u32)->vec4<f32>{
  let view_mask=smith(nv,k);
  var env_f=f0+(1.0-f0)*pow(clamp(1.0-nv,0.0,1.0),5.0);
  var direct=vec3<f32>(0.0);
- for(var j=0u;j<u32(frame.settings.w);j++){
+ var mask=light_mask(pixel);
+ loop{
+  if mask==0u{break;}
+  let j=firstTrailingBit(mask);
+  if j>=u32(frame.settings.w){break;}
+  mask=mask&(mask-1u);
   let offset=4u*j;
   let source=frame.lights[offset];
   let color=frame.lights[offset+1u];

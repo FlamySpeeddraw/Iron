@@ -1193,6 +1193,63 @@ mod shadows {
             roughness: 0.25,
             emission: 0.4,
         };
+        use engine::{LightAttenuation, LightComponent, PointLight};
+        let point = |x| {
+            LightComponent::point(PointLight::new(
+                Vector3::new(x, 2., 5.),
+                Vector3::ONE,
+                4.,
+                LightAttenuation::new(1., 0., 1.),
+            ))
+        };
+        let lights = [
+            LightComponent::directional(Vector3::Y, 1.),
+            point(0.),
+            point(10000.),
+        ];
+        let mut classic = SceneRenderer::from_meshes(gpu, meshes, 2, DrawMode::Direct, None)?;
+        classic.update_lit(gpu, &scene, &lights)?;
+        let expected = gpu.submit_sample()?.unwrap();
+        gpu.release()?;
+        let mut tiled =
+            SceneRenderer::forward_plus(gpu, meshes, 2, DrawMode::GpuDriven, None, 0.01)?;
+        tiled.update_lit(gpu, &scene, &lights)?;
+        let actual = gpu.submit_sample()?.unwrap();
+        assert!(expected.iter().zip(actual).all(|(a, b)| a.abs_diff(b) <= 1));
+        gpu.wait_for_submission()?;
+        let mut bytes = vec![0; gpu.statistics().buffer_bytes];
+        gpu.read_storage(&mut bytes)?;
+        for mask in bytes[bytes.len() - 576 * 4..].as_chunks::<4>().0 {
+            assert_eq!(u32::from_ne_bytes(*mask), 3);
+        }
+        let local = [
+            lights[0],
+            LightComponent::point(PointLight::new(
+                Vector3::new(0., 2., 5.),
+                Vector3::ONE,
+                0.03,
+                LightAttenuation::new(1., 0., 1.),
+            )),
+        ];
+        tiled.update_lit(gpu, &scene, &local)?;
+        gpu.submit_sample()?.unwrap();
+        gpu.wait_for_submission()?;
+        gpu.read_storage(&mut bytes)?;
+        let masks = bytes[bytes.len() - 576 * 4..].as_chunks::<4>().0;
+        assert!(masks.contains(&1u32.to_ne_bytes()) && masks.contains(&3u32.to_ne_bytes()));
+        tiled.set_screen_door_opacity(&[1., 0.5])?;
+        tiled.update_lit(gpu, &scene, &lights)?;
+        let partial = gpu.submit_sample()?.unwrap();
+        tiled.set_screen_door_opacity(&[1., 0.])?;
+        tiled.update_lit(gpu, &scene, &lights)?;
+        let hidden = gpu.submit_sample()?.unwrap();
+        assert_ne!(hidden, actual);
+        assert!(partial == hidden || partial == actual);
+        let object = scene.instances.pop().unwrap();
+        tiled.update_lit(gpu, &scene, &lights)?;
+        assert_eq!(hidden, gpu.submit_sample()?.unwrap());
+        scene.instances.push(object);
+        gpu.release()?;
         let mut reference = None;
         for mode in [DrawMode::Direct, DrawMode::Indirect, DrawMode::GpuDriven] {
             for deferred in [false, true] {

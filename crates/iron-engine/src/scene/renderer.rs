@@ -17,7 +17,14 @@ fn push(words: &mut Vec<[u8; 4]>, values: [f32; 4]) {
 mod animated_instances;
 pub use animated_instances::AnimatedInstances;
 
+enum Path {
+    Forward,
+    Deferred,
+    Tiled(f32),
+}
 pub struct SceneRenderer {
+    threshold: Option<f32>,
+    opacity: Vec<f32>,
     resources: FrameResources,
     mode: DrawMode,
     capacity: usize,
@@ -133,7 +140,15 @@ impl SceneRenderer {
         mode: DrawMode,
         environment: Option<&crate::EnvironmentMap>,
     ) -> EngineResult<Self> {
-        Self::build(backend, meshes, capacity, mode, environment, None, false)
+        Self::build(
+            backend,
+            meshes,
+            capacity,
+            mode,
+            environment,
+            None,
+            Path::Forward,
+        )
     }
     pub fn deferred(
         backend: &mut dyn RendererBackend,
@@ -142,9 +157,66 @@ impl SceneRenderer {
         mode: DrawMode,
         environment: Option<&crate::EnvironmentMap>,
     ) -> EngineResult<Self> {
-        Self::build(backend, meshes, capacity, mode, environment, None, true)
+        Self::build(
+            backend,
+            meshes,
+            capacity,
+            mode,
+            environment,
+            None,
+            Path::Deferred,
+        )
     }
 
+    pub fn forward_plus(
+        backend: &mut dyn RendererBackend,
+        meshes: &[&Mesh],
+        capacity: usize,
+        mode: DrawMode,
+        environment: Option<&crate::EnvironmentMap>,
+        threshold: f32,
+    ) -> EngineResult<Self> {
+        if !threshold.is_finite() || threshold < 0. {
+            return Err(EngineError("Invalid light threshold".into()));
+        }
+        Self::build(
+            backend,
+            meshes,
+            capacity,
+            mode,
+            environment,
+            None,
+            Path::Tiled(threshold),
+        )
+    }
+    pub fn set_screen_door_opacity(&mut self, values: &[f32]) -> EngineResult<()> {
+        if self.threshold.is_none()
+            || values.len() > self.capacity
+            || values.iter().any(|v| !(0.0..=1.0).contains(v))
+        {
+            return Err(EngineError("Invalid Forward+ opacity".into()));
+        }
+        self.opacity.clear();
+        self.opacity.extend_from_slice(values);
+        Ok(())
+    }
+    pub fn update_lit(
+        &mut self,
+        backend: &mut dyn RendererBackend,
+        scene: &Scene,
+        lights: &[super::LightComponent],
+    ) -> EngineResult<()> {
+        for light in lights {
+            if !match light {
+                super::LightComponent::Point(l) => l.is_valid(),
+                super::LightComponent::Spot(l) => l.is_valid(),
+                super::LightComponent::Directional(l) => l.is_valid(),
+            } {
+                return Err(EngineError("Invalid scene light".into()));
+            }
+        }
+        self.update_frame(backend, scene, &scene.camera, lights, &[], &[])
+    }
     fn build(
         backend: &mut dyn RendererBackend,
         meshes: &[&Mesh],
@@ -152,8 +224,15 @@ impl SceneRenderer {
         mode: DrawMode,
         environment: Option<&crate::EnvironmentMap>,
         animation: Option<&str>,
-        deferred: bool,
+        path: Path,
     ) -> EngineResult<Self> {
+        let deferred = matches!(path, Path::Deferred);
+        let threshold = if let Path::Tiled(t) = path {
+            Some(t)
+        } else {
+            None
+        };
+        let tiled = threshold.is_some();
         let count = meshes
             .iter()
             .map(|m| m.vertex_count())
@@ -180,7 +259,7 @@ impl SceneRenderer {
         } else {
             SHADOW_PIXELS
         };
-        let size = scene_size + shadow_words as u64;
+        let size = scene_size + shadow_words as u64 + if tiled { 576 } else { 0 };
         let jobs = if animation.is_some() {
             capacity as u64
         } else {
@@ -193,7 +272,7 @@ impl SceneRenderer {
         }
         let data_count = (scene_size - HEADER as u64) / 4;
         let constants = format!(
-            "const DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
+            "const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
         );
         let shared = include_str!("shared.wgsl");
         let read = include_str!("read.wgsl");
@@ -218,6 +297,7 @@ impl SceneRenderer {
             read,
             shared,
             sky,
+            if tiled {include_str!("tile_read.wgsl")}else{"fn light_mask(pixel:vec2<f32>)->u32{return 0xffffffffu;} fn covered(pixel:vec2<f32>,i:u32)->bool{return true;}\n"},
             include_str!("pbr.wgsl"),
             if deferred {
                 include_str!("lighting.wgsl")
@@ -265,12 +345,25 @@ impl SceneRenderer {
                 include_str!("shadows.wgsl"),
             ]
             .concat();
-            let stages = [ComputeStage {
-                name: "CascadedShadows",
-                shader: &shader,
-                workgroups: [(jobs as u32).div_ceil(64), 1, 1],
-            }];
-            let graph = program.build_graph(&stages, true, false, deferred)?;
+            let tiles = if tiled {
+                [constants.as_str(), storage, include_str!("tiles.wgsl")].concat()
+            } else {
+                String::new()
+            };
+            let stages = [
+                ComputeStage {
+                    name: "CascadedShadows",
+                    shader: &shader,
+                    workgroups: [(jobs as u32).div_ceil(64), 1, 1],
+                },
+                ComputeStage {
+                    name: "TileLights",
+                    shader: &tiles,
+                    workgroups: [9, 1, 1],
+                },
+            ];
+            let stages = &stages[..1 + usize::from(tiled)];
+            let graph = program.build_graph(stages, true, false, deferred)?;
             let passes = [
                 GraphicsStage {
                     name: "Lighting",
@@ -284,7 +377,7 @@ impl SceneRenderer {
             backend.prepare_render_graph(
                 &program,
                 graph,
-                &stages,
+                stages,
                 &passes[usize::from(!deferred)..],
             )?;
         }
@@ -308,6 +401,8 @@ impl SceneRenderer {
         words.truncate(HEADER + capacity * 24);
         words.shrink_to_fit();
         Ok(Self {
+            threshold,
+            opacity: Vec::new(),
             resources,
             mode,
             capacity,
@@ -379,12 +474,16 @@ impl SceneRenderer {
         let primary = super::lighting::primary(lights);
         let (shadow_index, sun) =
             primary.map_or((-1., [0., 1., 0.]), |(i, d)| (i as f32, d.to_array()));
-        if n > self.capacity || sun.iter().map(|x| x * x).sum::<f32>() < 1e-6 {
+        if lights.len() > super::lighting::MAX_LIGHTS
+            || n > self.capacity
+            || sun.iter().map(|x| x * x).sum::<f32>() < 1e-6
+        {
             return Err(EngineError("Invalid scene size or light direction".into()));
         }
         let [w, h] = backend.extent();
         let gpu = self.mode == DrawMode::GpuDriven;
         let occlusion = self.occlusion.as_mut().filter(|o| o.enabled);
+        let occlusion_enabled = occlusion.is_some();
         let cpu = self.cpu_culling || (!gpu && occlusion.is_some());
         let words = &mut self.words;
         words.clear();
@@ -428,7 +527,15 @@ impl SceneRenderer {
                 .to_array()
                 .map(f32::to_ne_bytes),
         );
-        push(words, [0.; 4]);
+        push(
+            words,
+            [
+                w.max(1) as f32,
+                h.max(1) as f32,
+                self.threshold.unwrap_or_default(),
+                0.,
+            ],
+        );
         let cascades = if scene.shadows && primary.is_some() {
             let levels = cascades::shadow_cascades(
                 &camera,
@@ -501,6 +608,21 @@ impl SceneRenderer {
         let visible = (n - stats.cpu_culled - stats.occluded) as u32;
         if !gpu {
             words[1] = visible.to_ne_bytes();
+        }
+        if self.threshold.is_some() {
+            if occlusion_enabled && self.opacity.iter().any(|&a| a < 1.) {
+                return Err(EngineError(
+                    "Screen-door surfaces cannot be Hi-Z occluders".into(),
+                ));
+            }
+            for (i, row) in words[HEADER..][..n * 24]
+                .as_chunks_mut::<24>()
+                .0
+                .iter_mut()
+                .enumerate()
+            {
+                row[19] = self.opacity.get(i).copied().unwrap_or(1.).to_ne_bytes();
+            }
         }
         backend.write_storage(words.as_flattened())?;
         backend.set_draw(match self.mode {

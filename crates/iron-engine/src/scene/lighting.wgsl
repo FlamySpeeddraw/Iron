@@ -17,5 +17,5 @@ fn main(@builtin(position) pos:vec4<f32>)->@location(0) vec4<f32>{
   p+=weights[j]*world(v,i);
   normal+=weights[j]*normal_world(frame.data[vertex_offset(v,i)+1u].xyz,i);
  }
- return shade(p,normal,i);
+ return shade(p,normal,i,pos.xy);
 }
