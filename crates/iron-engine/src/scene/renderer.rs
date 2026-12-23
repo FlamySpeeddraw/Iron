@@ -9,7 +9,8 @@ use crate::{
 const SHADOW_PIXELS: usize = CASCADE_COUNT * SHADOW_RESOLUTION * SHADOW_RESOLUTION;
 const FRAME_WORDS: usize = 40;
 const LIGHT_START: usize = FRAME_WORDS + cascades::PARAM_WORDS;
-pub(super) const HEADER: usize = LIGHT_START + super::lighting::MAX_LIGHTS * 16;
+const DECAL_START: usize = LIGHT_START + super::lighting::MAX_LIGHTS * 16;
+pub(super) const HEADER: usize = DECAL_START + 4 + super::MAX_DECALS * 20;
 fn push(words: &mut Vec<[u8; 4]>, values: [f32; 4]) {
     words.extend(values.map(f32::to_ne_bytes));
 }
@@ -24,6 +25,7 @@ enum Path {
     Clustered(f32),
 }
 pub struct SceneRenderer {
+    decals: Vec<super::decal::PackedDecal>,
     threshold: Option<f32>,
     opacity: Vec<f32>,
     resources: FrameResources,
@@ -45,6 +47,21 @@ pub struct SceneRenderer {
 }
 
 impl SceneRenderer {
+    pub fn set_decals(&mut self, decals: &[super::Decal]) -> EngineResult<()> {
+        if decals.len() > super::MAX_DECALS {
+            return Err(EngineError(format!(
+                "Scene exceeds {} decals",
+                super::MAX_DECALS
+            )));
+        }
+        let mut packed = [[[0.; 4]; 5]; super::MAX_DECALS];
+        for (out, d) in packed.iter_mut().zip(decals) {
+            *out = d.encode()?;
+        }
+        self.decals.clear();
+        self.decals.extend_from_slice(&packed[..decals.len()]);
+        Ok(())
+    }
     pub fn set_cascade_config(&mut self, config: CascadeConfig) -> EngineResult<()> {
         if !config.is_valid() {
             return Err(EngineError("Invalid shadow cascade configuration".into()));
@@ -298,9 +315,10 @@ impl SceneRenderer {
             ));
         }
         let data_count = (scene_size - HEADER as u64) / 4;
+        let decal_count = super::MAX_DECALS;
         let light_count = super::lighting::MAX_LIGHTS;
         let constants = format!(
-            "const LIGHT_COUNT:u32={light_count}u; const SLICES:u32={slices}u; const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
+            "const DECAL_COUNT:u32={decal_count}u; const LIGHT_COUNT:u32={light_count}u; const SLICES:u32={slices}u; const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
         );
         let shared = include_str!("shared.wgsl");
         let read = include_str!("read.wgsl");
@@ -326,7 +344,7 @@ impl SceneRenderer {
             shared,
             sky,
             if tiled {include_str!("tile_read.wgsl")}else{"fn light_mask(pixel:vec2<f32>,p:vec3<f32>,word:u32)->u32{return 0xffffffffu;} fn covered(pixel:vec2<f32>,i:u32)->bool{return true;}\n"},
-            include_str!("pbr.wgsl"),
+            include_str!("decals.wgsl"), include_str!("pbr.wgsl"),
             if deferred {
                 include_str!("lighting.wgsl")
             } else {
@@ -433,6 +451,7 @@ impl SceneRenderer {
         words.truncate(HEADER + capacity * 24);
         words.shrink_to_fit();
         Ok(Self {
+            decals: Vec::new(),
             threshold,
             opacity: Vec::new(),
             resources,
@@ -598,6 +617,13 @@ impl SceneRenderer {
         words.resize(LIGHT_START, [0; 4]);
         for light in lights {
             for row in super::lighting::encode(light)? {
+                push(words, row);
+            }
+        }
+        words.resize(DECAL_START, [0; 4]);
+        push(words, [self.decals.len() as f32, 0., 0., 0.]);
+        for decal in &self.decals {
+            for &row in decal {
                 push(words, row);
             }
         }

@@ -1022,6 +1022,23 @@ mod shadows {
 
     const HELP: &str = "O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
 
+    fn marking() -> engine::Decal {
+        engine::Decal {
+            center: Vector3::ZERO,
+            normal: Vector3::Y,
+            tangent: Vector3::X,
+            half_extents: Vector3::new(2., 2., 0.18),
+            shape: engine::DecalShape::Ring,
+            material: Material {
+                albedo: [0.02, 0.65, 0.9],
+                metallic: 0.25,
+                roughness: 0.4,
+                emission: 0.35,
+            },
+            opacity: 0.9,
+        }
+    }
+
     fn courtyard() -> EngineResult<Scene> {
         let mut scene = Scene {
             camera: Camera::perspective(52f32.to_radians(), 16. / 9., 0.5, 250.).unwrap(),
@@ -1100,6 +1117,7 @@ mod shadows {
             DrawMode::GpuDriven,
             None,
         )?;
+        renderer.set_decals(&[marking()])?;
         let mut config = CascadeConfig {
             max_distance: 80.,
             split_lambda: 0.6,
@@ -1307,14 +1325,31 @@ mod shadows {
                     SceneRenderer::from_meshes(gpu, meshes, 2, mode, None)?
                 };
                 let front = sample(gpu, &mut renderer, &scene)?;
+                let mut decal = marking();
+                decal.shape = engine::DecalShape::Ellipse;
+                renderer.set_decals(&[decal])?;
+                assert_eq!(front, sample(gpu, &mut renderer, &scene)?);
+                renderer.set_decals(&[])?;
                 scene.instances.reverse();
                 assert_eq!(front, sample(gpu, &mut renderer, &scene)?);
                 scene.instances.reverse();
                 let object = scene.instances.pop().unwrap();
                 let back = sample(gpu, &mut renderer, &scene)?;
+                renderer.set_decals(&[decal])?;
+                let painted = sample(gpu, &mut renderer, &scene)?;
+                assert_ne!(painted, back);
+                assert!(
+                    renderer
+                        .set_decals(&[decal; engine::MAX_DECALS + 1])
+                        .is_err()
+                );
+                assert_eq!(sample(gpu, &mut renderer, &scene)?, painted);
+                decal.center.y = 1.;
+                renderer.set_decals(&[decal])?;
+                assert_eq!(sample(gpu, &mut renderer, &scene)?, back);
                 scene.instances.push(object);
                 assert_ne!(front, back);
-                let pixels = [front, back];
+                let pixels = [front, back, painted];
                 let expected = reference.get_or_insert(pixels);
                 assert!(
                     pixels
