@@ -1,5 +1,10 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
+pub mod animation;
+pub use animation::{
+    AnimationClip, Bone, BoneTrack, Interpolation, Keyframe, PlaybackMode, Skeleton, SkeletonPose,
+};
+
 #[cfg(feature = "vulkan")]
 pub mod core;
 pub use backend::BackendResult as EngineResult;
@@ -33,8 +38,8 @@ pub use scene::{
     LodChain, LodLevel, LodMetric, MAX_DECALS, MAX_FOG_VOLUMES, MAX_PARTICLE_EMITTERS,
     MAX_PARTICLES, Material, Mesh, ModelComponent, ParticleEmitter, SHADOW_RESOLUTION, Scene,
     ScenePreparationStats, SceneRenderer, SceneThreading, SceneThreadingConfig, ShadowCascade,
-    SpatialIndex, SpatialObject, SpatialPartition, SpatialStats, TransformComponent, Vertex,
-    shadow_cascades,
+    SkeletonInstance, SpatialIndex, SpatialObject, SpatialPartition, SpatialStats,
+    TransformComponent, Vertex, shadow_cascades,
 };
 
 pub use backend::BackendError as EngineError;

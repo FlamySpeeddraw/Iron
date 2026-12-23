@@ -169,7 +169,9 @@ fn submitted(gpu: &VulkanBackend) -> u64 {
 
 #[path = "sandbox/particles.rs"]
 mod particles;
-const MODES: [Key; 7] = [
+#[path = "sandbox/skeleton.rs"]
+mod skeleton;
+const MODES: [Key; 8] = [
     Key::F1,
     Key::F2,
     Key::F3,
@@ -177,8 +179,9 @@ const MODES: [Key; 7] = [
     Key::F5,
     Key::F6,
     Key::F7,
+    Key::F8,
 ];
-const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | F7 Particules GPU | Echap Quitter";
+const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | F7 Particules GPU | F8 Animation squelettique | Echap Quitter";
 
 fn running(gpu: &mut VulkanBackend) -> bool {
     gpu.poll_events()
@@ -193,6 +196,7 @@ fn main() -> EngineResult<()> {
         println!("{MENU}");
         gpu.set_vsync(false);
         match mode {
+            Key::F8 => skeleton::run(&mut gpu, false)?,
             Key::F7 => particles::run(&mut gpu)?,
             Key::F6 => shadows::run(&mut gpu, false)?,
             Key::F1 => occlusion::run(&mut gpu, false)?,
@@ -418,6 +422,7 @@ mod tests {
     #[test]
     fn vulkan_scenes() -> EngineResult<()> {
         let mut gpu = VulkanBackend::with_validation(1280, 720, "Iron | Tests", false, true)?;
+        skeleton::run(&mut gpu, true)?;
         particles::check(&mut gpu)?;
         shadows::run(&mut gpu, true)?;
         occlusion::run(&mut gpu, true)?;

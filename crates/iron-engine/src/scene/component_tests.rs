@@ -245,3 +245,42 @@ fn particle_emitters_follow_enabled_parents_and_validate_parameters() {
     }
     assert!(scene.update_transforms(None).is_err());
 }
+
+#[test]
+fn skeleton_inherits_external_parent_and_rejects_reparenting() {
+    use crate::{Bone, Skeleton, SkeletonPose};
+    let mut scene = ComponentScene::new();
+    let base = scene.create_entity("base");
+    let offset = Transform::from_position(Vector3::ONE);
+    scene.set_transform(base, offset).unwrap();
+    let s = Skeleton::new(vec![
+        Bone {
+            name: "root".into(),
+            parent: None,
+            bind_local: offset,
+        },
+        Bone {
+            name: "tip".into(),
+            parent: Some(0),
+            bind_local: offset,
+        },
+    ])
+    .unwrap();
+    let instance = scene.instantiate_skeleton(&s, Some(base)).unwrap();
+    let pose = SkeletonPose::new(&s);
+    scene.apply_pose(&instance, &pose).unwrap();
+    scene.update_world_transforms().unwrap();
+    let root = instance.entities()[0];
+    let tip = instance.entities()[1];
+    assert_eq!(
+        scene.entity(tip).unwrap().transform().world_matrix(),
+        offset.to_matrix() * pose.global_matrices()[1]
+    );
+    scene.set_transform(root, Transform::IDENTITY).unwrap();
+    scene.set_parent(tip, None).unwrap();
+    assert!(scene.apply_pose(&instance, &pose).is_err());
+    assert_eq!(
+        scene.entity(root).unwrap().transform().local(),
+        Transform::IDENTITY
+    );
+}

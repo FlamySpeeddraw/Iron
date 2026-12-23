@@ -15,6 +15,8 @@ mod scene_threading_config;
 pub use scene_threading::SceneThreading;
 pub use scene_threading_config::SceneThreadingConfig;
 mod component_scene;
+mod skeleton_instance;
+pub use skeleton_instance::SkeletonInstance;
 mod components;
 mod decal;
 mod entity;
