@@ -317,6 +317,13 @@ impl FramePlan {
             .map(|p| p.name())
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ScenePasses {
+    Forward,
+    Deferred,
+    Ssao,
+    Ssr,
+}
 fn hdr_descriptor() -> RenderResourceDescriptor {
     RenderResourceDescriptor::render_target(
         RenderResourceSize::FullResolution,
@@ -367,7 +374,7 @@ impl<'a> FrameProgram<'a> {
         additional: &[ComputeStage<'_>],
         hdr: bool,
     ) -> BackendResult<RenderGraph> {
-        self.build_graph(additional, hdr, true, false, false)
+        self.build_graph(additional, hdr, true, ScenePasses::Forward)
     }
 
     pub(crate) fn build_graph(
@@ -375,8 +382,7 @@ impl<'a> FrameProgram<'a> {
         additional: &[ComputeStage<'_>],
         hdr: bool,
         write_image: bool,
-        deferred: bool,
-        ssao: bool,
+        passes: ScenePasses,
     ) -> BackendResult<RenderGraph> {
         self.validate()?;
         let desc = self;
@@ -421,7 +427,8 @@ impl<'a> FrameProgram<'a> {
             })?;
         }
         if hdr {
-            let target = graph.add_resource("HDR", hdr_descriptor())?;
+            let deferred = passes >= ScenePasses::Deferred;
+            let mut target = graph.add_resource("HDR", hdr_descriptor())?;
             let scene = RenderPassDescriptor::graphics(if deferred { "Geometry" } else { "Scene" })
                 .read(texture)
                 .read(buffer);
@@ -436,7 +443,7 @@ impl<'a> FrameProgram<'a> {
                 )?;
                 graph.add_pass(scene.write(gbuffer))?;
                 let mut lighting = RenderPassDescriptor::graphics("Lighting").read(gbuffer);
-                if ssao {
+                if passes >= ScenePasses::Ssao {
                     let visibility = graph.add_resource("AmbientVisibility", hdr_descriptor())?;
                     graph.add_pass(
                         RenderPassDescriptor::graphics("SSAO")
@@ -447,6 +454,17 @@ impl<'a> FrameProgram<'a> {
                     lighting = lighting.read(visibility);
                 }
                 graph.add_pass(lighting.read(buffer).write(target))?;
+                if passes == ScenePasses::Ssr {
+                    let reflected = graph.add_resource("ReflectedHDR", hdr_descriptor())?;
+                    graph.add_pass(
+                        RenderPassDescriptor::graphics("SSR")
+                            .read(gbuffer)
+                            .read(target)
+                            .read(buffer)
+                            .write(reflected),
+                    )?;
+                    target = reflected;
+                }
             } else {
                 graph.add_pass(scene.write(target))?;
             }

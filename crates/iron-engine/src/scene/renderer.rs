@@ -10,7 +10,7 @@ const SHADOW_PIXELS: usize = CASCADE_COUNT * SHADOW_RESOLUTION * SHADOW_RESOLUTI
 const FRAME_WORDS: usize = 40;
 const LIGHT_START: usize = FRAME_WORDS + cascades::PARAM_WORDS;
 const DECAL_START: usize = LIGHT_START + super::lighting::MAX_LIGHTS * 16;
-pub(super) const HEADER: usize = DECAL_START + 4 + super::MAX_DECALS * 20;
+pub(super) const HEADER: usize = DECAL_START + 8 + super::MAX_DECALS * 20;
 fn push(words: &mut Vec<[u8; 4]>, values: [f32; 4]) {
     words.extend(values.map(f32::to_ne_bytes));
 }
@@ -22,10 +22,12 @@ enum Path {
     Forward,
     Deferred,
     Ssao,
+    Ssr,
     Tiled(f32),
     Clustered(f32),
 }
 pub struct SceneRenderer {
+    ssr: Option<[f32; 3]>,
     ssao: Option<[f32; 3]>,
     decals: Vec<super::decal::PackedDecal>,
     threshold: Option<f32>,
@@ -205,6 +207,39 @@ impl SceneRenderer {
             Path::Ssao,
         )
     }
+    pub fn deferred_ssr(
+        backend: &mut dyn RendererBackend,
+        meshes: &[&Mesh],
+        capacity: usize,
+        mode: DrawMode,
+        environment: Option<&crate::EnvironmentMap>,
+    ) -> EngineResult<Self> {
+        Self::build(
+            backend,
+            meshes,
+            capacity,
+            mode,
+            environment,
+            None,
+            Path::Ssr,
+        )
+    }
+    pub fn set_ssr(&mut self, distance: f32, thickness: f32, strength: f32) -> EngineResult<()> {
+        let settings = self
+            .ssr
+            .as_mut()
+            .ok_or_else(|| EngineError("SSR requires the deferred SSR graph".into()))?;
+        if !distance.is_finite()
+            || distance <= 0.
+            || !thickness.is_finite()
+            || thickness <= 0.
+            || !(0.0..=1.0).contains(&strength)
+        {
+            return Err(EngineError("Invalid SSR parameters".into()));
+        }
+        *settings = [distance, thickness, strength];
+        Ok(())
+    }
     pub fn set_ssao(&mut self, radius: f32, bias: f32, strength: f32) -> EngineResult<()> {
         let params = self
             .ssao
@@ -294,7 +329,9 @@ impl SceneRenderer {
         animation: Option<&str>,
         path: Path,
     ) -> EngineResult<Self> {
-        let ssao = matches!(path, Path::Ssao);
+        use crate::backend::ScenePasses;
+        let ssr = matches!(path, Path::Ssr);
+        let ssao = ssr || matches!(path, Path::Ssao);
         let deferred = ssao || matches!(path, Path::Deferred);
         let clustered = matches!(path, Path::Clustered(_));
         let slices = if clustered { 16u32 } else { 1 };
@@ -381,8 +418,8 @@ impl SceneRenderer {
             shared,
             sky,
             if tiled {include_str!("tile_read.wgsl")}else{"fn light_mask(pixel:vec2<f32>,p:vec3<f32>,word:u32)->u32{return 0xffffffffu;} fn covered(pixel:vec2<f32>,i:u32)->bool{return true;}\n"},
-            include_str!("decals.wgsl"), include_str!("pbr.wgsl"),
-            if deferred { reconstruction }else{""},
+            include_str!("decals.wgsl"),include_str!("environment_sample.wgsl"), include_str!("pbr.wgsl"),
+            if deferred {include_str!("sky_sample.wgsl")}else{""}, if deferred { reconstruction }else{""},
             if ssao {include_str!("ssao_filter.wgsl")}else if deferred {"fn visibility_at(pixel:vec2<i32>)->f32{return 1.0;}\n"}else{""},
             if deferred {
                 include_str!("lighting.wgsl")
@@ -452,7 +489,13 @@ impl SceneRenderer {
                 },
             ];
             let stages = &stages[..1 + usize::from(tiled)];
-            let graph = program.build_graph(stages, true, false, deferred, ssao)?;
+            let layout = match path {
+                Path::Ssao => ScenePasses::Ssao,
+                Path::Ssr => ScenePasses::Ssr,
+                Path::Deferred => ScenePasses::Deferred,
+                _ => ScenePasses::Forward,
+            };
+            let graph = program.build_graph(stages, true, false, layout)?;
             let ao = if ssao {
                 [
                     constants.as_str(),
@@ -465,26 +508,45 @@ impl SceneRenderer {
             } else {
                 String::new()
             };
-            let passes = [
-                GraphicsStage {
-                    name: "SSAO",
-                    fragment: &ao,
-                },
-                GraphicsStage {
-                    name: "Lighting",
-                    fragment: &pbr,
-                },
-                GraphicsStage {
-                    name: "Composite",
-                    fragment: composite,
-                },
-            ];
-            backend.prepare_render_graph(
-                &program,
-                graph,
-                stages,
-                &passes[usize::from(!ssao) + usize::from(!deferred)..],
-            )?;
+            let reflection = if ssr {
+                [
+                    constants.as_str(),
+                    read,
+                    shared,
+                    sky,
+                    include_str!("sky_sample.wgsl"),
+                    include_str!("environment_sample.wgsl"),
+                    include_str!("decals.wgsl"),
+                    reconstruction,
+                    include_str!("ssr.wgsl"),
+                ]
+                .concat()
+            } else {
+                String::new()
+            };
+            let occlusion = GraphicsStage {
+                name: "SSAO",
+                fragment: &ao,
+            };
+            let lighting = GraphicsStage {
+                name: "Lighting",
+                fragment: &pbr,
+            };
+            let reflections = GraphicsStage {
+                name: "SSR",
+                fragment: &reflection,
+            };
+            let composite = GraphicsStage {
+                name: "Composite",
+                fragment: composite,
+            };
+            let passes: &[GraphicsStage<'_>] = match layout {
+                ScenePasses::Forward => &[composite],
+                ScenePasses::Deferred => &[lighting, composite],
+                ScenePasses::Ssao => &[occlusion, lighting, composite],
+                ScenePasses::Ssr => &[occlusion, lighting, reflections, composite],
+            };
+            backend.prepare_render_graph(&program, graph, stages, passes)?;
         }
         let resources = backend
             .resources()
@@ -506,6 +568,7 @@ impl SceneRenderer {
         words.truncate(HEADER + capacity * 24);
         words.shrink_to_fit();
         Ok(Self {
+            ssr: ssr.then_some([30., 0.25, 1.]),
             ssao: ssao.then_some([2., 0.04, 2.]),
             decals: Vec::new(),
             threshold,
@@ -629,7 +692,7 @@ impl SceneRenderer {
                 },
             ],
         );
-        let [x, y, z] = if self.threshold.is_some() {
+        let [x, y, z] = if self.threshold.is_some() || self.ssr.is_some() {
             camera.forward().to_array()
         } else {
             sun
@@ -679,6 +742,16 @@ impl SceneRenderer {
         words.resize(DECAL_START, [0; 4]);
         let [radius, bias, strength] = self.ssao.unwrap_or_default();
         push(words, [self.decals.len() as f32, radius, bias, strength]);
+        let [distance, thickness, weight] = self.ssr.unwrap_or_default();
+        push(
+            words,
+            [
+                distance,
+                thickness,
+                weight,
+                f32::from(camera.projection().is_orthographic()),
+            ],
+        );
         for decal in &self.decals {
             for &row in decal {
                 push(words, row);

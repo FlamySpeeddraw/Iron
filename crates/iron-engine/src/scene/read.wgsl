@@ -18,6 +18,7 @@ struct Frame {
  cascade_filter:vec4<f32>,
  lights:array<vec4<f32>,LIGHT_COUNT*4u>,
  surface_settings:vec4<f32>,
+ reflection:vec4<f32>,
  decals:array<vec4<f32>,DECAL_COUNT*5u>,
  data:array<vec4<f32>,DATA_COUNT>,
  shadow:array<u32>,

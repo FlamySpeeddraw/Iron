@@ -1020,7 +1020,7 @@ mod shadows {
     use super::*;
     use engine::{CASCADE_COUNT, CascadeConfig, SHADOW_RESOLUTION};
 
-    const HELP: &str = "G : SSAO | O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
+    const HELP: &str = "J : SSR | G : SSAO | O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
 
     fn marking() -> engine::Decal {
         engine::Decal {
@@ -1110,7 +1110,7 @@ mod shadows {
             box_mesh([1.48, 0.27, 1.48])?,
         ];
         let mut scene = courtyard()?;
-        let mut renderer = SceneRenderer::deferred_ssao(
+        let mut renderer = SceneRenderer::deferred_ssr(
             gpu,
             &meshes.each_ref(),
             scene.instances.len(),
@@ -1119,6 +1119,7 @@ mod shadows {
         )?;
         renderer.set_decals(&[marking()])?;
         let mut ssao = true;
+        let mut ssr = true;
         let mut config = CascadeConfig {
             max_distance: 80.,
             split_lambda: 0.6,
@@ -1135,6 +1136,11 @@ mod shadows {
             let dt = last.elapsed().as_secs_f32().min(0.1);
             last = Instant::now();
             let input = gpu.input();
+            if input.is_key_pressed(Key::J) {
+                ssr = !ssr;
+                renderer.set_ssr(30., 0.25, if ssr { 1. } else { 0. })?;
+                println!("SSR {ssr}");
+            }
             if input.is_key_pressed(Key::G) {
                 ssao = !ssao;
                 renderer.set_ssao(2., 0.04, if ssao { 2. } else { 0. })?;
@@ -1203,6 +1209,44 @@ mod shadows {
         gpu.release()
     }
 
+    fn check_ssr(gpu: &mut VulkanBackend, meshes: &[&Mesh]) -> EngineResult<()> {
+        let mut scene = courtyard()?;
+        scene.instances.truncate(2);
+        scene.instances[0].position = [0., -0.12, 0.];
+        scene.instances[0].material = Material {
+            albedo: [0.9; 3],
+            roughness: 0.1,
+            metallic: 1.,
+            emission: 0.,
+        };
+        scene.instances[1].mesh = 1;
+        scene.instances[1].position = [0., 3., -3.25];
+        scene.instances[1].material = Material {
+            albedo: [1., 0., 0.],
+            roughness: 1.,
+            metallic: 0.,
+            emission: 3.,
+        };
+        scene.intensity = 0.;
+        scene.shadows = false;
+        let mut camera = view();
+        camera.radius = 6.;
+        camera.camera(&mut scene);
+        let mut renderer = SceneRenderer::deferred_ssr(gpu, meshes, 2, DrawMode::Direct, None)?;
+        renderer.set_ssao(2., 0.04, 0.)?;
+        assert!(renderer.set_ssr(0., 0.2, 1.).is_err());
+        renderer.set_ssr(30., 0.25, 0.)?;
+        let ibl = sample(gpu, &mut renderer, &scene)?;
+        renderer.set_ssr(30., 0.25, 1.)?;
+        let reflected = sample(gpu, &mut renderer, &scene)?;
+        scene.instances.pop();
+        let fallback = sample(gpu, &mut renderer, &scene)?;
+        println!("SSR {reflected:?}, IBL {ibl:?}, miss {fallback:?}");
+        assert_eq!(fallback, ibl);
+        assert!(reflected[0] > ibl[0].saturating_add(10) && reflected[2] < ibl[2]);
+        gpu.release()
+    }
+
     fn check_ssao(gpu: &mut VulkanBackend, meshes: &[&Mesh]) -> EngineResult<()> {
         let mut scene = courtyard()?;
         scene.instances.truncate(2);
@@ -1243,6 +1287,7 @@ mod shadows {
             emission: 0.4,
         };
         check_ssao(gpu, meshes)?;
+        check_ssr(gpu, meshes)?;
         use engine::{LightAttenuation, LightComponent, PointLight};
         let point = |x| {
             LightComponent::point(PointLight::new(

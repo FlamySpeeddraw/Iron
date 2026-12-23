@@ -112,7 +112,7 @@ fn invalid_inputs_and_zero_overlap() {
 
 #[test]
 fn graph_orders_storage_update_before_hdr_draw() {
-    use crate::backend::{ComputeStage, FramePlan, FrameProgram};
+    use crate::backend::{ComputeStage, FramePlan, FrameProgram, ScenePasses};
     let program = FrameProgram {
         compute: "@compute @workgroup_size(1) fn main() {}",
         vertex: "",
@@ -127,7 +127,7 @@ fn graph_orders_storage_update_before_hdr_draw() {
         workgroups: [1; 3],
     }];
     let graph = program
-        .build_graph(&stages, true, false, false, false)
+        .build_graph(&stages, true, false, ScenePasses::Forward)
         .unwrap();
     let storage = graph.find_resource("Storage").unwrap();
     let plan = FramePlan::from_graph(&program, graph).unwrap();
@@ -139,7 +139,7 @@ fn graph_orders_storage_update_before_hdr_draw() {
     assert!(plan.descriptor(2).unwrap().reads_resource(storage));
 
     let graph = program
-        .build_graph(&stages, true, false, true, false)
+        .build_graph(&stages, true, false, ScenePasses::Deferred)
         .unwrap();
     let buffer = graph.find_resource("GBuffer").unwrap();
     let plan = FramePlan::from_graph(&program, graph).unwrap();
@@ -150,10 +150,19 @@ fn graph_orders_storage_update_before_hdr_draw() {
     assert!(plan.descriptor(3).unwrap().reads_resource(buffer));
     assert_eq!(plan.intermediate_inputs(), &[[0, 0], [1, 1]]);
     let graph = program
-        .build_graph(&stages, true, false, true, true)
+        .build_graph(&stages, true, false, ScenePasses::Ssao)
         .unwrap();
     let plan = FramePlan::from_graph(&program, graph).unwrap();
     assert_eq!(plan.pass_name(3), Some("SSAO"));
     assert_eq!(plan.pass_name(4), Some("Lighting"));
     assert_eq!(plan.intermediate_inputs(), &[[0, 0], [0, 1], [2, 2]]);
+    let graph = program
+        .build_graph(&stages, true, false, ScenePasses::Ssr)
+        .unwrap();
+    let plan = FramePlan::from_graph(&program, graph).unwrap();
+    assert_eq!(plan.pass_name(5), Some("SSR"));
+    assert_eq!(
+        plan.intermediate_inputs(),
+        &[[0, 0], [0, 1], [0, 2], [3, 3]]
+    );
 }

@@ -1,6 +1,3 @@
-fn sky_sample(coord:vec2<i32>)->vec3<f32>{
- return round(clamp(sky_color(vec2<u32>(coord)),vec3<f32>(0),vec3<f32>(1))*255.0)/255.0;
-}
 @fragment
 fn main(@builtin(position) pos:vec4<f32>)->@location(0) vec4<f32>{
  let g=textureLoad(gbuffer,vec2<i32>(pos.xy),0);
