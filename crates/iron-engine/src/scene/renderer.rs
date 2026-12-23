@@ -21,6 +21,7 @@ enum Path {
     Forward,
     Deferred,
     Tiled(f32),
+    Clustered(f32),
 }
 pub struct SceneRenderer {
     threshold: Option<f32>,
@@ -176,9 +177,6 @@ impl SceneRenderer {
         environment: Option<&crate::EnvironmentMap>,
         threshold: f32,
     ) -> EngineResult<Self> {
-        if !threshold.is_finite() || threshold < 0. {
-            return Err(EngineError("Invalid light threshold".into()));
-        }
         Self::build(
             backend,
             meshes,
@@ -187,6 +185,24 @@ impl SceneRenderer {
             environment,
             None,
             Path::Tiled(threshold),
+        )
+    }
+    pub fn clustered(
+        backend: &mut dyn RendererBackend,
+        meshes: &[&Mesh],
+        capacity: usize,
+        mode: DrawMode,
+        environment: Option<&crate::EnvironmentMap>,
+        threshold: f32,
+    ) -> EngineResult<Self> {
+        Self::build(
+            backend,
+            meshes,
+            capacity,
+            mode,
+            environment,
+            None,
+            Path::Clustered(threshold),
         )
     }
     pub fn set_screen_door_opacity(&mut self, values: &[f32]) -> EngineResult<()> {
@@ -227,7 +243,12 @@ impl SceneRenderer {
         path: Path,
     ) -> EngineResult<Self> {
         let deferred = matches!(path, Path::Deferred);
-        let threshold = if let Path::Tiled(t) = path {
+        let clustered = matches!(path, Path::Clustered(_));
+        let slices = if clustered { 16u32 } else { 1 };
+        let threshold = if let Path::Tiled(t) | Path::Clustered(t) = path {
+            if !t.is_finite() || t < 0. {
+                return Err(EngineError("Invalid light threshold".into()));
+            }
             Some(t)
         } else {
             None
@@ -259,7 +280,13 @@ impl SceneRenderer {
         } else {
             SHADOW_PIXELS
         };
-        let size = scene_size + shadow_words as u64 + if tiled { 576 } else { 0 };
+        let size = scene_size
+            + shadow_words as u64
+            + if tiled {
+                576 * u64::from(slices) * super::lighting::MAX_LIGHTS.div_ceil(32) as u64
+            } else {
+                0
+            };
         let jobs = if animation.is_some() {
             capacity as u64
         } else {
@@ -271,8 +298,9 @@ impl SceneRenderer {
             ));
         }
         let data_count = (scene_size - HEADER as u64) / 4;
+        let light_count = super::lighting::MAX_LIGHTS;
         let constants = format!(
-            "const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
+            "const LIGHT_COUNT:u32={light_count}u; const SLICES:u32={slices}u; const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
         );
         let shared = include_str!("shared.wgsl");
         let read = include_str!("read.wgsl");
@@ -297,7 +325,7 @@ impl SceneRenderer {
             read,
             shared,
             sky,
-            if tiled {include_str!("tile_read.wgsl")}else{"fn light_mask(pixel:vec2<f32>)->u32{return 0xffffffffu;} fn covered(pixel:vec2<f32>,i:u32)->bool{return true;}\n"},
+            if tiled {include_str!("tile_read.wgsl")}else{"fn light_mask(pixel:vec2<f32>,p:vec3<f32>,word:u32)->u32{return 0xffffffffu;} fn covered(pixel:vec2<f32>,i:u32)->bool{return true;}\n"},
             include_str!("pbr.wgsl"),
             if deferred {
                 include_str!("lighting.wgsl")
@@ -357,9 +385,13 @@ impl SceneRenderer {
                     workgroups: [(jobs as u32).div_ceil(64), 1, 1],
                 },
                 ComputeStage {
-                    name: "TileLights",
+                    name: if clustered {
+                        "ClusterLights"
+                    } else {
+                        "TileLights"
+                    },
                     shader: &tiles,
-                    workgroups: [9, 1, 1],
+                    workgroups: [9, 1, slices],
                 },
             ];
             let stages = &stages[..1 + usize::from(tiled)];
@@ -509,8 +541,24 @@ impl SceneRenderer {
         let mut camera = camera.clone();
         camera.resize(w.max(1), h.max(1));
         let crate::Vector3 { x, y, z } = camera.position();
-        push(words, [x, y, z, w.max(1) as f32 / h.max(1) as f32]);
-        let [x, y, z] = sun;
+        push(
+            words,
+            [
+                x,
+                y,
+                z,
+                if self.threshold.is_some() {
+                    camera.projection().far()
+                } else {
+                    w.max(1) as f32 / h.max(1) as f32
+                },
+            ],
+        );
+        let [x, y, z] = if self.threshold.is_some() {
+            camera.forward().to_array()
+        } else {
+            sun
+        };
         push(words, [x, y, z, shadow_index]);
         push(
             words,
@@ -533,7 +581,7 @@ impl SceneRenderer {
                 w.max(1) as f32,
                 h.max(1) as f32,
                 self.threshold.unwrap_or_default(),
-                0.,
+                camera.projection().near(),
             ],
         );
         let cascades = if scene.shadows && primary.is_some() {

@@ -52,10 +52,16 @@ fn shade(p:vec3<f32>,normal:vec3<f32>,i:u32,pixel:vec2<f32>)->vec4<f32>{
  let view_mask=smith(nv,k);
  var env_f=f0+(1.0-f0)*pow(clamp(1.0-nv,0.0,1.0),5.0);
  var direct=vec3<f32>(0.0);
- var mask=light_mask(pixel);
+ var word=0u;
+ var mask=light_mask(pixel,p,word);
  loop{
-  if mask==0u{break;}
-  let j=firstTrailingBit(mask);
+  if mask==0u{
+   word++;
+   if word*32u>=u32(frame.settings.w){break;}
+   mask=light_mask(pixel,p,word);
+   continue;
+  }
+  let j=word*32u+firstTrailingBit(mask);
   if j>=u32(frame.settings.w){break;}
   mask=mask&(mask-1u);
   let offset=4u*j;

@@ -1219,7 +1219,10 @@ mod shadows {
         gpu.wait_for_submission()?;
         let mut bytes = vec![0; gpu.statistics().buffer_bytes];
         gpu.read_storage(&mut bytes)?;
-        for mask in bytes[bytes.len() - 576 * 4..].as_chunks::<4>().0 {
+        for mask in bytes[bytes.len() - 576 * 16..][..576 * 4]
+            .as_chunks::<4>()
+            .0
+        {
             assert_eq!(u32::from_ne_bytes(*mask), 3);
         }
         let local = [
@@ -1235,7 +1238,9 @@ mod shadows {
         gpu.submit_sample()?.unwrap();
         gpu.wait_for_submission()?;
         gpu.read_storage(&mut bytes)?;
-        let masks = bytes[bytes.len() - 576 * 4..].as_chunks::<4>().0;
+        let masks = bytes[bytes.len() - 576 * 16..][..576 * 4]
+            .as_chunks::<4>()
+            .0;
         assert!(masks.contains(&1u32.to_ne_bytes()) && masks.contains(&3u32.to_ne_bytes()));
         tiled.set_screen_door_opacity(&[1., 0.5])?;
         tiled.update_lit(gpu, &scene, &lights)?;
@@ -1249,6 +1254,49 @@ mod shadows {
         tiled.update_lit(gpu, &scene, &lights)?;
         assert_eq!(hidden, gpu.submit_sample()?.unwrap());
         scene.instances.push(object);
+        gpu.release()?;
+        let mut clustered =
+            SceneRenderer::clustered(gpu, meshes, 2, DrawMode::GpuDriven, None, 0.01)?;
+        let mut dense = [point(10000.); 128];
+        dense[0] = lights[0];
+        dense[127] = lights[1];
+        clustered.update_lit(gpu, &scene, &dense)?;
+        let pixel = gpu.submit_sample()?.unwrap();
+        assert!(expected.iter().zip(pixel).all(|(a, b)| a.abs_diff(b) <= 1));
+        gpu.wait_for_submission()?;
+        bytes.resize(gpu.statistics().buffer_bytes, 0);
+        gpu.read_storage(&mut bytes)?;
+        let last = &bytes[bytes.len() - 576 * 16 * 4..];
+        let center = |z: usize| {
+            let i = (z * 576 + 9 * 32 + 16) * 4;
+            u32::from_ne_bytes(last[i..i + 4].try_into().unwrap())
+        };
+        assert_eq!(center(3), 1 << 31);
+        assert_eq!(center(15), 0);
+        for (i, light) in dense.iter_mut().enumerate() {
+            *light = LightComponent::point(PointLight::new(
+                Vector3::new((i % 16) as f32 * 0.25 - 2., 2. + (i / 16) as f32 * 0.25, 5.),
+                Vector3::ONE,
+                0.06,
+                LightAttenuation::new(1., 0., 0.01),
+            ));
+        }
+        clustered.update_lit(gpu, &scene, &dense)?;
+        let full = gpu.submit_sample()?.unwrap();
+        gpu.wait_for_submission()?;
+        gpu.read_storage(&mut bytes)?;
+        for word in bytes[bytes.len() - 576 * 16 * 16..]
+            .as_chunks::<{ 576 * 16 * 4 }>()
+            .0
+        {
+            let offset = (3 * 576 + 9 * 32 + 16) * 4;
+            assert_eq!(&word[offset..offset + 4], &u32::MAX.to_ne_bytes());
+        }
+        gpu.release()?;
+        let mut forward = SceneRenderer::from_meshes(gpu, meshes, 2, DrawMode::Direct, None)?;
+        forward.update_lit(gpu, &scene, &dense)?;
+        let baseline = gpu.submit_sample()?.unwrap();
+        assert!(baseline.iter().zip(full).all(|(a, b)| a.abs_diff(b) <= 1));
         gpu.release()?;
         let mut reference = None;
         for mode in [DrawMode::Direct, DrawMode::Indirect, DrawMode::GpuDriven] {

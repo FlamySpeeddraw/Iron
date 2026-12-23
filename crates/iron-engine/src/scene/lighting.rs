@@ -1,7 +1,7 @@
 use super::LightComponent;
 use crate::{EngineError, EngineResult, LightAttenuation, Vector3};
 
-pub(super) const MAX_LIGHTS: usize = 32;
+pub(super) const MAX_LIGHTS: usize = 128;
 
 pub(super) fn primary(lights: &[LightComponent]) -> Option<(usize, Vector3)> {
     lights

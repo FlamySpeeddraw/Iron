@@ -183,7 +183,10 @@ impl ComponentScene {
                 }
                 if let Some(light) = e.light() {
                     if self.lights.len() == super::lighting::MAX_LIGHTS {
-                        return Err(EngineError("Scene exceeds 32 active lights".into()));
+                        return Err(EngineError(format!(
+                            "Scene exceeds {} active lights",
+                            super::lighting::MAX_LIGHTS
+                        )));
                     }
                     self.lights.push(light.transformed(world, rotation)?);
                 }

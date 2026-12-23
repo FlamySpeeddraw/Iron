@@ -16,7 +16,7 @@ struct Frame {
  cascade_bias:vec4<f32>,
  cascade_view:vec4<f32>,
  cascade_filter:vec4<f32>,
- lights:array<vec4<f32>,128>,
+ lights:array<vec4<f32>,LIGHT_COUNT*4u>,
  data:array<vec4<f32>,DATA_COUNT>,
  shadow:array<u32>,
 }
