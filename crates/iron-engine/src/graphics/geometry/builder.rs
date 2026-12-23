@@ -61,12 +61,12 @@ impl MeshBuilder {
         uv: Vector2,
         normal: Vector3,
         tangent: Vector3,
-    ) -> EngineResult<()> {
+    ) -> EngineResult<u32> {
         let id = self.add_vertex(position, uv)?;
         let v = &mut self.vertices[id as usize];
         v.normal = normal;
         v.tangent = Vector4::from_vector3(tangent, 1.);
-        Ok(())
+        Ok(id)
     }
     pub(super) fn finish(self) -> Geometry {
         Geometry {

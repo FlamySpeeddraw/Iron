@@ -65,7 +65,9 @@ impl Geometry {
                 let (s, c) = ((uv.y - 0.5) * PI).sin_cos();
                 radial * c + Vector3::Y * s
             };
-            builder.add_framed(normal * radius, uv, normal, tangent)
+            builder
+                .add_framed(normal * radius, uv, normal, tangent)
+                .map(|_| ())
         })?
         .finish())
     }
@@ -85,12 +87,14 @@ impl Geometry {
             let (radial, tangent) = circle(uv.x);
             let (tube, _) = circle(uv.y);
             let normal = radial * tube.z + Vector3::Y * tube.x;
-            builder.add_framed(
-                radial * major_radius + normal * minor_radius,
-                uv,
-                normal,
-                tangent,
-            )
+            builder
+                .add_framed(
+                    radial * major_radius + normal * minor_radius,
+                    uv,
+                    normal,
+                    tangent,
+                )
+                .map(|_| ())
         })?
         .finish())
     }
