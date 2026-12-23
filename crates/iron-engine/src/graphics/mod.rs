@@ -8,6 +8,7 @@ pub use render_context::RenderContext;
 pub mod camera;
 #[cfg(feature = "vulkan")]
 pub mod culling;
+pub mod geometry;
 pub mod lighting;
 pub mod pbr;
 pub mod render_graph;

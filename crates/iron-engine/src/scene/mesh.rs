@@ -18,6 +18,20 @@ pub struct Mesh {
     pub(super) radius: f32,
 }
 impl Mesh {
+    pub fn from_geometry(geometry: &crate::Geometry) -> EngineResult<Self> {
+        let vertices = geometry
+            .indices()
+            .iter()
+            .map(|&index| {
+                let v = &geometry.vertices()[index as usize];
+                Vertex {
+                    position: v.position.to_array(),
+                    normal: v.normal.to_array(),
+                }
+            })
+            .collect();
+        Self::new(vertices)
+    }
     pub fn new(vertices: Vec<Vertex>) -> EngineResult<Self> {
         if vertices.is_empty()
             || !vertices.len().is_multiple_of(3)

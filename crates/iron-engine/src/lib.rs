@@ -46,6 +46,7 @@ pub use scene::{
 pub use backend::BackendError as EngineError;
 pub use graphics::ResourceBudget;
 pub use graphics::backend;
+pub use graphics::geometry::{Geometry, MeshBuilder, SurfaceVertex};
 pub use graphics::shaders::*;
 pub use graphics::{
     GpuSubmissionStatistics, GraphicsDevice, ResourceBarrier, ResourceState, ResourceStatistics,

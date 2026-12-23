@@ -27,30 +27,7 @@ fn cube() -> EngineResult<Mesh> {
     box_mesh([1.; 3])
 }
 fn box_mesh(half: [f32; 3]) -> EngineResult<Mesh> {
-    let mut vertices = Vec::with_capacity(36);
-    for axis in 0..3 {
-        for sign in [-1.0, 1.0] {
-            let mut normal = [0.0; 3];
-            normal[axis] = sign;
-            for (u, v) in [
-                (-1., -1.),
-                (1., -1.),
-                (1., 1.),
-                (-1., -1.),
-                (1., 1.),
-                (-1., 1.),
-            ] {
-                let mut position = normal;
-                position[(axis + 1) % 3] = u * sign;
-                position[(axis + 2) % 3] = v;
-                for i in 0..3 {
-                    position[i] *= half[i];
-                }
-                vertices.push(Vertex { position, normal });
-            }
-        }
-    }
-    Mesh::new(vertices)
+    Mesh::from_geometry(&engine::Geometry::cuboid(Vector3::from_array(half))?)
 }
 
 fn grid() -> EngineResult<Scene> {
@@ -167,11 +144,13 @@ fn submitted(gpu: &VulkanBackend) -> u64 {
         .map_or(0, |s| s.drawing.submitted_instances().saturating_sub(1))
 }
 
+#[path = "sandbox/geometry.rs"]
+mod geometry;
 #[path = "sandbox/particles.rs"]
 mod particles;
 #[path = "sandbox/skeleton.rs"]
 mod skeleton;
-const MODES: [Key; 8] = [
+const MODES: [Key; 9] = [
     Key::F1,
     Key::F2,
     Key::F3,
@@ -180,8 +159,9 @@ const MODES: [Key; 8] = [
     Key::F6,
     Key::F7,
     Key::F8,
+    Key::F9,
 ];
-const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | F7 Particules GPU | F8 Animation squelettique | Echap Quitter";
+const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | F7 Particules GPU | F8 Animation squelettique | F9 Geometrie procedurale | Echap Quitter";
 
 fn running(gpu: &mut VulkanBackend) -> bool {
     gpu.poll_events()
@@ -196,6 +176,7 @@ fn main() -> EngineResult<()> {
         println!("{MENU}");
         gpu.set_vsync(false);
         match mode {
+            Key::F9 => geometry::run(&mut gpu, false)?,
             Key::F8 => skeleton::run(&mut gpu, false)?,
             Key::F7 => particles::run(&mut gpu)?,
             Key::F6 => shadows::run(&mut gpu, false)?,
@@ -425,6 +406,7 @@ mod tests {
         skeleton::run(&mut gpu, true)?;
         skeleton::check_weights(&mut gpu)?;
         skeleton::check_morphs(&mut gpu)?;
+        geometry::run(&mut gpu, true)?;
         particles::check(&mut gpu)?;
         shadows::run(&mut gpu, true)?;
         occlusion::run(&mut gpu, true)?;
