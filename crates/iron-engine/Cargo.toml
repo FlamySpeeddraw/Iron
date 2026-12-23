@@ -20,8 +20,11 @@ module_inception = "allow"
 
 [features]
 default = ["vulkan"]
-vulkan = ["dep:ash", "dep:naga", "dep:glfw", "glfw/vulkan", "dep:image", "dep:tobj"]
+vulkan = ["dep:ash", "dep:naga", "dep:glfw", "glfw/vulkan", "dep:image", "dep:tobj", "dep:glslang"]
 
 [[example]]
 name = "sandbox"
 required-features = ["vulkan"]
+
+[build-dependencies]
+glslang = { version = "0.9.1", optional = true }

@@ -23,7 +23,7 @@ mod platform;
 pub mod profiling;
 pub mod threading;
 #[cfg(feature = "vulkan")]
-pub use graphics::{camera::*, culling::*};
+pub use graphics::{camera::*, culling::*, tessellation::*};
 pub use graphics::{lighting::*, pbr::*, viewport::*};
 pub use threading::*;
 #[cfg(feature = "vulkan")]

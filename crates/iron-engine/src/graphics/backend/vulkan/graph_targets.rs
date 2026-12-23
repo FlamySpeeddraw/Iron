@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 #[derive(PartialEq)]
 pub(super) struct GraphFormats {
+    pub tessellated: bool,
     pub graphics: Vec<vk::Format>,
     pub alpha: bool,
     pub initial_compute: usize,
@@ -21,6 +22,7 @@ impl GraphFormats {
         graphics.push(display);
         Ok(Self {
             graphics,
+            tessellated: false,
             alpha: plan.alpha_indirect().is_some(),
             initial_compute: plan.scene_index(),
             geometry: plan

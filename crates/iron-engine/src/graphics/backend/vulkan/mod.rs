@@ -532,7 +532,7 @@ impl GraphicsResourceBackend for VulkanBackend {
         desc: &FrameProgram<'_>,
         graph: crate::RenderGraph,
     ) -> BackendResult<()> {
-        self.prepare_program(desc, FramePlan::from_graph(desc, graph)?, &[], &[])
+        self.prepare_program(desc, FramePlan::from_graph(desc, graph)?, &[], &[], false)
     }
     fn upload_storage_async(&mut self, data: &[u8]) -> BackendResult<()> {
         let storage = &self.active()?.resources.storage;
@@ -578,6 +578,36 @@ impl GraphicsResourceBackend for VulkanBackend {
     }
 }
 impl RendererBackend for VulkanBackend {
+    fn max_tessellation_level(&self) -> Option<u32> {
+        self.device
+            .tessellation
+            .then_some(self.device.limits.max_tessellation_generation_level)
+    }
+    fn prepare_displaced_patches(&mut self, buffer_bytes: usize) -> BackendResult<()> {
+        if !self.device.tessellation {
+            return Err(BackendError(
+                "Vulkan triangle tessellation unavailable".into(),
+            ));
+        }
+        if buffer_bytes < 96 + 96 + 16 || !buffer_bytes.is_multiple_of(16) {
+            return Err(BackendError("Invalid patch storage size".into()));
+        }
+        let desc = FrameProgram {
+            compute: "",
+            vertex: include_str!("patch_vertex.wgsl"),
+            fragment: include_str!("patch_fragment.wgsl"),
+            buffer_bytes,
+            image_size: [1, 1],
+            workgroups: [1; 3],
+        };
+        self.prepare_program(
+            &desc,
+            FramePlan::from_graph(&desc, desc.render_graph()?)?,
+            &[],
+            &[],
+            true,
+        )
+    }
     fn prepare_render_graph(
         &mut self,
         desc: &FrameProgram<'_>,
@@ -647,7 +677,7 @@ impl RendererBackend for VulkanBackend {
                     .ok_or_else(|| BackendError(format!("Missing fragment shader for {name}")))
             })
             .collect::<BackendResult<Vec<_>>>()?;
-        self.prepare_program(desc, plan, &fragments, &compute)
+        self.prepare_program(desc, plan, &fragments, &compute, false)
     }
 
     fn prepare_compute_chain(
@@ -662,6 +692,7 @@ impl RendererBackend for VulkanBackend {
             FramePlan::from_graph(desc, graph)?,
             composite.map(|s| (s, None)).as_slice(),
             additional,
+            false,
         )
     }
     fn extent(&self) -> [u32; 2] {
@@ -679,6 +710,7 @@ impl RendererBackend for VulkanBackend {
             FramePlan::from_graph(desc, graph)?,
             &[(composite, None)],
             &[],
+            false,
         )
     }
     fn query_instance(&mut self, instance: u32) -> BackendResult<()> {
@@ -773,6 +805,7 @@ impl VulkanBackend {
         plan: FramePlan,
         fragments: &[(&str, Option<&str>)],
         additional: &[super::ComputeStage<'_>],
+        tessellated: bool,
     ) -> BackendResult<()> {
         if self.failed {
             return Err(BackendError("Backend requires recreation".into()));
@@ -827,7 +860,10 @@ impl VulkanBackend {
         let pipelines = self.cache.resolve(
             self.device.clone(),
             resources.layout,
-            graph_targets::GraphFormats::new(&plan, self.chain.format)?,
+            graph_targets::GraphFormats {
+                tessellated,
+                ..graph_targets::GraphFormats::new(&plan, self.chain.format)?
+            },
             desc,
             &post,
             additional,

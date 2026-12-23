@@ -226,6 +226,20 @@ impl Pipelines {
                     None,
                 )?);
             }
+            let end = p.modules.len();
+            if format.tessellated {
+                for bytes in [
+                    include_bytes!(concat!(env!("OUT_DIR"), "/patch.tesc.spv")).as_slice(),
+                    include_bytes!(concat!(env!("OUT_DIR"), "/patch.tese.spv")).as_slice(),
+                ] {
+                    let code = ash::util::read_spv(&mut std::io::Cursor::new(bytes))
+                        .map_err(|e| BackendError(e.to_string()))?;
+                    p.modules.push(d.create_shader_module(
+                        &vk::ShaderModuleCreateInfo::default().code(&code),
+                        None,
+                    )?);
+                }
+            }
             let stage = |index: usize, flags| {
                 vk::PipelineShaderStageCreateInfo::default()
                     .module(p.modules[index])
@@ -238,7 +252,7 @@ impl Pipelines {
                 }
                 BackendError::from(error)
             };
-            let compute = (start..p.modules.len())
+            let compute = (start..end)
                 .map(|index| {
                     vk::ComputePipelineCreateInfo::default()
                         .stage(stage(index, vk::ShaderStageFlags::COMPUTE))
@@ -250,13 +264,25 @@ impl Pipelines {
                     .create_compute_pipelines(vk::PipelineCache::null(), &compute, None)
                     .map_err(cleanup)?;
             }
-            let stages = [
-                stage(0, vk::ShaderStageFlags::VERTEX),
-                stage(1, vk::ShaderStageFlags::FRAGMENT),
-            ];
+            let mut stages = vec![stage(0, vk::ShaderStageFlags::VERTEX)];
+            if format.tessellated {
+                stages.push(stage(end, vk::ShaderStageFlags::TESSELLATION_CONTROL));
+                stages.push(stage(
+                    end + 1,
+                    vk::ShaderStageFlags::TESSELLATION_EVALUATION,
+                ));
+            }
+            stages.push(stage(1, vk::ShaderStageFlags::FRAGMENT));
+            let tessellation =
+                vk::PipelineTessellationStateCreateInfo::default().patch_control_points(3);
             let vertex = vk::PipelineVertexInputStateCreateInfo::default();
-            let assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
-                .topology(vk::PrimitiveTopology::TRIANGLE_LIST);
+            let assembly = vk::PipelineInputAssemblyStateCreateInfo::default().topology(
+                if format.tessellated {
+                    vk::PrimitiveTopology::PATCH_LIST
+                } else {
+                    vk::PrimitiveTopology::TRIANGLE_LIST
+                },
+            );
             let viewport = vk::PipelineViewportStateCreateInfo::default()
                 .viewport_count(1)
                 .scissor_count(1);
@@ -302,6 +328,11 @@ impl Pipelines {
                 graphics.color_blend_state(&alpha)
             } else {
                 graphics
+            };
+            let scene = if format.tessellated {
+                scene.tessellation_state(&tessellation)
+            } else {
+                scene
             };
             p.graphics = d
                 .create_graphics_pipelines(vk::PipelineCache::null(), &[scene], None)

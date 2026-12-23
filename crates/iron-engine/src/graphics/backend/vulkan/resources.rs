@@ -52,6 +52,12 @@ impl Resources {
                     .descriptor_count(1)
                     .stage_flags(if i == 0 {
                         vk::ShaderStageFlags::VERTEX
+                            | if r.device.tessellation {
+                                vk::ShaderStageFlags::TESSELLATION_CONTROL
+                                    | vk::ShaderStageFlags::TESSELLATION_EVALUATION
+                            } else {
+                                vk::ShaderStageFlags::empty()
+                            }
                             | vk::ShaderStageFlags::COMPUTE
                             | vk::ShaderStageFlags::FRAGMENT
                     } else if i == 1 {

@@ -13,6 +13,8 @@ pub mod lighting;
 pub mod pbr;
 pub mod render_graph;
 pub mod shaders;
+#[cfg(feature = "vulkan")]
+pub mod tessellation;
 #[path = "textures/texture_format.rs"]
 mod texture_format;
 pub mod viewport;

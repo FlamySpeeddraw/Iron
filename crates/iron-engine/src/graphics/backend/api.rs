@@ -683,6 +683,14 @@ pub struct OcclusionResult {
 }
 
 pub trait RendererBackend: GraphicsResourceBackend {
+    fn max_tessellation_level(&self) -> Option<u32> {
+        None
+    }
+    fn prepare_displaced_patches(&mut self, _buffer_bytes: usize) -> BackendResult<()> {
+        Err(BackendError(
+            "Triangle patch tessellation is unsupported".into(),
+        ))
+    }
     fn query_instance(&mut self, _instance: u32) -> BackendResult<()> {
         Err(BackendError("Occlusion queries are unsupported".into()))
     }

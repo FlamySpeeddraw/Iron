@@ -30,6 +30,9 @@ impl HeightMap {
     pub fn dimensions(&self) -> [usize; 2] {
         [self.width, self.depth]
     }
+    pub fn samples(&self) -> &[f32] {
+        &self.samples
+    }
     pub fn spacing(&self) -> f32 {
         self.spacing
     }

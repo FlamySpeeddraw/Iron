@@ -78,6 +78,7 @@ pub(super) struct Device {
     pub queue: vk::Queue,
     pub swap: ash::khr::swapchain::Device,
     pub limits: vk::PhysicalDeviceLimits,
+    pub tessellation: bool,
     pub name: String,
     pub timestamp_bits: u32,
 }
@@ -154,7 +155,12 @@ impl Device {
                     {
                         continue;
                     }
+                    let tessellation = supported.tessellation_shader != 0
+                        && props.limits.max_tessellation_patch_size >= 3
+                        && props.limits.max_tessellation_generation_level > 0
+                        && props.limits.max_per_stage_descriptor_storage_buffers > 0;
                     let core = vk::PhysicalDeviceFeatures::default()
+                        .tessellation_shader(tessellation)
                         .robust_buffer_access(true)
                         .draw_indirect_first_instance(true);
                     let info = vk::DeviceCreateInfo::default()
@@ -178,6 +184,7 @@ impl Device {
                         queue,
                         swap,
                         limits: props.limits,
+                        tessellation,
                         name,
                         timestamp_bits: f.timestamp_valid_bits,
                     });

@@ -361,7 +361,7 @@ impl Commands {
                             d.cmd_pipeline_barrier(
                                 cmd,
                                 S::ALL_COMMANDS,
-                                S::FRAGMENT_SHADER | S::HOST | S::VERTEX_SHADER | S::DRAW_INDIRECT,
+                                S::ALL_GRAPHICS | S::HOST | S::DRAW_INDIRECT,
                                 vk::DependencyFlags::empty(),
                                 &[visible],
                                 &[],
