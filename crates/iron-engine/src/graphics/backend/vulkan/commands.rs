@@ -229,6 +229,9 @@ impl Commands {
                 &vk::CommandBufferBeginInfo::default()
                     .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
             )?;
+            if program.probe.is_some() {
+                d.cmd_reset_query_pool(cmd, program.query.as_ref().unwrap().pool, 0, 1);
+            }
             if self.device.timestamp_bits > 0 {
                 d.cmd_reset_query_pool(
                     cmd,
@@ -454,13 +457,36 @@ impl Commands {
                                 crate::backend::Draw::Direct {
                                     vertices,
                                     instances,
-                                } => d.cmd_draw(
-                                    cmd,
-                                    vertices,
-                                    instances,
-                                    program.first_vertex,
-                                    program.first_instance,
-                                ),
+                                } => {
+                                    let draw = |first, count| {
+                                        d.cmd_draw(
+                                            cmd,
+                                            vertices,
+                                            count,
+                                            program.first_vertex,
+                                            program.first_instance + first,
+                                        )
+                                    };
+                                    if let Some(index) = program.probe {
+                                        let pool = program.query.as_ref().unwrap().pool;
+                                        if index > 0 {
+                                            draw(0, index);
+                                        }
+                                        d.cmd_begin_query(
+                                            cmd,
+                                            pool,
+                                            0,
+                                            vk::QueryControlFlags::empty(),
+                                        );
+                                        draw(index, 1);
+                                        d.cmd_end_query(cmd, pool, 0);
+                                        if index + 1 < instances {
+                                            draw(index + 1, instances - index - 1);
+                                        }
+                                    } else {
+                                        draw(0, instances);
+                                    }
+                                }
                                 crate::backend::Draw::Indirect { offset } => d.cmd_draw_indirect(
                                     cmd,
                                     resources.storage.buffer,

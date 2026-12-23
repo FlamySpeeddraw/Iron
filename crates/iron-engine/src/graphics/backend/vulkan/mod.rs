@@ -9,6 +9,7 @@ mod device;
 mod error;
 mod graph_targets;
 mod metrics;
+mod occlusion;
 mod pipeline;
 mod program;
 mod resources;
@@ -37,6 +38,8 @@ struct Program {
     timings: Vec<metrics::Timing>,
     extra_groups: Vec<[u32; 3]>,
     draw: super::Draw,
+    query: Option<occlusion::Query>,
+    probe: Option<u32>,
     first_vertex: u32,
     first_instance: u32,
 }
@@ -335,6 +338,15 @@ impl VulkanBackend {
                 .queue_submit(device.queue, &[submit], self.commands.done)?;
             self.program.as_mut().unwrap().resources.texture.initialized = true;
             self.stats.submissions += 1;
+            let program = self.program.as_mut().unwrap();
+            let probe = program.probe.take();
+            if let Some(instance) = probe {
+                program
+                    .query
+                    .as_mut()
+                    .unwrap()
+                    .submitted(self.stats.submissions, instance);
+            }
             let dispatches = self.active()?.plan.compute_passes();
             self.stats.dispatches += dispatches as u64;
             let post_count = self.active()?.plan.graphics_passes() - 1;
@@ -344,6 +356,20 @@ impl VulkanBackend {
             snapshot.frame.frame_index = self.stats.submissions;
             snapshot.frame.cpu_time = started.elapsed();
             match self.active()?.draw {
+                super::Draw::Direct {
+                    vertices,
+                    instances,
+                } if probe.is_some() => {
+                    let index = probe.unwrap();
+                    for count in [index, 1, instances - index - 1] {
+                        if count > 0 {
+                            snapshot
+                                .drawing
+                                .record_instanced_draw(vertices.into(), count.into());
+                        }
+                    }
+                    self.stats.draws += u64::from(index > 0) + u64::from(index + 1 < instances);
+                }
                 super::Draw::Direct {
                     vertices,
                     instances: 1,
@@ -653,9 +679,41 @@ impl RendererBackend for VulkanBackend {
             &[],
         )
     }
+    fn query_instance(&mut self, instance: u32) -> BackendResult<()> {
+        let program = self.active()?;
+        if !matches!(program.draw, super::Draw::Direct {instances, ..} if instance < instances) {
+            return Err(BackendError(
+                "Occlusion query requires a valid direct instance".into(),
+            ));
+        }
+        let program = self.program.as_mut().unwrap();
+        if program.probe.is_some() {
+            return Err(BackendError(
+                "A query is already scheduled for this draw".into(),
+            ));
+        }
+        if program.query.is_none() {
+            program.query = Some(occlusion::Query::new(self.device.clone())?);
+        }
+        program.probe = Some(instance);
+        Ok(())
+    }
+
+    fn poll_occlusion(&mut self) -> BackendResult<Option<super::OcclusionResult>> {
+        self.active()?;
+        let Some(query) = self.program.as_mut().unwrap().query.as_mut() else {
+            return Ok(None);
+        };
+        if query.pending() && unsafe { self.device.raw.get_fence_status(self.commands.done) }? {
+            query.resolve()?;
+        }
+        Ok(query.take())
+    }
+
     fn set_draw(&mut self, draw: super::Draw) -> BackendResult<()> {
         draw.validate(self.active()?.resources.storage.size)?;
         let program = self.program.as_mut().unwrap();
+        program.probe = None;
         program.draw = draw;
         program.first_vertex = 0;
         program.first_instance = 0;
@@ -802,6 +860,8 @@ impl VulkanBackend {
             extra_groups: additional.iter().map(|s| s.workgroups).collect(),
             first_vertex: primary.first_vertex,
             first_instance: primary.first_instance,
+            query: None,
+            probe: None,
             draw: super::Draw::Direct {
                 vertices: primary.vertices,
                 instances: primary.instances,

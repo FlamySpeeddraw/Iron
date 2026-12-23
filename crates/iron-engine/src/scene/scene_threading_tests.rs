@@ -117,6 +117,7 @@ fn parallel_packing_and_visibility_match_serial() {
         &models,
         None,
         Some(culler),
+        None,
     )
     .unwrap();
     let b = preparation::prepare(
@@ -126,6 +127,7 @@ fn parallel_packing_and_visibility_match_serial() {
         &models,
         jobs,
         Some(culler),
+        None,
     )
     .unwrap();
     assert_eq!(serial, parallel);
@@ -134,7 +136,18 @@ fn parallel_packing_and_visibility_match_serial() {
     assert_eq!(b.parallel_models, 1026);
     assert_eq!(u32::from_ne_bytes(parallel[1026 * 24]), 1);
     models[500].0.mesh = 1;
-    assert!(preparation::prepare(&mut parallel, &meshes, &instances, &models, jobs, None).is_err());
+    assert!(
+        preparation::prepare(
+            &mut parallel,
+            &meshes,
+            &instances,
+            &models,
+            jobs,
+            None,
+            None
+        )
+        .is_err()
+    );
     models[500].0.mesh = 0;
     parallel.clear();
     preparation::prepare(
@@ -144,6 +157,7 @@ fn parallel_packing_and_visibility_match_serial() {
         &models,
         jobs,
         Some(culler),
+        None,
     )
     .unwrap();
     assert_eq!(serial, parallel);
@@ -182,6 +196,7 @@ fn measure_scene_preparation() {
                 &scene.models,
                 t.and_then(|pool| pool.render_jobs(scene.models.len())),
                 Some(culler),
+                None,
             )
             .unwrap();
             std::hint::black_box(&words);

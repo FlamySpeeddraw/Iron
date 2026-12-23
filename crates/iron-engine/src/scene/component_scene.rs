@@ -10,6 +10,7 @@ pub struct ComponentScene {
     stack: Vec<super::scene_threading::Node>,
     parallel_transforms: usize,
     pub scene: Scene,
+    pub(super) model_ids: Vec<EntityId>,
     pub(super) models: Vec<(ModelComponent, Matrix4)>,
     pub(super) view: Option<crate::Camera>,
     pub(super) lights: Vec<super::LightComponent>,
@@ -30,6 +31,7 @@ impl ComponentScene {
             stack: Vec::new(),
             parallel_transforms: 0,
             scene: Scene::default(),
+            model_ids: Vec::new(),
             models: Vec::new(),
             view: None,
             lights: Vec::new(),
@@ -139,6 +141,7 @@ impl ComponentScene {
         self.parallel_transforms = 0;
         self.stack.clear();
         self.models.clear();
+        self.model_ids.clear();
         self.view = None;
         self.lights.clear();
         self.stack.extend(
@@ -163,6 +166,7 @@ impl ComponentScene {
             );
             if enabled {
                 if let Some(model) = e.model().filter(|m| m.visible) {
+                    self.model_ids.push(id);
                     self.models.push((*model, world));
                 }
                 if self.camera == Some(id) {

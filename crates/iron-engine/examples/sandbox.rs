@@ -24,6 +24,9 @@ const HELP: &str = "Fleches ou clic gauche + glisser : orbite | Molette ou Page 
 R : reinitialiser | H : aide | Echap : quitter";
 
 fn cube() -> EngineResult<Mesh> {
+    box_mesh([1.; 3])
+}
+fn box_mesh(half: [f32; 3]) -> EngineResult<Mesh> {
     let mut vertices = Vec::with_capacity(36);
     for axis in 0..3 {
         for sign in [-1.0, 1.0] {
@@ -40,6 +43,9 @@ fn cube() -> EngineResult<Mesh> {
                 let mut position = normal;
                 position[(axis + 1) % 3] = u * sign;
                 position[(axis + 2) % 3] = v;
+                for i in 0..3 {
+                    position[i] *= half[i];
+                }
                 vertices.push(Vertex { position, normal });
             }
         }
@@ -161,20 +167,50 @@ fn submitted(gpu: &VulkanBackend) -> u64 {
         .map_or(0, |s| s.drawing.submitted_instances().saturating_sub(1))
 }
 
+const MODES: [Key; 5] = [Key::F1, Key::F2, Key::F3, Key::F4, Key::F5];
+const MENU: &str =
+    "F1 Occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | Echap Quitter";
+
+fn running(gpu: &mut VulkanBackend) -> bool {
+    gpu.poll_events()
+        && !gpu.input().is_key_pressed(Key::Escape)
+        && !MODES.iter().any(|&key| gpu.input().is_key_pressed(key))
+}
+
 fn main() -> EngineResult<()> {
-    let verify = std::env::args().any(|a| a == "--verify");
-    let mut gpu = VulkanBackend::with_validation(1280, 720, "Iron | 10 000 cubes", false, verify)?;
+    let mut gpu = VulkanBackend::new(1280, 720, "Iron | Sandbox", false)?;
+    let mut mode = Key::F1;
+    loop {
+        println!("{MENU}");
+        gpu.set_vsync(false);
+        match mode {
+            Key::F1 => occlusion::run(&mut gpu, false)?,
+            Key::F3 => lod::run(&mut gpu, false)?,
+            _ => wave(&mut gpu, mode, false)?,
+        }
+        let Some(next) = MODES.into_iter().find(|&k| gpu.input().is_key_pressed(k)) else {
+            break;
+        };
+        if gpu.input().is_key_pressed(Key::Escape) {
+            break;
+        }
+        mode = next;
+    }
+    Ok(())
+}
+
+fn wave(gpu: &mut VulkanBackend, mode: Key, verify: bool) -> EngineResult<()> {
     let mut scene = grid()?;
     let mesh = cube()?;
-    let benchmark = std::env::args().any(|a| a == "--benchmark");
-    let parallel = std::env::args().any(|a| a == "--parallel");
-    let cpu = parallel || std::env::args().any(|a| a == "--cpu");
+    let parallel = mode == Key::F5;
+    let cpu = parallel || mode == Key::F4;
+    let baseline = gpu.statistics();
     enum Path {
         Cpu(Box<SceneRenderer>),
         Gpu(AnimatedInstances),
     }
     let mut path = if cpu {
-        let mut renderer = SceneRenderer::new(&mut gpu, &mesh, COUNT, DrawMode::Direct)?;
+        let mut renderer = SceneRenderer::new(gpu, &mesh, COUNT, DrawMode::Direct)?;
         if parallel {
             renderer.set_threading(Some(SceneThreading::new(SceneThreadingConfig {
                 worker_count: 3,
@@ -183,7 +219,7 @@ fn main() -> EngineResult<()> {
         }
         Path::Cpu(Box::new(renderer))
     } else {
-        Path::Gpu(AnimatedInstances::new(&mut gpu, &mesh, &scene, WAVE)?)
+        Path::Gpu(AnimatedInstances::new(gpu, &mesh, &scene, WAVE)?)
     };
     println!(
         "Animation {} | culling GPU {}",
@@ -215,9 +251,9 @@ fn main() -> EngineResult<()> {
     let mut changed = false;
     let mut wide = None;
     let mut measured = Instant::now();
-    while gpu.poll_events() && !gpu.input().is_key_pressed(Key::Escape) {
+    while running(gpu) {
         let now = Instant::now();
-        let dt = if verify || benchmark {
+        let dt = if verify {
             1. / 60.
         } else {
             (now - previous).as_secs_f32().min(0.1)
@@ -231,7 +267,7 @@ fn main() -> EngineResult<()> {
             gpu.set_vsync(vsync);
         }
         controls.update(gpu.input(), dt);
-        if verify || benchmark {
+        if verify {
             controls.radius = if total < 90 { 126. } else { 8. };
         }
         controls.camera(&mut scene);
@@ -241,14 +277,14 @@ fn main() -> EngineResult<()> {
         match &mut path {
             Path::Gpu(renderer) => {
                 renderer.update(
-                    &mut gpu,
+                    gpu,
                     &scene.camera,
                     [controls.phase, controls.amplitude, 0., 0.],
                 )?;
             }
             Path::Cpu(renderer) => {
                 controls.animate(&mut scene);
-                renderer.update(&mut gpu, &scene)?;
+                renderer.update(gpu, &scene)?;
             }
         }
         if verify {
@@ -268,13 +304,13 @@ fn main() -> EngineResult<()> {
         }
         frames += 1;
         total += 1;
-        if (verify || benchmark) && (total == 90 || total == 180) {
+        if verify && (total == 90 || total == 180) {
             gpu.wait_for_submission()?;
             let fps = 75. / measured.elapsed().as_secs_f64();
             let mut args = [0; 8];
             gpu.read_storage(&mut args)?;
             let count = u32::from_ne_bytes(args[4..].try_into().unwrap()) as u64;
-            assert_eq!(count, submitted(&gpu));
+            assert_eq!(count, submitted(gpu));
             assert!((1..=COUNT as u64).contains(&count));
             if total == 90 {
                 wide = Some(count);
@@ -303,7 +339,7 @@ fn main() -> EngineResult<()> {
                 })
                 .map_or_else(|| "n/d".to_owned(), |ms| format!("{ms:.2} ms"));
             let [w, h] = gpu.extent();
-            let visible = submitted(&gpu);
+            let visible = submitted(gpu);
             println!(
                 "{visible}/{COUNT} cubes | {} triangles | {w}x{h} | {fps:.1} FPS | {:.2} ms/image | GPU moyen {gpu_ms} | {} draws/image | {} dispatch/image | VSync {vsync} | vitesse {:.1}x | amplitude {:.1} | pause {}",
                 visible * 12,
@@ -318,7 +354,7 @@ fn main() -> EngineResult<()> {
             frames = 0;
             start = Instant::now();
         }
-        if (verify || benchmark) && total == 180 {
+        if verify && total == 180 {
             break;
         }
     }
@@ -326,33 +362,29 @@ fn main() -> EngineResult<()> {
     if verify {
         assert_eq!(total, 180);
         assert!(changed, "No change in sampled pixels");
-        assert_eq!(gpu.statistics().draws, 2 * total);
-        assert_eq!(gpu.statistics().dispatches, total);
+        assert_eq!(gpu.statistics().draws - baseline.draws, 2 * total);
+        assert_eq!(gpu.statistics().dispatches - baseline.dispatches, total);
         if let Path::Gpu(renderer) = &mut path {
-            assert!(
-                renderer
-                    .update(&mut gpu, &scene.camera, [f32::NAN; 4])
-                    .is_err()
-            );
+            assert!(renderer.update(gpu, &scene.camera, [f32::NAN; 4]).is_err());
             let mut pixels = Vec::new();
             for radius in [126., 25., 8.] {
                 controls.radius = radius;
                 controls.camera(&mut scene);
                 renderer.update(
-                    &mut gpu,
+                    gpu,
                     &scene.camera,
                     [controls.phase, controls.amplitude, 0., 0.],
                 )?;
                 pixels.push(gpu.submit_sample()?.unwrap());
             }
             gpu.release()?;
-            let mut reference = SceneRenderer::new(&mut gpu, &mesh, COUNT, DrawMode::Direct)?;
-            assert!(renderer.update(&mut gpu, &scene.camera, [0.; 4]).is_err());
+            let mut reference = SceneRenderer::new(gpu, &mesh, COUNT, DrawMode::Direct)?;
+            assert!(renderer.update(gpu, &scene.camera, [0.; 4]).is_err());
             controls.animate(&mut scene);
             for (radius, pixel) in [126., 25., 8.].into_iter().zip(pixels) {
                 controls.radius = radius;
                 controls.camera(&mut scene);
-                reference.update(&mut gpu, &scene)?;
+                reference.update(gpu, &scene)?;
                 let expected = gpu.submit_sample()?.unwrap();
                 assert!(
                     expected.iter().zip(pixel).all(|(&a, b)| a.abs_diff(b) <= 2),
@@ -363,12 +395,22 @@ fn main() -> EngineResult<()> {
         }
         println!("Verified {COUNT} instances and {total} frames");
     }
-    gpu.release()
+    gpu.release()?;
+
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vulkan_scenes() -> EngineResult<()> {
+        let mut gpu = VulkanBackend::with_validation(1280, 720, "Iron | Tests", false, true)?;
+        occlusion::run(&mut gpu, true)?;
+        wave(&mut gpu, Key::F2, true)?;
+        lod::run(&mut gpu, true)
+    }
 
     #[test]
     fn wave_pauses_and_resumes() {
@@ -395,6 +437,443 @@ mod tests {
             assert_eq!(x, (i % SIDE) as f32 - 49.5);
             assert_eq!(z, (i / SIDE) as f32 - 49.5);
             assert!(y.abs() <= controls.amplitude);
+        }
+        Ok(())
+    }
+}
+
+mod lod {
+    use super::*;
+    use engine::{ComponentScene, LodChain, LodLevel, LodMetric, ModelComponent};
+
+    fn sphere(rows: usize) -> EngineResult<Mesh> {
+        let cols = rows * 2;
+        let mut vertices = Vec::with_capacity(6 * cols * (rows - 1));
+        let point = |x: usize, y: usize| {
+            let (s, c) = ((x % cols) as f32 * std::f32::consts::TAU / cols as f32).sin_cos();
+            let (v, r) = ((y as f32 / rows as f32 - 0.5) * std::f32::consts::PI).sin_cos();
+            let position = [r * c, v, r * s];
+            Vertex {
+                position,
+                normal: position,
+            }
+        };
+        for y in 0..rows {
+            for x in 0..cols {
+                let (a, b, c, d) = (
+                    point(x, y),
+                    point(x + 1, y),
+                    point(x + 1, y + 1),
+                    point(x, y + 1),
+                );
+                if y > 0 {
+                    vertices.extend([a, c, b]);
+                }
+                if y + 1 < rows {
+                    vertices.extend([a, d, c]);
+                }
+            }
+        }
+        Mesh::new(vertices)
+    }
+
+    fn chain(metric: LodMetric, height: u32) -> EngineResult<LodChain> {
+        let threshold = |distance| match metric {
+            LodMetric::Distance => distance,
+            LodMetric::ProjectedDiameter => height as f32 / distance,
+        };
+        LodChain::new(
+            metric,
+            vec![
+                LodLevel {
+                    mesh: 1,
+                    threshold: threshold(10.),
+                },
+                LodLevel {
+                    mesh: 2,
+                    threshold: threshold(30.),
+                },
+            ],
+            0.1,
+        )
+    }
+
+    pub(super) fn run(gpu: &mut VulkanBackend, verify: bool) -> EngineResult<()> {
+        let meshes = [sphere(24)?, sphere(10)?, sphere(4)?];
+        let mut scene = ComponentScene::new();
+        scene.scene.shadows = false;
+        scene.scene.camera =
+            Camera::perspective(std::f32::consts::FRAC_PI_2, 16. / 9., 0.1, 500.).unwrap();
+        let id = scene.create_entity("Sphere");
+        let material = Material {
+            albedo: [0.02, 0.5, 0.94],
+            metallic: 0.25,
+            roughness: 0.35,
+            emission: 0.1,
+        };
+        scene
+            .entity_mut(id)
+            .unwrap()
+            .set_model(ModelComponent::new(0, material));
+        let height = gpu.extent()[1].max(1);
+        for mode in [DrawMode::GpuDriven, DrawMode::Indirect, DrawMode::Direct] {
+            let mut renderer = SceneRenderer::from_meshes(gpu, &meshes.each_ref(), 2, mode, None)?;
+            renderer.set_cpu_culling(mode == DrawMode::Direct)?;
+            if !verify {
+                let mut metric = LodMetric::Distance;
+                renderer.set_lod(0, Some(chain(metric, height)?))?;
+                let mut controls = Controls {
+                    radius: 8.,
+                    ..Default::default()
+                };
+                let mut last = Instant::now();
+                let mut report = last;
+                let mut frames = 0u32;
+                println!(
+                    "LOD | M : distance / pixels | Molette ou Page haut/bas : zoom | Fleches : orbite | Echap : quitter"
+                );
+                while running(gpu) {
+                    let dt = last.elapsed().as_secs_f32().min(0.1);
+                    last = Instant::now();
+                    if gpu.input().is_key_pressed(Key::M) {
+                        metric = match metric {
+                            LodMetric::Distance => LodMetric::ProjectedDiameter,
+                            LodMetric::ProjectedDiameter => LodMetric::Distance,
+                        };
+                        renderer.set_lod(0, Some(chain(metric, height)?))?;
+                    }
+                    controls.update(gpu.input(), dt);
+                    controls.camera(&mut scene.scene);
+                    if !renderer.render_components(gpu, &mut scene)? {
+                        std::thread::sleep(std::time::Duration::from_millis(16));
+                        continue;
+                    }
+                    frames += 1;
+                    if report.elapsed().as_secs_f32() >= 0.5 {
+                        let level = renderer.model_lod(id).unwrap();
+                        println!(
+                            "{metric:?} | {:.1} | LOD {level} | {} triangles | {:.0} FPS",
+                            controls.radius,
+                            meshes[level].vertex_count() / 3,
+                            frames as f32 / report.elapsed().as_secs_f32()
+                        );
+                        report = Instant::now();
+                        frames = 0;
+                    }
+                }
+                return gpu.release();
+            }
+            renderer.set_threading(Some(SceneThreading::new(SceneThreadingConfig {
+                worker_count: 2,
+                minimum_render_items: 2,
+                ..Default::default()
+            })?));
+            for metric in [LodMetric::Distance, LodMetric::ProjectedDiameter] {
+                renderer.set_lod(0, Some(chain(metric, height)?))?;
+                let mut samples = [None; 3];
+                for (distance, level) in [
+                    (4., 0),
+                    (10.4, 0),
+                    (11.5, 1),
+                    (9.5, 1),
+                    (8.5, 0),
+                    (36., 2),
+                    (29., 2),
+                    (26., 1),
+                    (4., 0),
+                ] {
+                    gpu.poll_events();
+                    scene
+                        .scene
+                        .camera
+                        .set_position(Vector3::new(0., 0., distance));
+                    renderer.update_components(gpu, &mut scene)?;
+                    assert_eq!(renderer.model_lod(id), Some(level));
+                    let pixel = gpu
+                        .submit_sample()?
+                        .ok_or_else(|| BackendError("Skipped LOD sample".into()))?;
+                    if let Some((previous_distance, previous_pixel)) = samples[level] {
+                        if previous_distance == distance {
+                            assert_eq!(pixel, previous_pixel);
+                        }
+                    } else {
+                        samples[level] = Some((distance, pixel));
+                    }
+                    let mut args = [0; 8];
+                    gpu.read_storage(&mut args)?;
+                    assert_eq!(
+                        u32::from_ne_bytes(args[..4].try_into().unwrap()) as usize,
+                        meshes[level].vertex_count()
+                    );
+                    assert_eq!(u32::from_ne_bytes(args[4..].try_into().unwrap()), 1);
+                    assert_eq!(
+                        gpu.device()
+                            .performance_snapshot()
+                            .unwrap()
+                            .drawing
+                            .submitted_triangles(),
+                        (meshes[level].vertex_count() / 3) as u64 + 1
+                    );
+                }
+                scene.scene.instances.push(Instance {
+                    mesh: 0,
+                    position: [3., 0., -40.],
+                    scale: 1.,
+                    yaw: 0.,
+                    material,
+                });
+                renderer.update_components(gpu, &mut scene)?;
+                assert_eq!(renderer.instance_lod(0), Some(2));
+                assert_eq!(renderer.model_lod(id), Some(0));
+                assert_eq!(renderer.preparation_stats().parallel_models, 2);
+                assert_eq!(gpu.submit_sample()?, samples[0].map(|(_, pixel)| pixel));
+                scene.scene.instances.clear();
+                renderer.set_lod(0, None)?;
+                for (level, sample) in samples.into_iter().enumerate() {
+                    let (distance, expected) = sample.unwrap();
+                    scene
+                        .scene
+                        .camera
+                        .set_position(Vector3::new(0., 0., distance));
+                    scene
+                        .entity_mut(id)
+                        .unwrap()
+                        .set_model(ModelComponent::new(level, material));
+                    renderer.update_components(gpu, &mut scene)?;
+                    assert_eq!(renderer.model_lod(id), None);
+                    assert_eq!(gpu.submit_sample()?, Some(expected));
+                    scene.entity_mut(id).unwrap().model_mut().unwrap().hide();
+                    renderer.update_components(gpu, &mut scene)?;
+                    assert_ne!(gpu.submit_sample()?.unwrap(), expected);
+                }
+                scene
+                    .entity_mut(id)
+                    .unwrap()
+                    .set_model(ModelComponent::new(0, material));
+            }
+            println!("Verified {mode:?} LOD distance, projected size, hysteresis and mixed levels");
+            gpu.release()?;
+        }
+        Ok(())
+    }
+}
+
+mod occlusion {
+    use super::*;
+    const HELP: &str = "O : Hi-Z | B : deplacer le mur | Espace : pause | Fleches / souris : orbite | Molette : zoom | V : VSync | R : reset";
+
+    fn wall() -> Instance {
+        Instance {
+            mesh: 0,
+            position: [0., 0., 55.],
+            scale: 1.,
+            yaw: 0.,
+            material: Material {
+                albedo: [0.78, 0.22, 0.055],
+                metallic: 0.14,
+                roughness: 0.56,
+                emission: 0.04,
+            },
+        }
+    }
+
+    fn controls() -> Controls {
+        Controls {
+            radius: 135.,
+            elevation: 0.15,
+            azimuth: 0.,
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn run(gpu: &mut VulkanBackend, verify: bool) -> EngineResult<()> {
+        let obstacle = box_mesh([32., 13., 0.5])?.with_occluder(true);
+        let object = cube()?;
+        let mut scene = grid()?;
+        for instance in &mut scene.instances {
+            instance.mesh = 1;
+        }
+        scene.instances.swap(0, 50 * SIDE + 73);
+        scene.instances.insert(0, wall());
+        let meshes = [&obstacle, &object];
+        if verify {
+            return check(gpu, scene, &meshes);
+        }
+        let mut renderer = SceneRenderer::from_meshes(
+            gpu,
+            &meshes,
+            scene.instances.len(),
+            DrawMode::Direct,
+            None,
+        )?;
+        let mut camera = controls();
+        let mut last = Instant::now();
+        let mut report = last;
+        let mut enabled = true;
+        let mut open = false;
+        let mut vsync = false;
+        let mut frames = 0u32;
+        let mut probe = true;
+        let mut result = None;
+        println!("{} | {COUNT} cubes + mur\n{HELP}", gpu.device_name());
+        while running(gpu) {
+            let dt = last.elapsed().as_secs_f32().min(0.1);
+            last = Instant::now();
+            let input = gpu.input();
+            if input.is_key_pressed(Key::H) {
+                println!("{MENU}\n{HELP}");
+            }
+            if input.is_key_pressed(Key::O) {
+                enabled = !enabled;
+            }
+            if input.is_key_pressed(Key::B) {
+                open = !open;
+            }
+            camera.update(input, dt);
+            if input.is_key_pressed(Key::R) {
+                camera = controls();
+                open = false;
+            }
+            if input.is_key_pressed(Key::V) {
+                vsync = !vsync;
+                gpu.set_vsync(vsync);
+            }
+            camera.camera(&mut scene);
+            camera.animate(&mut scene);
+            scene.instances[0] = wall();
+            if open {
+                scene.instances[0].position[0] = 105.;
+            }
+            renderer.set_cpu_culling(!probe)?;
+            renderer.set_occlusion_culling(enabled && !probe)?;
+            renderer.update(gpu, &scene)?;
+            if let Some(sample) = gpu.poll_occlusion()? {
+                result = Some(sample.passed);
+            }
+            if probe {
+                gpu.query_instance(1)?;
+            }
+            if !gpu.submit()? {
+                std::thread::sleep(std::time::Duration::from_millis(16));
+                continue;
+            }
+            probe = false;
+            frames += 1;
+            let seconds = report.elapsed().as_secs_f32();
+            if seconds >= 1. {
+                let stats = renderer.preparation_stats();
+                let visible = stats.models - stats.cpu_culled - stats.occluded;
+                let fps = frames as f32 / seconds;
+                let ms = gpu
+                    .device()
+                    .performance_snapshot()
+                    .and_then(|s| s.frame.gpu_time)
+                    .map_or_else(
+                        || "n/d".to_owned(),
+                        |d| format!("{:.2} ms", d.as_secs_f64() * 1000.),
+                    );
+                let test = match result {
+                    Some(true) => "visible",
+                    Some(false) => "aucun pixel",
+                    None => "en attente",
+                };
+                println!(
+                    "{fps:.1} FPS | {:.2} ms/image | GPU {ms} | Hi-Z {enabled} | hors champ {} | occultes {} | soumis {visible}/{} | {} triangles | sonde : {test} | VSync {vsync}",
+                    1000. / fps,
+                    stats.cpu_culled,
+                    stats.occluded,
+                    stats.models,
+                    visible * 12
+                );
+                frames = 0;
+                report = Instant::now();
+                probe = true;
+            }
+        }
+        gpu.release()
+    }
+
+    fn check(gpu: &mut VulkanBackend, mut scene: Scene, meshes: &[&Mesh]) -> EngineResult<()> {
+        let camera = controls();
+        camera.camera(&mut scene);
+        camera.animate(&mut scene);
+        scene.instances[0] = wall();
+        for mode in [DrawMode::Direct, DrawMode::Indirect, DrawMode::GpuDriven] {
+            let mut renderer =
+                SceneRenderer::from_meshes(gpu, meshes, scene.instances.len(), mode, None)?;
+            let mut blocked = None;
+            for open in [false, true, false] {
+                scene.instances[0].position[0] = if open { 105. } else { 0. };
+                renderer.set_occlusion_culling(false)?;
+                renderer.update(gpu, &scene)?;
+                if mode == DrawMode::Direct {
+                    assert!(gpu.query_instance(COUNT as u32 + 1).is_err());
+                    gpu.query_instance(1)?;
+                    assert!(gpu.query_instance(1).is_err());
+                    assert!(gpu.submit()?);
+                    let submission = gpu.statistics().submissions;
+                    let start = Instant::now();
+                    let sample = loop {
+                        if let Some(result) = gpu.poll_occlusion()? {
+                            break result;
+                        }
+                        assert!(start.elapsed().as_secs() < 5, "Occlusion query timed out");
+                        std::thread::yield_now();
+                    };
+                    assert_eq!(sample.submission, submission);
+                    assert_eq!(sample.instance, 1);
+                    assert_eq!(sample.passed, open);
+                    assert!(gpu.poll_occlusion()?.is_none());
+                    renderer.update(gpu, &scene)?;
+                } else {
+                    assert!(gpu.query_instance(1).is_err());
+                }
+                let reference = gpu.submit_sample()?.unwrap();
+                let before = submitted(gpu);
+                if open {
+                    assert_ne!(Some(reference), blocked);
+                } else {
+                    assert_eq!(reference, *blocked.get_or_insert(reference));
+                }
+                renderer.set_occlusion_culling(true)?;
+                renderer.update(gpu, &scene)?;
+                let stats = renderer.preparation_stats();
+                assert_eq!(gpu.submit_sample()?, Some(reference));
+                let after = submitted(gpu);
+                if open {
+                    assert_eq!(stats.occluded, 0);
+                } else {
+                    assert!(stats.occluded > 1000);
+                    assert!(after < before);
+                }
+                println!(
+                    "{mode:?} wall open {open} | Hi-Z {} | submitted {after}/{before}",
+                    stats.occluded
+                );
+            }
+            scene.instances[0].position[0] = 0.;
+            let original = scene.instances[2].position;
+            scene.instances[2].position[0] = 10000.;
+            renderer.update(gpu, &scene)?;
+            let stats = renderer.preparation_stats();
+            assert!(stats.occluded > 1000);
+            gpu.submit_sample()?.unwrap();
+            assert_eq!(submitted(gpu) as usize + stats.occluded + 1, stats.models);
+            if mode != DrawMode::GpuDriven {
+                assert_eq!(stats.cpu_culled, 1);
+            }
+            scene.instances[2].position = original;
+            if mode == DrawMode::Direct {
+                renderer.update(gpu, &scene)?;
+                gpu.query_instance(0)?;
+                assert!(gpu.submit()?);
+                gpu.release_deferred()?;
+                assert!(gpu.poll_occlusion().is_err());
+                gpu.wait_for_submission()?;
+                assert_eq!(gpu.device().resource_statistics().deferred_resources, 0);
+            } else {
+                gpu.release()?;
+            }
         }
         Ok(())
     }

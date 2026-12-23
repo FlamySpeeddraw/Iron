@@ -5,6 +5,7 @@ pub struct Vertex {
     pub normal: [f32; 3],
 }
 pub struct Mesh {
+    pub(super) occluder: bool,
     pub(super) vertices: Vec<Vertex>,
     pub(super) radius: f32,
 }
@@ -28,7 +29,15 @@ impl Mesh {
             }
             radius = radius.max(norm(v.position));
         }
-        Ok(Self { vertices, radius })
+        Ok(Self {
+            vertices,
+            radius,
+            occluder: false,
+        })
+    }
+    pub fn with_occluder(mut self, enabled: bool) -> Self {
+        self.occluder = enabled;
+        self
     }
     pub fn vertex_count(&self) -> usize {
         self.vertices.len()

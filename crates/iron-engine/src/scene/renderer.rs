@@ -7,7 +7,7 @@ use crate::{
 const SHADOW_PIXELS: usize = 256 * 256;
 const FRAME_WORDS: usize = 40;
 const LIGHT_START: usize = FRAME_WORDS + SHADOW_PIXELS;
-const HEADER: usize = LIGHT_START + super::lighting::MAX_LIGHTS * 16;
+pub(super) const HEADER: usize = LIGHT_START + super::lighting::MAX_LIGHTS * 16;
 fn push(words: &mut Vec<[u8; 4]>, values: [f32; 4]) {
     words.extend(values.map(f32::to_ne_bytes));
 }
@@ -23,15 +23,50 @@ pub struct SceneRenderer {
     meshes: std::sync::Arc<[[f32; 4]]>,
     threading: Option<super::SceneThreading>,
     cpu_culling: bool,
+    occlusion: Option<super::occlusion::Occlusion>,
+    lod: Option<Box<super::lod::LodSystem>>,
     stats: super::ScenePreparationStats,
     total_vertices: u32,
     words: Vec<[u8; 4]>,
 }
 
 impl SceneRenderer {
+    pub fn set_lod(&mut self, mesh: usize, chain: Option<super::LodChain>) -> EngineResult<()> {
+        self.lod.get_or_insert_with(Default::default).configure(
+            std::sync::Arc::make_mut(&mut self.meshes),
+            mesh,
+            chain,
+        )
+    }
+
+    pub fn reset_lod_history(&mut self) {
+        if let Some(lod) = &mut self.lod {
+            lod.reset();
+        }
+    }
+
+    pub fn instance_lod(&self, index: usize) -> Option<usize> {
+        self.lod.as_ref()?.level(super::lod::Key::Instance(index))
+    }
+
+    pub fn model_lod(&self, entity: super::EntityId) -> Option<usize> {
+        self.lod.as_ref()?.level(super::lod::Key::Entity(entity))
+    }
+
     pub fn set_threading(&mut self, threading: Option<super::SceneThreading>) {
         self.threading = threading;
     }
+    pub fn set_occlusion_culling(&mut self, enabled: bool) -> EngineResult<()> {
+        if let Some(state) = &mut self.occlusion {
+            state.enabled = enabled;
+        } else if enabled {
+            return Err(EngineError(
+                "Occlusion requires a marked opaque mesh".into(),
+            ));
+        }
+        Ok(())
+    }
+
     pub fn set_cpu_culling(&mut self, enabled: bool) -> EngineResult<()> {
         if enabled && self.mode == DrawMode::GpuDriven {
             return Err(EngineError(
@@ -158,16 +193,18 @@ impl SceneRenderer {
             mode,
             capacity,
             count: count as u32,
+            occlusion: super::occlusion::Occlusion::new(meshes, &ranges),
             meshes: ranges.into(),
             threading: None,
             cpu_culling: false,
+            lod: None,
             stats: Default::default(),
             total_vertices: total,
             words,
         })
     }
     pub fn update(&mut self, backend: &mut dyn RendererBackend, scene: &Scene) -> EngineResult<()> {
-        self.update_frame(backend, scene, &scene.camera, &[], &[])
+        self.update_frame(backend, scene, &scene.camera, &[], &[], &[])
     }
     pub fn update_components(
         &mut self,
@@ -181,6 +218,7 @@ impl SceneRenderer {
             components.view.as_ref().unwrap_or(&components.scene.camera),
             &components.lights,
             &components.models,
+            &components.model_ids,
         )?;
         self.stats.parallel_transforms = components.parallel_transform_count();
         Ok(())
@@ -200,6 +238,7 @@ impl SceneRenderer {
         camera: &crate::Camera,
         lights: &[super::LightComponent],
         models: &[(super::ModelComponent, crate::Matrix4)],
+        ids: &[super::EntityId],
     ) -> EngineResult<()> {
         if backend.resources() != Some(self.resources) {
             return Err(EngineError("Scene resources are stale or foreign".into()));
@@ -222,6 +261,8 @@ impl SceneRenderer {
         }
         let [w, h] = backend.extent();
         let gpu = self.mode == DrawMode::GpuDriven;
+        let occlusion = self.occlusion.as_mut().filter(|o| o.enabled);
+        let cpu = self.cpu_culling || (!gpu && occlusion.is_some());
         let words = &mut self.words;
         words.clear();
         words.extend(
@@ -232,7 +273,13 @@ impl SceneRenderer {
                 0,
                 n as u32,
                 self.capacity as u32,
-                if self.cpu_culling { 2 } else { gpu as u32 },
+                if cpu {
+                    2
+                } else if gpu && occlusion.is_some() {
+                    3
+                } else {
+                    gpu as u32
+                },
                 (scene.shadows && primary.is_some()) as u32,
             ]
             .map(u32::to_ne_bytes),
@@ -272,7 +319,7 @@ impl SceneRenderer {
         {
             return Err(EngineError("Non-finite scene parameters".into()));
         }
-        let culler = if self.cpu_culling {
+        let culler = if cpu {
             Some(
                 crate::FrustumCuller::new(&camera)
                     .ok_or_else(|| EngineError("Invalid camera frustum".into()))?,
@@ -281,26 +328,43 @@ impl SceneRenderer {
             None
         };
         let jobs = self.threading.as_ref().and_then(|t| t.render_jobs(n));
-        let stats = super::preparation::prepare(
+        let mut stats = super::preparation::prepare(
             words,
             &self.meshes,
             &scene.instances,
             models,
             jobs,
             culler,
+            self.lod
+                .as_mut()
+                .and_then(|lod| lod.begin(&camera, h.max(1), ids, scene.instances.len())),
         )?;
-        let visible = (n - stats.cpu_culled) as u32;
+        let vertices = self.lod.as_ref().map_or(self.count, |lod| {
+            if lod.max_vertices == 0 {
+                self.count
+            } else {
+                lod.max_vertices
+            }
+        });
+        words[0] = vertices.to_ne_bytes();
+        if let Some(state) = occlusion {
+            stats.occluded = state.filter(camera.view_projection_matrix(), [w, h], words, n, gpu);
+        }
+        let visible = (n - stats.cpu_culled - stats.occluded) as u32;
         if !gpu {
             words[1] = visible.to_ne_bytes();
         }
         backend.write_storage(words.as_flattened())?;
         backend.set_draw(match self.mode {
             DrawMode::Direct if visible > 0 => Draw::Direct {
-                vertices: self.count,
+                vertices,
                 instances: visible,
             },
             _ => Draw::Indirect { offset: 0 },
         })?;
+        if let Some(lod) = &mut self.lod {
+            lod.commit();
+        }
         self.stats = stats;
         Ok(())
     }

@@ -9,6 +9,7 @@ pub struct ScenePreparationStats {
     pub parallel_models: usize,
     pub parallel_transforms: usize,
     pub cpu_culled: usize,
+    pub occluded: usize,
 }
 
 pub(super) enum Input {
@@ -16,6 +17,7 @@ pub(super) enum Input {
     Model(ModelComponent, Matrix4),
 }
 pub(super) struct Packed {
+    mesh: usize,
     data: [[f32; 4]; 6],
     visible: bool,
 }
@@ -90,7 +92,11 @@ fn pack(input: Input, meshes: &[[f32; 4]], culler: Option<&FrustumCuller>) -> En
     } else {
         true
     };
-    Ok(Packed { data, visible })
+    Ok(Packed {
+        mesh: model.mesh,
+        data,
+        visible,
+    })
 }
 
 pub(super) fn prepare(
@@ -100,6 +106,7 @@ pub(super) fn prepare(
     models: &[(ModelComponent, Matrix4)],
     jobs: Option<&super::SceneThreading>,
     culler: Option<FrustumCuller>,
+    mut lod: Option<super::lod::LodFrame<'_>>,
 ) -> EngineResult<ScenePreparationStats> {
     let n = instances.len() + models.len();
     let mut stats = ScenePreparationStats {
@@ -115,7 +122,10 @@ pub(super) fn prepare(
     if culler.is_some() {
         words.resize(start + n * 24, [0; 4]);
     }
-    let mut append = |i: usize, packed: Packed| {
+    let mut append = |i: usize, mut packed: Packed| {
+        if let Some(frame) = &mut lod {
+            frame.apply(i, packed.mesh, &mut packed.data, meshes);
+        }
         let data = packed.data.as_flattened();
         if culler.is_some() {
             for (dst, value) in words[start + i * 24..][..24].iter_mut().zip(data) {

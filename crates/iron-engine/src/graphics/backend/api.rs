@@ -512,7 +512,21 @@ impl Draw {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OcclusionResult {
+    pub submission: u64,
+    pub instance: u32,
+    pub passed: bool,
+}
+
 pub trait RendererBackend: GraphicsResourceBackend {
+    fn query_instance(&mut self, _instance: u32) -> BackendResult<()> {
+        Err(BackendError("Occlusion queries are unsupported".into()))
+    }
+    fn poll_occlusion(&mut self) -> BackendResult<Option<OcclusionResult>> {
+        Err(BackendError("Occlusion queries are unsupported".into()))
+    }
+
     fn prepare_render_graph(
         &mut self,
         program: &FrameProgram<'_>,

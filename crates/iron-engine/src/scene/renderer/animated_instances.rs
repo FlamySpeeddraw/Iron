@@ -15,6 +15,11 @@ impl AnimatedInstances {
         scene: &Scene,
         animation: &str,
     ) -> EngineResult<Self> {
+        if mesh.occluder {
+            return Err(EngineError(
+                "Animated instances cannot be static occluders".into(),
+            ));
+        }
         if scene.shadows {
             return Err(EngineError(
                 "GPU instance animation requires shadows disabled".into(),

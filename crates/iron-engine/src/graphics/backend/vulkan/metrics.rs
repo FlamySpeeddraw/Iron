@@ -73,6 +73,14 @@ impl VulkanBackend {
             ));
         }
         self.commands.wait()?;
+        if let Some(query) = self
+            .program
+            .as_mut()
+            .or(self.retired.as_mut())
+            .and_then(|p| p.query.as_mut())
+        {
+            query.resolve()?;
+        }
         self.metrics.transfer_pending = false;
         if let Some(mut snapshot) = self.metrics.pending.take() {
             if let Some(super::super::Draw::Indirect { offset }) = self.metrics.pending_draw.take()

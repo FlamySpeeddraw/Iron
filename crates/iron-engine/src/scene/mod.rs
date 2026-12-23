@@ -1,3 +1,6 @@
+mod lod;
+mod occlusion;
+pub use lod::{LodChain, LodLevel, LodMetric};
 mod preparation;
 mod scene_jobs;
 pub use preparation::ScenePreparationStats;

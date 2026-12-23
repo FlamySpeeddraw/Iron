@@ -26,7 +26,7 @@ fn prepare_instance(k:u32){
   let strip=pow(max(0.0,cos(f32(uv.x)*0.147)),14.0)*smoothstep(0.45,0.8,t);
   textureStore(environment,vec2<i32>(uv),vec4<f32>(sky+strip,1.0));
  }
- if k<frame.config.x && frame.config.z==1u{
+ if k<frame.config.x && (frame.config.z==1u || (frame.config.z==3u && frame.data[6u*k+3u].w==0.0)){
   let m=frame.data[6u*k];
   let planes=transpose(frame.view_projection);
   let center=vec4<f32>(m.xyz,1.0);

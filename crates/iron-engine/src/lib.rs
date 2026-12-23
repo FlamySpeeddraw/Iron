@@ -29,8 +29,9 @@ pub use assets::*;
 #[cfg(feature = "vulkan")]
 pub use scene::{
     AnimatedInstances, CameraComponent, ComponentScene, DrawMode, Entity, EntityId, Instance,
-    LightComponent, Material, Mesh, ModelComponent, Scene, ScenePreparationStats, SceneRenderer,
-    SceneThreading, SceneThreadingConfig, TransformComponent, Vertex,
+    LightComponent, LodChain, LodLevel, LodMetric, Material, Mesh, ModelComponent, Scene,
+    ScenePreparationStats, SceneRenderer, SceneThreading, SceneThreadingConfig, TransformComponent,
+    Vertex,
 };
 
 pub use backend::BackendError as EngineError;
