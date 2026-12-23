@@ -1,4 +1,4 @@
-use super::{BoneTrack, Skeleton};
+use super::Skeleton;
 use crate::{EngineError, EngineResult, Matrix4, Transform};
 
 struct PoseData {
@@ -41,15 +41,13 @@ impl SkeletonPose {
             .globals
             .copy_from_slice(self.skeleton.bind_matrices());
     }
-    pub(super) fn evaluate(&mut self, tracks: &[BoneTrack], time: f32) -> EngineResult<()> {
+    pub(super) fn write_locals(
+        &mut self,
+        write: impl FnOnce(&mut [Transform]) -> EngineResult<()>,
+    ) -> EngineResult<()> {
         let bones = self.skeleton.bones();
         let data = &mut self.scratch;
-        for (local, bone) in data.locals.iter_mut().zip(bones) {
-            *local = bone.bind_local;
-        }
-        for track in tracks {
-            data.locals[track.bone] = track.at(time)?;
-        }
+        write(&mut data.locals)?;
         for &i in self.skeleton.order() {
             let local = data.locals[i].to_matrix();
             let world = bones[i]

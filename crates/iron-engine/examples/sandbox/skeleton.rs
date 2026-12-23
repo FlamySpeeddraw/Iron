@@ -1,5 +1,5 @@
 use super::*;
-use engine::VertexWeights;
+use engine::{AnimationLayer, AnimationPlayer, AnimationState, BlendTree, VertexWeights};
 
 fn sleeve(skeleton: &Skeleton) -> EngineResult<Mesh> {
     let mut vertices = Vec::new();
@@ -71,6 +71,53 @@ fn arm() -> EngineResult<AnimationClip> {
 
 pub(super) fn run(gpu: &mut VulkanBackend, verify: bool) -> EngineResult<()> {
     let clip = arm()?;
+    let rig = clip.skeleton();
+    let idle = AnimationClip::new(
+        rig,
+        1.,
+        vec![BoneTrack {
+            bone: 0,
+            interpolation: Interpolation::Step,
+            keys: vec![Keyframe {
+                time: 0.,
+                local: rig.bones()[0].bind_local,
+            }],
+        }],
+    )?;
+    let wrist = AnimationClip::new(
+        rig,
+        1.,
+        vec![BoneTrack {
+            bone: 2,
+            interpolation: Interpolation::Linear,
+            keys: [-1., 1., -1.]
+                .into_iter()
+                .enumerate()
+                .map(|(i, angle)| Keyframe {
+                    time: i as f32 * 0.5,
+                    local: Transform {
+                        rotation: Quaternion::from_rotation_z(angle),
+                        ..rig.bones()[2].bind_local
+                    },
+                })
+                .collect(),
+        }],
+    )?;
+    let mut tree = BlendTree::new(&idle, PlaybackMode::Once);
+    let motion = tree.add_clip(&clip, PlaybackMode::Loop)?;
+    let amplitude = tree.blend(0, motion, 1.)?;
+    let mut player = AnimationPlayer::new(AnimationState::new(tree));
+    let rest = player.add_state(AnimationState::new(BlendTree::new(
+        &idle,
+        PlaybackMode::Once,
+    )))?;
+    let layer = player.add_layer(AnimationLayer::new(
+        BlendTree::new(&wrist, PlaybackMode::Loop),
+        vec![0., 0., 1.],
+        0.,
+    )?)?;
+    let mut layered = false;
+    let mut strength = 1.0f32;
     let mut pose = SkeletonPose::new(clip.skeleton());
     let mut scene = ComponentScene::new();
     scene.scene.shadows = false;
@@ -128,21 +175,65 @@ pub(super) fn run(gpu: &mut VulkanBackend, verify: bool) -> EngineResult<()> {
     let mut controls = initial();
     let mut previous = Instant::now();
     let mut samples = Vec::new();
-    println!("F8 | Espace pause | 1/2 vitesse | souris orbite | molette zoom | R reset");
+    println!(
+        "F8 | B mouvement/repos | L poignet | 3/4 amplitude | Espace pause | 1/2 vitesse | souris orbite | molette zoom | R reset"
+    );
     while verify || running(gpu) {
-        let time = if verify {
-            [0., 1., clip.duration()][samples.len()]
+        let step = if verify {
+            match samples.len() {
+                4 => {
+                    player.transition_to(rest, 1.)?;
+                    player.set_layer_weight(layer, 1.)?;
+                }
+                6 => {
+                    player.transition_to(0, 1.)?;
+                    player.set_layer_weight(layer, 0.)?;
+                }
+                _ => {}
+            }
+            [0., 1., 3., 1., 0.5, 0.5, 1.][samples.len()]
         } else {
             let now = Instant::now();
-            controls.update(gpu.input(), (now - previous).as_secs_f32().min(0.1));
+            let dt = (now - previous).as_secs_f32().min(0.1);
+            let input = gpu.input();
+            controls.update(input, dt);
             previous = now;
-            if gpu.input().is_key_pressed(Key::R) {
-                controls = initial();
+            if input.is_key_pressed(Key::B) && player.target().is_none() {
+                player.transition_to(if player.current() == 0 { rest } else { 0 }, 0.8)?;
             }
-            controls.phase * clip.duration() / std::f32::consts::TAU
+            if input.is_key_pressed(Key::L) {
+                layered = !layered;
+            }
+            strength = (strength
+                + dt * (f32::from(input.is_key_down(Key::Num4))
+                    - f32::from(input.is_key_down(Key::Num3))))
+            .clamp(0., 1.);
+            if input.is_key_pressed(Key::R) {
+                controls = initial();
+                player.reset();
+                layered = false;
+                strength = 1.;
+            }
+            player.set_node_weight(0, amplitude, strength)?;
+            player.set_layer_weight(layer, f32::from(layered))?;
+            if controls.paused || input.is_key_pressed(Key::R) {
+                0.
+            } else {
+                dt * controls.speed
+            }
         };
         controls.camera(&mut scene.scene);
-        clip.sample(time, PlaybackMode::Loop, &mut pose)?;
+        player.advance(step, &mut pose)?;
+        if verify && samples.len() == 4 {
+            let locals = pose.local_transforms();
+            for (bone, angle) in [0.225, -0.4, 1.].into_iter().enumerate() {
+                assert!(
+                    locals[bone]
+                        .rotation
+                        .approx_eq(Quaternion::from_rotation_z(angle), 1e-5)
+                );
+            }
+        }
         renderer.set_skin_pose(1, &pose)?;
         scene.apply_pose(&arm, &pose)?;
         renderer.update_components(gpu, &mut scene)?;
@@ -151,10 +242,13 @@ pub(super) fn run(gpu: &mut VulkanBackend, verify: bool) -> EngineResult<()> {
                 gpu.submit_sample()?
                     .ok_or_else(|| BackendError("Missing skeleton sample".into()))?,
             );
-            if samples.len() == 3 {
+            if samples.len() == 7 {
                 println!("F8 skeleton pixels {samples:?}");
                 assert!(samples[0][2] > samples[1][2]);
                 assert_eq!(samples[0], samples[2]);
+                assert_eq!(samples[1], samples[3]);
+                assert_eq!(samples[0], samples[5]);
+                assert_eq!(samples[1], samples[6]);
                 break;
             }
         } else if !gpu.submit()? {

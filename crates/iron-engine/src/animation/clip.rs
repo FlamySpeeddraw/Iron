@@ -110,10 +110,25 @@ impl AnimationClip {
                 "Invalid sample time or incompatible skeleton".into(),
             ));
         }
+        pose.write_locals(|locals| self.sample_locals(time.into(), mode, locals))
+    }
+    pub(super) fn sample_locals(
+        &self,
+        time: f64,
+        mode: PlaybackMode,
+        locals: &mut [Transform],
+    ) -> EngineResult<()> {
+        let duration = f64::from(self.duration);
         let t = match mode {
-            PlaybackMode::Once => time.clamp(0., self.duration),
-            PlaybackMode::Loop => time.rem_euclid(self.duration),
-        };
-        pose.evaluate(&self.tracks, t)
+            PlaybackMode::Once => time.clamp(0., duration),
+            PlaybackMode::Loop => time.rem_euclid(duration),
+        } as f32;
+        for (local, bone) in locals.iter_mut().zip(self.skeleton.bones()) {
+            *local = bone.bind_local;
+        }
+        for track in &self.tracks {
+            locals[track.bone] = track.at(t)?;
+        }
+        Ok(())
     }
 }

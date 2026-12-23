@@ -1,4 +1,8 @@
+mod blend;
 mod clip;
+mod player;
+pub use blend::BlendTree;
+pub use player::{AnimationLayer, AnimationPlayer, AnimationState};
 mod pose;
 mod skeleton;
 
