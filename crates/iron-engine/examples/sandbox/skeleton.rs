@@ -1,4 +1,31 @@
 use super::*;
+use engine::VertexWeights;
+
+fn sleeve(skeleton: &Skeleton) -> EngineResult<Mesh> {
+    let mut vertices = Vec::new();
+    let mut influences = Vec::new();
+    for row in 0..32 {
+        for side in 0..16 {
+            for (dx, dy) in [(0, 0), (0, 1), (1, 1), (0, 0), (1, 1), (1, 0)] {
+                let angle = (side + dx) as f32 * std::f32::consts::TAU / 16.;
+                let (z, x) = angle.sin_cos();
+                let y = (row + dy) as f32 / 8. - 2.;
+                let t = (y + 0.5).clamp(0., 1.);
+                let radius = 0.22 + 0.05 * (1. - y.abs()).max(0.);
+                vertices.push(Vertex {
+                    position: [radius * x, y, radius * z],
+                    normal: [x, 0., z],
+                });
+                influences.push(VertexWeights {
+                    joints: [0, 1, 0, 0],
+                    weights: [1. - t, t, 0., 0.],
+                });
+            }
+        }
+    }
+    Mesh::new(vertices)?.with_skin(skeleton, influences)
+}
+
 use engine::{
     AnimationClip, Bone, BoneTrack, ComponentScene, Interpolation, Keyframe, ModelComponent,
     PlaybackMode, Quaternion, Skeleton, SkeletonPose, Transform,
@@ -61,10 +88,7 @@ pub(super) fn run(gpu: &mut VulkanBackend, verify: bool) -> EngineResult<()> {
     };
     for (bone, mesh, x, y, material) in [
         (0, 0, 0., 0., gold),
-        (1, 0, 0., 0., gold),
         (2, 0, 0., 0., gold),
-        (0, 1, 0., 1., blue),
-        (1, 1, 0., 1., blue),
         (0, 2, 0., 0.47, blue),
         (2, 2, 0., 0.36, blue),
         (2, 3, -0.38, 0.72, gold),
@@ -78,15 +102,20 @@ pub(super) fn run(gpu: &mut VulkanBackend, verify: bool) -> EngineResult<()> {
             .unwrap()
             .set_model(ModelComponent::new(mesh, material));
     }
+    let sleeve_id = scene.create_entity("Flexible sleeve");
+    scene
+        .entity_mut(sleeve_id)
+        .unwrap()
+        .set_model(ModelComponent::new(1, blue));
     let mut renderer = SceneRenderer::from_meshes(
         gpu,
         &[
             &box_mesh([0.32, 0.32, 0.37])?,
-            &box_mesh([0.18, 0.85, 0.2])?,
+            &sleeve(clip.skeleton())?,
             &box_mesh([0.46, 0.12, 0.23])?,
             &box_mesh([0.08, 0.3, 0.16])?,
         ],
-        9,
+        7,
         DrawMode::GpuDriven,
         None,
     )?;
@@ -114,6 +143,7 @@ pub(super) fn run(gpu: &mut VulkanBackend, verify: bool) -> EngineResult<()> {
         };
         controls.camera(&mut scene.scene);
         clip.sample(time, PlaybackMode::Loop, &mut pose)?;
+        renderer.set_skin_pose(1, &pose)?;
         scene.apply_pose(&arm, &pose)?;
         renderer.update_components(gpu, &mut scene)?;
         if verify {
@@ -123,13 +153,75 @@ pub(super) fn run(gpu: &mut VulkanBackend, verify: bool) -> EngineResult<()> {
             );
             if samples.len() == 3 {
                 println!("F8 skeleton pixels {samples:?}");
-                assert_ne!(samples[0], samples[1]);
+                assert!(samples[0][2] > samples[1][2]);
                 assert_eq!(samples[0], samples[2]);
                 break;
             }
         } else if !gpu.submit()? {
             break;
         }
+    }
+    gpu.release()
+}
+
+#[cfg(test)]
+pub(super) fn check_weights(gpu: &mut VulkanBackend) -> EngineResult<()> {
+    let rig = Skeleton::new(
+        ["A", "B"]
+            .map(|name| Bone {
+                name: name.into(),
+                parent: None,
+                bind_local: Transform::IDENTITY,
+            })
+            .into(),
+    )?;
+    let clip = AnimationClip::new(
+        &rig,
+        2.,
+        [0, 1]
+            .map(|bone| BoneTrack {
+                bone,
+                interpolation: Interpolation::Linear,
+                keys: [0., if bone == 0 { 3. } else { -1. }, 2.]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, x)| Keyframe {
+                        time: i as f32,
+                        local: Transform::from_position(Vector3::new(x, 0., 0.)),
+                    })
+                    .collect(),
+            })
+            .into(),
+    )?;
+    let mesh = box_mesh([0.35; 3])?;
+    let weights = vec![
+        VertexWeights {
+            joints: [0, 1, 0, 0],
+            weights: [1., 3., 0., 0.]
+        };
+        mesh.vertex_count()
+    ];
+    let mesh = mesh.with_skin(&rig, weights)?;
+    let mut pose = SkeletonPose::new(&rig);
+    let mut scene = ComponentScene::new();
+    let id = scene.create_entity("Weighted cube");
+    scene.entity_mut(id).unwrap().set_model(ModelComponent::new(
+        0,
+        Material {
+            albedo: [1.; 3],
+            roughness: 0.5,
+            metallic: 0.,
+            emission: 1.,
+        },
+    ));
+    let mut renderer = SceneRenderer::deferred_taa(gpu, &[&mesh], 1, DrawMode::GpuDriven, None)?;
+    for time in [0., 1., 2., 1.] {
+        clip.sample(time, PlaybackMode::Once, &mut pose)?;
+        renderer.set_skin_pose(0, &pose)?;
+        renderer.update_components(gpu, &mut scene)?;
+        let pixel = gpu.submit_sample()?.unwrap();
+        println!("Weighted skin {time} {pixel:?}");
+        assert_eq!(pixel[0] > 100, time != 2.);
     }
     gpu.release()
 }

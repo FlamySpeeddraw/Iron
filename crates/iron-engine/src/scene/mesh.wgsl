@@ -12,6 +12,6 @@ fn mesh_vertex(v:u32,index:u32)->Output{
  }
  let pos=world(v,i);
  let p=frame.view_projection*vec4<f32>(pos,1.0);
- let normal=normal_world(frame.data[vertex_offset(v,i)+1u].xyz,i);
+ let normal=vertex_normal(v,i);
  return Output(vec4<f32>(p.xy,0.5*(p.z+p.w),p.w),pos,normal,i);
 }

@@ -8,6 +8,7 @@ struct Snapshot {
     extent: [u32; 2],
     ids: Vec<EntityId>,
     data: Vec<Word>,
+    palette: Vec<Word>,
 }
 
 pub(super) struct Temporal {
@@ -100,6 +101,16 @@ impl Temporal {
             words.resize(start + 24, [0; 4]);
         }
     }
+    pub fn append_palette(&self, words: &mut Vec<Word>, len: usize) {
+        if len == 0 {
+            return;
+        }
+        if self.previous.palette.len() == len {
+            words.extend_from_slice(&self.previous.palette);
+        } else {
+            words.extend_from_within(words.len() - len..);
+        }
+    }
     pub fn capture(
         &mut self,
         words: &[Word],
@@ -107,12 +118,17 @@ impl Temporal {
         ids: &[EntityId],
         extent: [u32; 2],
         submission: u64,
+        palette_words: usize,
     ) {
         if !self.enabled && self.shutter.unwrap_or_default() == 0. {
             self.reset();
             return;
         }
         let next = &mut self.pending;
+        next.palette.clear();
+        next.palette.extend_from_slice(
+            &words[words.len() - 2 * palette_words..words.len() - palette_words],
+        );
         next.extent = extent;
         next.ids.clear();
         next.ids.extend_from_slice(ids);
@@ -129,6 +145,20 @@ impl Temporal {
 mod tests {
     use super::*;
     #[test]
+    fn palette_tracks_only_the_last_submitted_pose() {
+        let mut state = Temporal::new(false);
+        for (submission, current, expected) in
+            [(0, 1, 1), (0, 2, 2), (1, 3, 2), (1, 4, 2), (2, 5, 4)]
+        {
+            let mut data = vec![[0; 4]; HEADER + 28];
+            state.prepare(&mut data, 1, 1, &[], [640, 480], submission);
+            data.push([current; 4]);
+            state.append_palette(&mut data, 1);
+            assert_eq!(data.last(), Some(&[expected; 4]));
+            state.capture(&data, 1, &[], [640, 480], submission, 1);
+        }
+    }
+    #[test]
     fn only_submitted_frames_become_history() {
         let mut state = Temporal::new(false);
         let start = HEADER + 28;
@@ -137,7 +167,7 @@ mod tests {
         let initial = data.clone();
         state.prepare(&mut data, 1, 1, &[], [640, 480], 0);
         assert_ne!(data[33], initial[33]);
-        state.capture(&data, 1, &[], [640, 480], 0);
+        state.capture(&data, 1, &[], [640, 480], 0, 0);
         for (submission, width, valid) in [
             (0, 640, false),
             (1, 640, true),

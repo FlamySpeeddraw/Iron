@@ -10,7 +10,7 @@ fn normal_at(g:vec4<f32>)->vec3<f32>{
  let weights=vec3<f32>(g.xy,1.0-g.x-g.y);
  var normal=vec3<f32>(0);
  for(var j=0u;j<3u;j++){
-  normal+=weights[j]*normal_world(frame.data[vertex_offset(first+j,i)+1u].xyz,i);
+  normal+=weights[j]*vertex_normal(first+j,i);
  }
  return normalize(normal);
 }

@@ -4,7 +4,14 @@ pub struct Vertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
 }
+#[derive(Clone, Copy, Debug)]
+pub struct VertexWeights {
+    pub joints: [u32; 4],
+    pub weights: [f32; 4],
+}
+
 pub struct Mesh {
+    pub(super) skin: Option<(crate::Skeleton, Vec<VertexWeights>)>,
     pub(super) occluder: bool,
     pub(super) vertices: Vec<Vertex>,
     pub(super) radius: f32,
@@ -33,7 +40,35 @@ impl Mesh {
             vertices,
             radius,
             occluder: false,
+            skin: None,
         })
+    }
+    pub fn vertices(&self) -> &[Vertex] {
+        &self.vertices
+    }
+    pub fn with_skin(
+        mut self,
+        skeleton: &crate::Skeleton,
+        mut influences: Vec<VertexWeights>,
+    ) -> EngineResult<Self> {
+        if influences.len() != self.vertices.len() {
+            return Err(EngineError("Expected one weight set per vertex".into()));
+        }
+        for v in &mut influences {
+            let sum = v.weights.iter().sum::<f32>();
+            if !sum.is_normal()
+                || sum <= 0.
+                || v.weights.iter().any(|&w| w < 0.)
+                || v.joints
+                    .iter()
+                    .any(|&j| j as usize >= skeleton.bones().len())
+            {
+                return Err(EngineError("Invalid skin weights or joint indices".into()));
+            }
+            v.weights = v.weights.map(|w| w / sum);
+        }
+        self.skin = Some((skeleton.clone(), influences));
+        Ok(self)
     }
     pub fn with_occluder(mut self, enabled: bool) -> Self {
         self.occluder = enabled;

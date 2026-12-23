@@ -17,6 +17,7 @@ fn push(words: &mut Vec<[u8; 4]>, values: [f32; 4]) {
 }
 
 mod animated_instances;
+mod skinning;
 mod temporal;
 pub use animated_instances::AnimatedInstances;
 
@@ -60,6 +61,7 @@ pub struct SceneRenderer {
     occlusion: Option<super::occlusion::Occlusion>,
     lod: Option<Box<super::lod::LodSystem>>,
     stats: super::ScenePreparationStats,
+    skinning: skinning::Skinning,
     total_vertices: u32,
     words: Vec<[u8; 4]>,
 }
@@ -104,6 +106,13 @@ impl SceneRenderer {
     }
 
     pub fn set_lod(&mut self, mesh: usize, chain: Option<super::LodChain>) -> EngineResult<()> {
+        if chain.as_ref().is_some_and(|c| {
+            self.skinning.contains(mesh) || c.levels.iter().any(|l| self.skinning.contains(l.mesh))
+        }) {
+            return Err(EngineError(
+                "Skinned LOD chains require synchronized bounds".into(),
+            ));
+        }
         self.lod.get_or_insert_with(Default::default).configure(
             std::sync::Arc::make_mut(&mut self.meshes),
             mesh,
@@ -636,7 +645,27 @@ impl SceneRenderer {
         } else {
             capacity as u64 * 7
         } + if taa { 6 + capacity as u64 * 6 } else { 0 };
+        let palette_start = mesh_start;
+        let skin_rows =
+            meshes
+                .iter()
+                .filter_map(|m| m.skin.as_ref())
+                .try_fold(0u64, |rows, (rig, _)| {
+                    rows.checked_add(rig.bones().len() as u64 * 4)
+                        .filter(|&n| n <= u32::MAX as u64)
+                        .ok_or_else(|| EngineError("Skin palette address overflow".into()))
+                })?;
+        if skin_rows > 0 && (particles || animation.is_some()) {
+            return Err(EngineError("Skinning requires a scene mesh pass".into()));
+        }
+        let mesh_start = mesh_start + skin_rows * if taa { 2 } else { 1 };
+        let influence_rows = meshes
+            .iter()
+            .filter(|m| m.skin.is_some())
+            .map(|m| m.vertex_count() as u64 * 2)
+            .sum::<u64>();
         let scene_size = HEADER as u64
+            + influence_rows * 4
             + mesh_start * 4
             + total as u64 * 8
             + environment.map_or(0, |e| e.pixels.len() as u64 * 4);
@@ -662,6 +691,7 @@ impl SceneRenderer {
                 "Scene capacity exceeds addressing limits".into(),
             ));
         }
+        let skinning = skinning::Skinning::new(meshes, palette_start as usize)?;
         let data_count = (scene_size - HEADER as u64) / 4;
         let fog_count = super::MAX_FOG_VOLUMES;
         let decal_count = super::MAX_DECALS;
@@ -669,7 +699,7 @@ impl SceneRenderer {
         let pool = super::MAX_PARTICLES;
         let emitters = super::MAX_PARTICLE_EMITTERS;
         let constants = format!(
-            "const PARTICLES:bool={particles};const POOL:u32={pool}u;const EMITTERS:u32={emitters}u;const PARTICLE_START:u32={particle_start}u;const FOG_COUNT:u32={fog_count}u; const MESH_START:u32={mesh_start}u; const DECAL_COUNT:u32={decal_count}u; const LIGHT_COUNT:u32={light_count}u; const SLICES:u32={slices}u; const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
+            "const SKIN_ROWS:u32={skin_rows}u;const PARTICLES:bool={particles};const POOL:u32={pool}u;const EMITTERS:u32={emitters}u;const PARTICLE_START:u32={particle_start}u;const FOG_COUNT:u32={fog_count}u; const MESH_START:u32={mesh_start}u; const DECAL_COUNT:u32={decal_count}u; const LIGHT_COUNT:u32={light_count}u; const SLICES:u32={slices}u; const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
         );
         let shared = include_str!("shared.wgsl");
         let read = include_str!("read.wgsl");
@@ -1003,17 +1033,28 @@ impl SceneRenderer {
             .ok_or_else(|| EngineError("Missing scene resources".into()))?;
         let mut words = vec![[0u8; 4]; HEADER + mesh_start as usize * 4];
         words.reserve_exact(scene_size as usize - words.len());
-        for v in meshes.iter().flat_map(|mesh| &mesh.vertices) {
-            let [x, y, z] = v.position;
-            push(&mut words, [x, y, z, 1.]);
-            let [x, y, z] = v.normal;
-            push(&mut words, [x, y, z, 0.]);
+        let mut influence = ((scene_size - HEADER as u64) / 4 - influence_rows) as u32;
+        for mesh in meshes {
+            for v in &mesh.vertices {
+                let [x, y, z] = v.position;
+                push(&mut words, [x, y, z, 1.]);
+                let [x, y, z] = v.normal;
+                let address = if mesh.skin.is_some() {
+                    influence += 2;
+                    influence - 2
+                } else {
+                    0
+                };
+                push(&mut words, [x, y, z, f32::from_bits(address)]);
+            }
         }
         if let Some(map) = environment {
             for &pixel in &map.pixels {
                 push(&mut words, pixel);
             }
         }
+        skinning.influences(meshes, &mut words);
+        debug_assert_eq!(words.len(), scene_size as usize);
         backend.write_storage(words.as_flattened())?;
         words.truncate(HEADER + capacity * 24);
         words.shrink_to_fit();
@@ -1043,6 +1084,7 @@ impl SceneRenderer {
             spatial_ready: false,
             lod: None,
             stats: Default::default(),
+            skinning,
             total_vertices: total,
             words,
         })
@@ -1335,6 +1377,10 @@ impl SceneRenderer {
         if let Some(state) = self.temporal.as_mut() {
             state.prepare(words, self.capacity, n, ids, [w, h], submission);
         }
+        self.skinning.append(words);
+        if let Some(state) = self.temporal.as_mut() {
+            state.append_palette(words, self.skinning.rows() * 4);
+        }
         backend.write_storage(words.as_flattened())?;
         backend.set_draw(match self.mode {
             DrawMode::Direct if visible > 0 => Draw::Direct {
@@ -1344,7 +1390,7 @@ impl SceneRenderer {
             _ => Draw::Indirect { offset: 0 },
         })?;
         if let Some(state) = self.temporal.as_mut() {
-            state.capture(words, n, ids, [w, h], submission);
+            state.capture(words, n, ids, [w, h], submission, self.skinning.rows() * 4);
         }
         if let Some(lod) = &mut self.lod {
             lod.commit();

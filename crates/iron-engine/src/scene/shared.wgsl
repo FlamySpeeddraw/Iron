@@ -11,9 +11,40 @@ fn geometry(i:u32)->vec4<f32>{return frame.data[i*6u+2u];}
 fn vertex_offset(v:u32,i:u32)->u32{
  return MESH_START+(bitcast<u32>(geometry(i).x)+v)*2u;
 }
+fn bone_matrix(row:u32)->mat4x4<f32>{
+ return mat4x4<f32>(frame.data[row],frame.data[row+1u],frame.data[row+2u],frame.data[row+3u]);
+}
+fn skin_matrix(address:u32,history:u32)->mat4x4<f32>{
+ let joints=bitcast<vec4<u32>>(frame.data[address])+vec4<u32>(history);
+ let weights=frame.data[address+1u];
+ return bone_matrix(joints.x)*weights.x+bone_matrix(joints.y)*weights.y+bone_matrix(joints.z)*weights.z+bone_matrix(joints.w)*weights.w;
+}
+fn local_position(v:u32,i:u32,history:u32)->vec3<f32>{
+ let row=vertex_offset(v,i);
+ let p=frame.data[row];
+ if SKIN_ROWS!=0u{
+  let address=bitcast<u32>(frame.data[row+1u].w);
+  if address!=0u{return (skin_matrix(address,history)*p).xyz;}
+ }
+ return p.xyz;
+}
+fn vertex_normal(v:u32,i:u32)->vec3<f32>{
+ let n=frame.data[vertex_offset(v,i)+1u];
+ let address=bitcast<u32>(n.w);
+ if SKIN_ROWS!=0u && address!=0u{
+  let m=skin_matrix(address,0u);
+  let a=m[0].xyz;
+  let b=m[1].xyz;
+  let c=m[2].xyz;
+  let cof=mat3x3<f32>(cross(b,c),cross(c,a),cross(a,b));
+  let rotated=cof*n.xyz;
+  if dot(rotated,rotated)>1e-20{return normal_world(rotated*select(1.0,-1.0,dot(a,cof[0])<0.0),i);}
+ }
+ return normal_world(n.xyz,i);
+}
 fn world(v:u32,i:u32)->vec3<f32>{
  let model=frame.data[i*6u];
- return model.xyz+basis(i)*frame.data[vertex_offset(v,i)].xyz;
+ return model.xyz+basis(i)*local_position(v,i,0u);
 }
 fn light_space(p:vec3<f32>,level:u32)->vec3<f32>{
  let s=frame.cascade_matrix[level]*vec4<f32>(p,1.0);

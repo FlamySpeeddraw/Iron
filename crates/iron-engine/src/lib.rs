@@ -39,7 +39,7 @@ pub use scene::{
     MAX_PARTICLES, Material, Mesh, ModelComponent, ParticleEmitter, SHADOW_RESOLUTION, Scene,
     ScenePreparationStats, SceneRenderer, SceneThreading, SceneThreadingConfig, ShadowCascade,
     SkeletonInstance, SpatialIndex, SpatialObject, SpatialPartition, SpatialStats,
-    TransformComponent, Vertex, shadow_cascades,
+    TransformComponent, Vertex, VertexWeights, shadow_cascades,
 };
 
 pub use backend::BackendError as EngineError;

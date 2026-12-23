@@ -33,7 +33,7 @@ pub use fog::{FogShape, FogVolume, MAX_FOG_VOLUMES};
 pub use particles::{MAX_PARTICLE_EMITTERS, MAX_PARTICLES, ParticleEmitter};
 mod mesh;
 mod renderer;
-pub use mesh::{Mesh, Vertex};
+pub use mesh::{Mesh, Vertex, VertexWeights};
 pub use renderer::{AnimatedInstances, SceneRenderer};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

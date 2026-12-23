@@ -17,7 +17,7 @@ pub struct LodLevel {
 #[derive(Clone, Debug)]
 pub struct LodChain {
     metric: LodMetric,
-    levels: Vec<LodLevel>,
+    pub(super) levels: Vec<LodLevel>,
     hysteresis: f32,
 }
 
