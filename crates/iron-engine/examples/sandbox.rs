@@ -146,6 +146,8 @@ fn submitted(gpu: &VulkanBackend) -> u64 {
 
 #[path = "sandbox/geometry.rs"]
 mod geometry;
+#[path = "sandbox/optimization.rs"]
+mod optimization;
 #[path = "sandbox/particles.rs"]
 mod particles;
 #[path = "sandbox/skeleton.rs"]
@@ -154,7 +156,7 @@ mod skeleton;
 mod terrain;
 #[path = "sandbox/tessellation.rs"]
 mod tessellation;
-const MODES: [Key; 11] = [
+const MODES: [Key; 12] = [
     Key::F1,
     Key::F2,
     Key::F3,
@@ -166,8 +168,9 @@ const MODES: [Key; 11] = [
     Key::F9,
     Key::F10,
     Key::F11,
+    Key::F12,
 ];
-const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | F7 Particules GPU | F8 Animation squelettique | F9 Geometrie procedurale | F10 Terrain | F11 Tessellation | Echap Quitter";
+const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | F7 Particules GPU | F8 Animation squelettique | F9 Geometrie procedurale | F10 Terrain | F11 Tessellation | F12 Optimisation | Echap Quitter";
 
 fn running(gpu: &mut VulkanBackend) -> bool {
     gpu.poll_events()
@@ -182,6 +185,7 @@ fn main() -> EngineResult<()> {
         println!("{MENU}");
         gpu.set_vsync(false);
         match mode {
+            Key::F12 => optimization::run(&mut gpu, false)?,
             Key::F11 => tessellation::run(&mut gpu, false)?,
             Key::F10 => terrain::run(&mut gpu, false)?,
             Key::F9 => geometry::run(&mut gpu, false)?,
@@ -417,6 +421,7 @@ mod tests {
         geometry::run(&mut gpu, true)?;
         terrain::run(&mut gpu, true)?;
         tessellation::run(&mut gpu, true)?;
+        optimization::run(&mut gpu, true)?;
         particles::check(&mut gpu)?;
         shadows::run(&mut gpu, true)?;
         occlusion::run(&mut gpu, true)?;

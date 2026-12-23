@@ -17,6 +17,7 @@ fn push(words: &mut Vec<[u8; 4]>, values: [f32; 4]) {
 }
 
 mod animated_instances;
+mod indices;
 mod morphing;
 mod skinning;
 mod temporal;
@@ -64,7 +65,7 @@ pub struct SceneRenderer {
     stats: super::ScenePreparationStats,
     skinning: skinning::Skinning,
     morphing: morphing::Morphing,
-    total_vertices: u32,
+    indexed_draw: Option<Draw>,
     words: Vec<[u8; 4]>,
 }
 
@@ -625,13 +626,13 @@ impl SceneRenderer {
         let tiled = threshold.is_some();
         let count = meshes
             .iter()
-            .map(|m| m.vertex_count())
+            .map(|m| m.draw_count())
             .max()
             .ok_or_else(|| EngineError("Scene requires a mesh".into()))?;
         let mut ranges = Vec::with_capacity(meshes.len());
         let mut total = 0u32;
         for mesh in meshes {
-            let len = mesh.vertex_count() as u32;
+            let len = mesh.draw_count() as u32;
             ranges.push([f32::from_bits(total), f32::from_bits(len), mesh.radius, 0.]);
             total = total
                 .checked_add(len)
@@ -670,10 +671,21 @@ impl SceneRenderer {
             .filter(|m| m.skin.is_some())
             .map(|m| m.vertex_count() as u64 * 2)
             .sum::<u64>();
+        let layout = indices::IndexLayout::new(meshes, total);
+        let index_start = mesh_start + layout.vertices * 2;
+        let index_bits = layout.bits;
+        let native_index = layout.bits != 0
+            && layout.vertices <= 1 << 24
+            && meshes.len() == 1
+            && matches!(path, Path::Forward)
+            && mode == DrawMode::GpuDriven
+            && animation.is_none()
+            && backend.supports_indexed_indirect();
+        let env_start = index_start + layout.rows;
+        let has_env = environment.is_some();
         let scene_size = HEADER as u64
             + (influence_rows + delta_rows) * 4
-            + mesh_start * 4
-            + total as u64 * 8
+            + env_start * 4
             + environment.map_or(0, |e| e.pixels.len() as u64 * 4);
         let shadow_words = if animation.is_some() {
             4
@@ -710,7 +722,7 @@ impl SceneRenderer {
         let pool = super::MAX_PARTICLES;
         let emitters = super::MAX_PARTICLE_EMITTERS;
         let constants = format!(
-            "const PALETTE_ROWS:u32={palette_rows}u;const MORPH_ROWS:u32={morph_rows}u;const SKIN_ROWS:u32={skin_rows}u;const PARTICLES:bool={particles};const POOL:u32={pool}u;const EMITTERS:u32={emitters}u;const PARTICLE_START:u32={particle_start}u;const FOG_COUNT:u32={fog_count}u; const MESH_START:u32={mesh_start}u; const DECAL_COUNT:u32={decal_count}u; const LIGHT_COUNT:u32={light_count}u; const SLICES:u32={slices}u; const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
+            "const INDEX_START:u32={index_start}u;const INDEX_BITS:u32={index_bits}u;const NATIVE_INDEX:bool={native_index};const ENV_START:u32={env_start}u;const HAS_ENV:bool={has_env};const PALETTE_ROWS:u32={palette_rows}u;const MORPH_ROWS:u32={morph_rows}u;const SKIN_ROWS:u32={skin_rows}u;const PARTICLES:bool={particles};const POOL:u32={pool}u;const EMITTERS:u32={emitters}u;const PARTICLE_START:u32={particle_start}u;const FOG_COUNT:u32={fog_count}u; const MESH_START:u32={mesh_start}u; const DECAL_COUNT:u32={decal_count}u; const LIGHT_COUNT:u32={light_count}u; const SLICES:u32={slices}u; const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
         );
         let shared = include_str!("shared.wgsl");
         let read = include_str!("read.wgsl");
@@ -1067,6 +1079,7 @@ impl SceneRenderer {
                 push(&mut words, [x, y, z, f32::from_bits(address)]);
             }
         }
+        layout.append(meshes, &mut words);
         if let Some(map) = environment {
             for &pixel in &map.pixels {
                 push(&mut words, pixel);
@@ -1106,7 +1119,7 @@ impl SceneRenderer {
             stats: Default::default(),
             skinning,
             morphing,
-            total_vertices: total,
+            indexed_draw: native_index.then(|| layout.draw(index_start)),
             words,
         })
     }
@@ -1203,7 +1216,11 @@ impl SceneRenderer {
                 if gpu { 0 } else { n as u32 },
                 0,
                 0,
-                n as u32,
+                if self.indexed_draw.is_some() {
+                    0
+                } else {
+                    n as u32
+                },
                 self.capacity as u32,
                 if cpu {
                     2
@@ -1243,7 +1260,7 @@ impl SceneRenderer {
             [
                 scene.exposure,
                 scene.bloom,
-                f32::from_bits(self.total_vertices),
+                f32::from_bits(n as u32),
                 lights.len() as f32,
             ],
         );
@@ -1410,7 +1427,7 @@ impl SceneRenderer {
                 vertices,
                 instances: visible,
             },
-            _ => Draw::Indirect { offset: 0 },
+            _ => self.indexed_draw.unwrap_or(Draw::Indirect { offset: 0 }),
         })?;
         if let Some(state) = self.temporal.as_mut() {
             state.capture(words, n, ids, [w, h], submission, palette_words);

@@ -2,14 +2,14 @@ use super::*;
 use engine::Geometry;
 
 pub(super) fn run(gpu: &mut VulkanBackend, verify: bool) -> EngineResult<()> {
-    let sphere = Mesh::from_geometry(&Geometry::uv_sphere(2., 48, 24)?)?;
-    let torus = Mesh::from_geometry(&Geometry::torus(1.7, 0.65, 48, 20)?)?;
-    let wave = Mesh::from_geometry(&Geometry::parametric(48, 48, |uv| {
+    let sphere = Mesh::from_indexed_geometry(&Geometry::uv_sphere(2., 48, 24)?)?;
+    let torus = Mesh::from_indexed_geometry(&Geometry::torus(1.7, 0.65, 48, 20)?)?;
+    let wave = Mesh::from_indexed_geometry(&Geometry::parametric(48, 48, |uv| {
         let x = (uv.x - 0.5) * 5.;
         let z = (0.5 - uv.y) * 5.;
         Vector3::new(x, 0.42 * (2. * x).sin() * (2. * z).cos(), z)
     })?)?;
-    let plane = Mesh::from_geometry(&Geometry::plane(5., 5., 8, 8)?)?;
+    let plane = Mesh::from_indexed_geometry(&Geometry::plane(5., 5., 8, 8)?)?;
     let meshes = [&sphere, &torus, &wave, &plane];
     let colors = [
         [0.06, 0.48, 0.92],
@@ -74,7 +74,7 @@ pub(super) fn run(gpu: &mut VulkanBackend, verify: bool) -> EngineResult<()> {
                 .ok_or_else(|| BackendError("Missing geometry sample".into()))?;
             println!(
                 "F9 mesh {selected} triangles {} pixel {pixel:?}",
-                meshes[selected].vertex_count() / 3
+                meshes[selected].draw_count() / 3
             );
             assert!(pixel[..3].iter().any(|&value| value > 20));
             selected += 1;

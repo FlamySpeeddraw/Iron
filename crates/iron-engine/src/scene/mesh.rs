@@ -11,6 +11,7 @@ pub struct VertexWeights {
 }
 
 pub struct Mesh {
+    indices: Vec<u32>,
     pub(super) morphs: Vec<super::MorphTarget>,
     pub(super) skin: Option<(crate::Skeleton, Vec<VertexWeights>)>,
     pub(super) occluder: bool,
@@ -18,6 +19,34 @@ pub struct Mesh {
     pub(super) radius: f32,
 }
 impl Mesh {
+    pub fn from_indexed_geometry(geometry: &crate::Geometry) -> EngineResult<Self> {
+        let vertices = geometry
+            .vertices()
+            .iter()
+            .map(|v| Vertex {
+                position: v.position.to_array(),
+                normal: v.normal.to_array(),
+            })
+            .collect();
+        Self::build(vertices, geometry.indices().to_vec())
+    }
+    pub fn indices(&self) -> &[u32] {
+        &self.indices
+    }
+    pub fn draw_count(&self) -> usize {
+        if self.indices.is_empty() {
+            self.vertices.len()
+        } else {
+            self.indices.len()
+        }
+    }
+    pub(super) fn vertex_index(&self, corner: usize) -> u32 {
+        if self.indices.is_empty() {
+            corner as u32
+        } else {
+            self.indices[corner]
+        }
+    }
     pub fn from_geometry(geometry: &crate::Geometry) -> EngineResult<Self> {
         let vertices = geometry
             .indices()
@@ -33,8 +62,11 @@ impl Mesh {
         Self::new(vertices)
     }
     pub fn new(vertices: Vec<Vertex>) -> EngineResult<Self> {
+        Self::build(vertices, Vec::new())
+    }
+    fn build(vertices: Vec<Vertex>, indices: Vec<u32>) -> EngineResult<Self> {
         if vertices.is_empty()
-            || !vertices.len().is_multiple_of(3)
+            || (indices.is_empty() && !vertices.len().is_multiple_of(3))
             || vertices.len() > u32::MAX as usize
         {
             return Err(EngineError("Expected a nonempty triangle list".into()));
@@ -53,6 +85,7 @@ impl Mesh {
         }
         Ok(Self {
             vertices,
+            indices,
             radius,
             occluder: false,
             skin: None,

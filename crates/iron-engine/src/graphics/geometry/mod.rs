@@ -1,4 +1,10 @@
 mod builder;
+mod compression;
+mod optimization;
+#[cfg(test)]
+mod optimization_tests;
+pub use compression::CompressedGeometry;
+pub use optimization::{MeshStatistics, Meshlet, Meshlets};
 mod geometry_data;
 mod heightmap;
 mod primitives;

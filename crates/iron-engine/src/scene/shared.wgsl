@@ -8,8 +8,16 @@ fn normal_world(n:vec3<f32>,i:u32)->vec3<f32>{
  return normalize(cofactors*n)*sign(dot(m[0],cofactors[0]));
 }
 fn geometry(i:u32)->vec4<f32>{return frame.data[i*6u+2u];}
+fn index_at(corner:u32)->u32{
+ if INDEX_BITS==0u{return corner;}
+ let word=select(corner,corner/2u,INDEX_BITS==16u);
+ let value=bitcast<u32>(frame.data[INDEX_START+word/4u][word%4u]);
+ if INDEX_BITS==16u{return (value>>((corner%2u)*16u))&65535u;}
+ return value;
+}
 fn vertex_offset(v:u32,i:u32)->u32{
- return MESH_START+(bitcast<u32>(geometry(i).x)+v)*2u;
+ if NATIVE_INDEX{return MESH_START+v*2u;}
+ return MESH_START+index_at(bitcast<u32>(geometry(i).x)+v)*2u;
 }
 fn bone_matrix(row:u32)->mat4x4<f32>{
  return mat4x4<f32>(frame.data[row],frame.data[row+1u],frame.data[row+2u],frame.data[row+3u]);

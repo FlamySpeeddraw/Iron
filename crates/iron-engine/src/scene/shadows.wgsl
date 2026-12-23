@@ -1,3 +1,7 @@
+fn shadow_point(v:u32,i:u32)->vec3<f32>{
+ if NATIVE_INDEX{return world(index_at(v),i);}
+ return world(v,i);
+}
 fn edge(a:vec2<f32>,b:vec2<f32>)->f32{return a.x*b.y-a.y*b.x;}
 fn raster(i:u32,level:u32,a:vec3<f32>,b:vec3<f32>,c:vec3<f32>){
  let area=edge(b.xy-a.xy,c.xy-a.xy);
@@ -24,12 +28,12 @@ fn main(@builtin(global_invocation_id) id:vec3<u32>){
  if frame.config.w==0u {return;}
  let tris=frame.vertex_count/3u;
  let i=k/tris;
- if i>=frame.config.x {return;}
+ if i>=bitcast<u32>(frame.settings.z) {return;}
  let v=(k%tris)*3u;
  if v>=bitcast<u32>(geometry(i).y){return;}
- let a=world(v,i);
- let b=world(v+1u,i);
- let c=world(v+2u,i);
+ let a=shadow_point(v,i);
+ let b=shadow_point(v+1u,i);
+ let c=shadow_point(v+2u,i);
  for(var level=0u;level<4u;level++){
   raster(i,level,light_space(a,level),light_space(b,level),light_space(c,level));
  }

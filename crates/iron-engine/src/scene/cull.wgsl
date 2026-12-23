@@ -1,5 +1,5 @@
 fn prepare_instance(k:u32){
- if k<frame.config.x && (frame.config.z==1u || (frame.config.z==3u && frame.data[6u*k+3u].w==0.0)){
+ if k<bitcast<u32>(frame.settings.z) && (frame.config.z==1u || (frame.config.z==3u && frame.data[6u*k+3u].w==0.0)){
   let m=frame.data[6u*k];
   let planes=transpose(frame.view_projection);
   let center=vec4<f32>(m.xyz,1.0);

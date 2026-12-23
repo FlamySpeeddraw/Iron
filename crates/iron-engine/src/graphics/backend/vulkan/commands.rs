@@ -356,7 +356,10 @@ impl Commands {
                             let visible = vk::MemoryBarrier::default()
                                 .src_access_mask(A::MEMORY_WRITE)
                                 .dst_access_mask(
-                                    A::SHADER_READ | A::HOST_READ | A::INDIRECT_COMMAND_READ,
+                                    A::SHADER_READ
+                                        | A::HOST_READ
+                                        | A::INDIRECT_COMMAND_READ
+                                        | A::INDEX_READ,
                                 );
                             d.cmd_pipeline_barrier(
                                 cmd,
@@ -496,6 +499,29 @@ impl Commands {
                                     } else {
                                         draw(0, instances);
                                     }
+                                }
+                                crate::backend::Draw::IndexedIndirect {
+                                    offset,
+                                    index_offset,
+                                    format,
+                                } => {
+                                    let ty = match format {
+                                        crate::backend::IndexFormat::U16 => vk::IndexType::UINT16,
+                                        crate::backend::IndexFormat::U32 => vk::IndexType::UINT32,
+                                    };
+                                    d.cmd_bind_index_buffer(
+                                        cmd,
+                                        resources.storage.buffer,
+                                        index_offset as u64,
+                                        ty,
+                                    );
+                                    d.cmd_draw_indexed_indirect(
+                                        cmd,
+                                        resources.storage.buffer,
+                                        offset as u64,
+                                        1,
+                                        20,
+                                    );
                                 }
                                 crate::backend::Draw::Indirect { offset } => d.cmd_draw_indirect(
                                     cmd,

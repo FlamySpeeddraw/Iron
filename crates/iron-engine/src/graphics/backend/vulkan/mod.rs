@@ -382,7 +382,9 @@ impl VulkanBackend {
                 } => snapshot
                     .drawing
                     .record_instanced_draw(vertices.into(), instances.into()),
-                draw @ super::Draw::Indirect { .. } => self.metrics.pending_draw = Some(draw),
+                draw @ (super::Draw::Indirect { .. } | super::Draw::IndexedIndirect { .. }) => {
+                    self.metrics.pending_draw = Some(draw)
+                }
             }
             let plan = &self.active()?.plan;
             for (i, kind) in plan.passes().enumerate().skip(plan.scene_index() + 1) {
@@ -578,6 +580,9 @@ impl GraphicsResourceBackend for VulkanBackend {
     }
 }
 impl RendererBackend for VulkanBackend {
+    fn supports_indexed_indirect(&self) -> bool {
+        true
+    }
     fn max_tessellation_level(&self) -> Option<u32> {
         self.device
             .tessellation

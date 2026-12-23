@@ -28,11 +28,15 @@ impl Occlusion {
             if mesh.occluder {
                 triangles.insert(
                     range[0].to_bits(),
-                    mesh.vertices
-                        .as_chunks::<3>()
-                        .0
-                        .iter()
-                        .map(|tri| tri.map(|v| Vector3::from_array(v.position)))
+                    (0..mesh.draw_count())
+                        .step_by(3)
+                        .map(|first| {
+                            std::array::from_fn(|j| {
+                                Vector3::from_array(
+                                    mesh.vertices[mesh.vertex_index(first + j) as usize].position,
+                                )
+                            })
+                        })
                         .collect(),
                 );
             }

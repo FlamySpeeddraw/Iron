@@ -654,9 +654,24 @@ pub trait GraphicsResourceBackend: GraphicsBackend {
     fn release(&mut self) -> BackendResult<()>;
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IndexFormat {
+    U16,
+    U32,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Draw {
-    Direct { vertices: u32, instances: u32 },
-    Indirect { offset: usize },
+    IndexedIndirect {
+        offset: usize,
+        index_offset: usize,
+        format: IndexFormat,
+    },
+    Direct {
+        vertices: u32,
+        instances: u32,
+    },
+    Indirect {
+        offset: usize,
+    },
 }
 impl Draw {
     pub fn validate(self, size: usize) -> BackendResult<()> {
@@ -665,6 +680,26 @@ impl Draw {
                 vertices,
                 instances,
             } if vertices > 0 && instances > 0 => Ok(()),
+            Self::IndexedIndirect {
+                offset,
+                index_offset,
+                format,
+            } => {
+                let width = match format {
+                    IndexFormat::U16 => 2,
+                    IndexFormat::U32 => 4,
+                };
+                if !offset.is_multiple_of(4)
+                    || offset.checked_add(20).is_none_or(|end| end > size)
+                    || !index_offset.is_multiple_of(width)
+                    || index_offset
+                        .checked_add(width * 3)
+                        .is_none_or(|end| end > size)
+                {
+                    return Err(BackendError("Invalid indexed indirect draw".into()));
+                }
+                Ok(())
+            }
             Self::Indirect { offset }
                 if offset.is_multiple_of(4)
                     && offset.checked_add(16).is_some_and(|end| end <= size) =>
@@ -683,6 +718,9 @@ pub struct OcclusionResult {
 }
 
 pub trait RendererBackend: GraphicsResourceBackend {
+    fn supports_indexed_indirect(&self) -> bool {
+        false
+    }
     fn max_tessellation_level(&self) -> Option<u32> {
         None
     }

@@ -45,7 +45,7 @@ impl Terrain {
                     total = total
                         .checked_add(geometry.indices().len() as u32)
                         .ok_or_else(|| EngineError("Terrain vertex count overflow".into()))?;
-                    meshes.push(Mesh::from_geometry(&geometry)?);
+                    meshes.push(Mesh::from_indexed_geometry(&geometry)?);
                 }
             }
         }
@@ -114,7 +114,7 @@ mod tests {
             assert!(
                 levels
                     .windows(2)
-                    .all(|pair| pair[0].vertex_count() > pair[1].vertex_count())
+                    .all(|pair| pair[0].draw_count() > pair[1].draw_count())
             );
         }
     }
