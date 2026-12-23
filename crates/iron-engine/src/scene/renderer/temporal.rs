@@ -12,6 +12,7 @@ struct Snapshot {
 
 pub(super) struct Temporal {
     pub enabled: bool,
+    pub shutter: Option<f32>,
     previous: Snapshot,
     pending: Snapshot,
     submission: Option<u64>,
@@ -29,9 +30,10 @@ fn radical_inverse(mut i: u32, base: u32) -> f32 {
 }
 
 impl Temporal {
-    pub fn new() -> Self {
+    pub fn new(blur: bool) -> Self {
         Self {
             enabled: true,
+            shutter: blur.then_some(0.5),
             previous: Snapshot::default(),
             pending: Snapshot::default(),
             submission: None,
@@ -60,8 +62,14 @@ impl Temporal {
             }
             self.submission = None;
         }
+        let mut delta = [0.; 2];
         if self.enabled {
             let sample = (submission % 8) as u32 + 1;
+            let prior = (submission.wrapping_sub(1) % 8) as u32 + 1;
+            delta = [
+                radical_inverse(sample, 2) - radical_inverse(prior, 2),
+                radical_inverse(prior, 3) - radical_inverse(sample, 3),
+            ];
             let jitter = [
                 (2. * radical_inverse(sample, 2) - 1.) / extent[0].max(1) as f32,
                 (2. * radical_inverse(sample, 3) - 1.) / extent[1].max(1) as f32,
@@ -76,10 +84,20 @@ impl Temporal {
         let start = HEADER + capacity * 28;
         words.resize(start, [0; 4]);
         let old = &self.previous;
-        if self.enabled && old.extent == extent && old.ids == ids && old.data.len() == 20 + n * 24 {
-            words.extend_from_slice(&old.data);
+        if old.extent == extent && old.ids == ids && old.data.len() == 20 + n * 24 {
+            words.extend_from_slice(&old.data[..20]);
+            super::push(
+                words,
+                [
+                    delta[0],
+                    delta[1],
+                    self.shutter.unwrap_or_default(),
+                    f32::from(self.enabled),
+                ],
+            );
+            words.extend_from_slice(&old.data[20..]);
         } else {
-            words.resize(start + 20, [0; 4]);
+            words.resize(start + 24, [0; 4]);
         }
     }
     pub fn capture(
@@ -90,7 +108,8 @@ impl Temporal {
         extent: [u32; 2],
         submission: u64,
     ) {
-        if !self.enabled {
+        if !self.enabled && self.shutter.unwrap_or_default() == 0. {
+            self.reset();
             return;
         }
         let next = &mut self.pending;
@@ -111,7 +130,7 @@ mod tests {
     use super::*;
     #[test]
     fn only_submitted_frames_become_history() {
-        let mut state = Temporal::new();
+        let mut state = Temporal::new(false);
         let start = HEADER + 28;
         let mut data = vec![[0; 4]; start];
         data[35] = 1f32.to_ne_bytes();

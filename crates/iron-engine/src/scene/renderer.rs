@@ -25,6 +25,7 @@ enum Path {
     Ssao,
     Ssr,
     Taa,
+    MotionBlur,
     Tiled(f32),
     Clustered(f32),
 }
@@ -210,6 +211,35 @@ impl SceneRenderer {
             Path::Ssao,
         )
     }
+    pub fn deferred_motion_blur(
+        backend: &mut dyn RendererBackend,
+        meshes: &[&Mesh],
+        capacity: usize,
+        mode: DrawMode,
+        environment: Option<&crate::EnvironmentMap>,
+    ) -> EngineResult<Self> {
+        Self::build(
+            backend,
+            meshes,
+            capacity,
+            mode,
+            environment,
+            None,
+            Path::MotionBlur,
+        )
+    }
+    pub fn set_motion_blur(&mut self, shutter_fraction: f32) -> EngineResult<()> {
+        if !(0.0..=1.0).contains(&shutter_fraction) {
+            return Err(EngineError("Invalid motion blur shutter fraction".into()));
+        }
+        let shutter = self
+            .temporal
+            .as_mut()
+            .and_then(|state| state.shutter.as_mut())
+            .ok_or_else(|| EngineError("Motion blur requires the motion blur graph".into()))?;
+        *shutter = shutter_fraction;
+        Ok(())
+    }
     pub fn deferred_taa(
         backend: &mut dyn RendererBackend,
         meshes: &[&Mesh],
@@ -366,7 +396,8 @@ impl SceneRenderer {
         path: Path,
     ) -> EngineResult<Self> {
         use crate::backend::ScenePasses;
-        let taa = matches!(path, Path::Taa);
+        let blur = matches!(path, Path::MotionBlur);
+        let taa = blur || matches!(path, Path::Taa);
         let ssr = taa || matches!(path, Path::Ssr);
         let ssao = ssr || matches!(path, Path::Ssao);
         let deferred = ssao || matches!(path, Path::Deferred);
@@ -398,7 +429,7 @@ impl SceneRenderer {
         if capacity > u32::MAX as usize {
             return Err(EngineError("Too many instances".into()));
         }
-        let mesh_start = capacity as u64 * 7 + if taa { 5 + capacity as u64 * 6 } else { 0 };
+        let mesh_start = capacity as u64 * 7 + if taa { 6 + capacity as u64 * 6 } else { 0 };
         let scene_size = HEADER as u64
             + mesh_start * 4
             + total as u64 * 8
@@ -531,6 +562,7 @@ impl SceneRenderer {
                 Path::Ssao => ScenePasses::Ssao,
                 Path::Ssr => ScenePasses::Ssr,
                 Path::Taa => ScenePasses::Taa,
+                Path::MotionBlur => ScenePasses::MotionBlur,
                 Path::Deferred => ScenePasses::Deferred,
                 _ => ScenePasses::Forward,
             };
@@ -563,15 +595,33 @@ impl SceneRenderer {
             } else {
                 String::new()
             };
-            let resolve = if taa {
+            let vectors = if taa {
                 [
                     constants.as_str(),
                     read,
                     shared,
                     reconstruction,
-                    include_str!("taa.wgsl"),
+                    include_str!("velocity.wgsl"),
                 ]
                 .concat()
+            } else {
+                String::new()
+            };
+            let velocity = GraphicsStage {
+                name: "Velocity",
+                fragment: &vectors,
+            };
+            let filter = if blur {
+                [constants.as_str(), read, include_str!("motion_blur.wgsl")].concat()
+            } else {
+                String::new()
+            };
+            let motion_blur = GraphicsStage {
+                name: "MotionBlur",
+                fragment: &filter,
+            };
+            let resolve = if taa {
+                [constants.as_str(), read, shared, include_str!("taa.wgsl")].concat()
             } else {
                 String::new()
             };
@@ -600,7 +650,23 @@ impl SceneRenderer {
                 ScenePasses::Deferred => &[lighting, composite],
                 ScenePasses::Ssao => &[occlusion, lighting, composite],
                 ScenePasses::Ssr => &[occlusion, lighting, reflections, composite],
-                ScenePasses::Taa => &[occlusion, lighting, reflections, temporal, composite],
+                ScenePasses::Taa => &[
+                    occlusion,
+                    lighting,
+                    reflections,
+                    velocity,
+                    temporal,
+                    composite,
+                ],
+                ScenePasses::MotionBlur => &[
+                    occlusion,
+                    lighting,
+                    reflections,
+                    velocity,
+                    temporal,
+                    motion_blur,
+                    composite,
+                ],
             };
             backend.prepare_render_graph(&program, graph, stages, passes)?;
         }
@@ -624,7 +690,7 @@ impl SceneRenderer {
         words.truncate(HEADER + capacity * 24);
         words.shrink_to_fit();
         Ok(Self {
-            temporal: taa.then(|| Box::new(temporal::Temporal::new())),
+            temporal: taa.then(|| Box::new(temporal::Temporal::new(blur))),
             ssr: ssr.then_some([30., 0.25, 1.]),
             ssao: ssao.then_some([2., 0.04, 2.]),
             decals: Vec::new(),

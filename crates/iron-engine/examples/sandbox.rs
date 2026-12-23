@@ -1020,7 +1020,7 @@ mod shadows {
     use super::*;
     use engine::{CASCADE_COUNT, CascadeConfig, SHADOW_RESOLUTION};
 
-    const HELP: &str = "K : TAA | J : SSR | G : SSAO | O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
+    const HELP: &str = "M : flou | K : TAA | J : SSR | G : SSAO | O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
 
     fn marking() -> engine::Decal {
         engine::Decal {
@@ -1110,7 +1110,7 @@ mod shadows {
             box_mesh([1.48, 0.27, 1.48])?,
         ];
         let mut scene = courtyard()?;
-        let mut renderer = SceneRenderer::deferred_taa(
+        let mut renderer = SceneRenderer::deferred_motion_blur(
             gpu,
             &meshes.each_ref(),
             scene.instances.len(),
@@ -1120,6 +1120,8 @@ mod shadows {
         renderer.set_decals(&[marking()])?;
         let mut ssao = true;
         let mut ssr = true;
+        let mut blur = !verify;
+        renderer.set_motion_blur(if blur { 0.5 } else { 0. })?;
         let mut taa = !verify;
         renderer.set_taa(taa)?;
         let mut config = CascadeConfig {
@@ -1138,6 +1140,11 @@ mod shadows {
             let dt = last.elapsed().as_secs_f32().min(0.1);
             last = Instant::now();
             let input = gpu.input();
+            if input.is_key_pressed(Key::M) {
+                blur = !blur;
+                renderer.set_motion_blur(if blur { 0.5 } else { 0. })?;
+                println!("Motion blur {blur}");
+            }
             if input.is_key_pressed(Key::K) {
                 taa = !taa;
                 renderer.set_taa(taa)?;
@@ -1212,6 +1219,66 @@ mod shadows {
                 frames = 0;
                 report = Instant::now();
             }
+        }
+        gpu.release()
+    }
+
+    fn check_motion_blur(gpu: &mut VulkanBackend, meshes: &[&Mesh]) -> EngineResult<()> {
+        let mut scene = courtyard()?;
+        scene.instances.truncate(2);
+        scene.intensity = 0.;
+        scene.shadows = false;
+        for (i, item) in scene.instances.iter_mut().enumerate() {
+            item.mesh = 1;
+            item.position = [i as f32 * 2.5 - 1.25 + 0.03, 2., 1.75];
+            item.material = Material {
+                albedo: if i == 0 { [1., 0., 0.] } else { [0., 0., 1.] },
+                roughness: 1.,
+                metallic: 0.,
+                emission: 1.,
+            };
+        }
+        let mut camera = view();
+        camera.radius = 9.;
+        camera.camera(&mut scene);
+        let mut renderer =
+            SceneRenderer::deferred_motion_blur(gpu, meshes, 2, DrawMode::Direct, None)?;
+        renderer.set_taa(false)?;
+        renderer.set_ssao(2., 0.04, 0.)?;
+        renderer.set_ssr(30., 0.25, 0.)?;
+        assert!(renderer.set_motion_blur(f32::NAN).is_err());
+        renderer.set_motion_blur(1.)?;
+        let initial = sample(gpu, &mut renderer, &scene)?;
+        assert_eq!(initial, sample(gpu, &mut renderer, &scene)?);
+        for item in &mut scene.instances {
+            item.position[0] += 0.4;
+        }
+        sample(gpu, &mut renderer, &scene)?;
+        for item in &mut scene.instances {
+            item.position[0] -= 0.4;
+        }
+        let object = sample(gpu, &mut renderer, &scene)?;
+        camera.azimuth = 0.13;
+        camera.camera(&mut scene);
+        sample(gpu, &mut renderer, &scene)?;
+        camera.azimuth = 0.;
+        camera.camera(&mut scene);
+        let moving = sample(gpu, &mut renderer, &scene)?;
+        println!("Motion blur static {initial:?}, object {object:?}, camera {moving:?}");
+        for pixel in [object, moving] {
+            assert!(pixel[2] > initial[2].saturating_add(20) && pixel[0] < initial[0]);
+        }
+        renderer.set_motion_blur(0.)?;
+        assert_eq!(initial, sample(gpu, &mut renderer, &scene)?);
+        renderer.set_taa(true)?;
+        let mut reference = [[0; 4]; 8];
+        for pixel in &mut reference {
+            *pixel = sample(gpu, &mut renderer, &scene)?;
+        }
+        renderer.reset_history();
+        renderer.set_motion_blur(1.)?;
+        for pixel in reference {
+            assert_eq!(pixel, sample(gpu, &mut renderer, &scene)?);
         }
         gpu.release()
     }
@@ -1359,6 +1426,7 @@ mod shadows {
         check_ssao(gpu, meshes)?;
         check_ssr(gpu, meshes)?;
         check_taa(gpu, meshes)?;
+        check_motion_blur(gpu, meshes)?;
         use engine::{LightAttenuation, LightComponent, PointLight};
         let point = |x| {
             LightComponent::point(PointLight::new(

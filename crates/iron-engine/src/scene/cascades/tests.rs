@@ -170,7 +170,15 @@ fn graph_orders_storage_update_before_hdr_draw() {
         .build_graph(&stages, true, false, ScenePasses::Taa)
         .unwrap();
     let plan = FramePlan::from_graph(&program, graph).unwrap();
-    assert_eq!(plan.pass_name(6), Some("TAA"));
-    assert_eq!(plan.history_target(), Some(4));
-    assert!(plan.targets()[4].transfer_source);
+    assert_eq!(plan.pass_name(6), Some("Velocity"));
+    assert_eq!(plan.pass_name(7), Some("TAA"));
+    assert_eq!(plan.history_target(), Some(5));
+    assert!(plan.targets()[5].transfer_source);
+    let graph = program
+        .build_graph(&stages, true, false, ScenePasses::MotionBlur)
+        .unwrap();
+    let plan = FramePlan::from_graph(&program, graph).unwrap();
+    assert_eq!(plan.history_target(), Some(5));
+    assert_eq!(plan.pass_name(8), Some("MotionBlur"));
+    assert_eq!(&plan.intermediate_inputs()[4..], &[[4, 3], [4, 5], [6, 6]]);
 }

@@ -334,6 +334,7 @@ pub(crate) enum ScenePasses {
     Ssao,
     Ssr,
     Taa,
+    MotionBlur,
 }
 fn hdr_descriptor() -> RenderResourceDescriptor {
     RenderResourceDescriptor::render_target(
@@ -467,7 +468,7 @@ impl<'a> FrameProgram<'a> {
                 graph.add_pass(lighting.read(buffer).write(target))?;
                 if passes >= ScenePasses::Ssr {
                     let reflected = graph.add_resource("ReflectedHDR", hdr_descriptor())?;
-                    graph.add_pass(
+                    let reflections = graph.add_pass(
                         RenderPassDescriptor::graphics("SSR")
                             .read(gbuffer)
                             .read(target)
@@ -475,16 +476,35 @@ impl<'a> FrameProgram<'a> {
                             .write(reflected),
                     )?;
                     target = reflected;
-                    if passes == ScenePasses::Taa {
+                    if passes >= ScenePasses::Taa {
+                        let velocity = graph.add_resource("Velocity", hdr_descriptor())?;
+                        graph.add_pass(
+                            RenderPassDescriptor::graphics("Velocity")
+                                .with_dependency(reflections)
+                                .read(gbuffer)
+                                .read(buffer)
+                                .write(velocity),
+                        )?;
                         let resolved = graph.add_resource("TemporalHDR", hdr_descriptor())?;
                         let mut pass = RenderPassDescriptor::graphics("TAA")
-                            .read(gbuffer)
+                            .read(velocity)
                             .read(target)
                             .read(buffer)
                             .write(resolved);
                         pass.history = true;
                         graph.add_pass(pass)?;
                         target = resolved;
+                        if passes == ScenePasses::MotionBlur {
+                            let blurred = graph.add_resource("MotionHDR", hdr_descriptor())?;
+                            graph.add_pass(
+                                RenderPassDescriptor::graphics("MotionBlur")
+                                    .read(velocity)
+                                    .read(resolved)
+                                    .read(buffer)
+                                    .write(blurred),
+                            )?;
+                            target = blurred;
+                        }
                     }
                 }
             } else {
