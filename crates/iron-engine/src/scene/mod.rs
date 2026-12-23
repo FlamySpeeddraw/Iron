@@ -1,3 +1,5 @@
+mod spatial;
+pub use spatial::{SpatialIndex, SpatialObject, SpatialPartition, SpatialStats};
 mod lod;
 mod occlusion;
 pub use lod::{LodChain, LodLevel, LodMetric};

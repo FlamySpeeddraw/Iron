@@ -7,6 +7,7 @@ pub(super) struct Hierarchy {
     levels: Vec<Vec<f32>>,
     matrix: Matrix4,
     guard: f32,
+    pub covered: bool,
 }
 
 impl Hierarchy {
@@ -18,6 +19,7 @@ impl Hierarchy {
             levels,
             matrix: Matrix4::IDENTITY,
             guard: 0.,
+            covered: false,
         }
     }
 
@@ -25,6 +27,7 @@ impl Hierarchy {
         self.matrix = matrix;
         self.guard = 0.01 + SIZE as f32 / extent[0].min(extent[1]).max(1) as f32;
         self.levels[0].fill(1.);
+        self.covered = false;
     }
 
     fn project(&self, point: Vector3) -> Option<Vector3> {
@@ -61,6 +64,7 @@ impl Hierarchy {
                 {
                     let cell = &mut self.levels[0][y * SIZE + x];
                     *cell = cell.min(depth);
+                    self.covered = true;
                 }
             }
         }
@@ -83,11 +87,17 @@ impl Hierarchy {
     }
 
     pub fn hidden(&self, center: Vector3, radius: f32) -> bool {
+        let Some(bounds) = crate::Aabb::from_center_extents(center, Vector3::splat(radius)) else {
+            return false;
+        };
+        self.hidden_bounds(bounds)
+    }
+
+    pub fn hidden_bounds(&self, bounds: crate::Aabb) -> bool {
         let mut lo = Vector3::new(f32::INFINITY, f32::INFINITY, 1.);
         let mut hi = Vector3::new(f32::NEG_INFINITY, f32::NEG_INFINITY, -1.);
-        for i in 0..8 {
-            let sign = |bit| if i & bit == 0 { -radius } else { radius };
-            let Some(point) = self.project(center + Vector3::new(sign(1), sign(2), sign(4))) else {
+        for corner in bounds.corners() {
+            let Some(point) = self.project(corner) else {
                 return false;
             };
             lo = lo.min(point);

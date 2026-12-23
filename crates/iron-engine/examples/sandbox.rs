@@ -168,8 +168,7 @@ fn submitted(gpu: &VulkanBackend) -> u64 {
 }
 
 const MODES: [Key; 5] = [Key::F1, Key::F2, Key::F3, Key::F4, Key::F5];
-const MENU: &str =
-    "F1 Occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | Echap Quitter";
+const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | Echap Quitter";
 
 fn running(gpu: &mut VulkanBackend) -> bool {
     gpu.poll_events()
@@ -563,6 +562,37 @@ mod lod {
                 }
                 return gpu.release();
             }
+            for partition in [
+                engine::SpatialPartition::Bvh,
+                engine::SpatialPartition::Octree,
+            ] {
+                renderer.set_spatial_partition(Some(partition));
+                assert!(renderer.spatial_index().is_none());
+                let parent = scene.create_entity("Parent");
+                scene.set_parent(id, Some(parent))?;
+                let area = engine::BoundingSphere::new(Vector3::ZERO, 1.).unwrap();
+                for offset in [0., 20., 0.] {
+                    scene.set_transform(
+                        parent,
+                        engine::Transform::from_position(Vector3::new(offset, 0., 0.)),
+                    )?;
+                    renderer.update_components(gpu, &mut scene)?;
+                    let index = renderer.spatial_index().unwrap();
+                    let mut matches = Vec::new();
+                    index.query_sphere(area, |object| matches.push(object));
+                    if offset == 0. {
+                        assert_eq!(matches, [engine::SpatialObject::Entity(id)]);
+                    } else {
+                        assert!(matches.is_empty());
+                    }
+                }
+                scene.set_parent(id, None)?;
+                scene.destroy_entity(parent)?;
+                scene.entity_mut(id).unwrap().set_enabled(false);
+                renderer.update_components(gpu, &mut scene)?;
+                assert!(renderer.spatial_index().unwrap().is_empty());
+                scene.entity_mut(id).unwrap().set_enabled(true);
+            }
             renderer.set_threading(Some(SceneThreading::new(SceneThreadingConfig {
                 worker_count: 2,
                 minimum_render_items: 2,
@@ -660,7 +690,8 @@ mod lod {
 
 mod occlusion {
     use super::*;
-    const HELP: &str = "O : Hi-Z | B : deplacer le mur | Espace : pause | Fleches / souris : orbite | Molette : zoom | V : VSync | R : reset";
+    use engine::SpatialPartition;
+    const HELP: &str = "P : BVH / octree / lineaire | O : Hi-Z | B : deplacer le mur | Espace : pause | Fleches / souris : orbite | Molette : zoom | V : VSync | R : reset";
 
     fn wall() -> Instance {
         Instance {
@@ -696,9 +727,6 @@ mod occlusion {
         scene.instances.swap(0, 50 * SIDE + 73);
         scene.instances.insert(0, wall());
         let meshes = [&obstacle, &object];
-        if verify {
-            return check(gpu, scene, &meshes);
-        }
         let mut renderer = SceneRenderer::from_meshes(
             gpu,
             &meshes,
@@ -706,6 +734,8 @@ mod occlusion {
             DrawMode::Direct,
             None,
         )?;
+        let mut partition = Some(SpatialPartition::Bvh);
+        renderer.set_spatial_partition(partition);
         let mut camera = controls();
         let mut last = Instant::now();
         let mut report = last;
@@ -713,6 +743,7 @@ mod occlusion {
         let mut open = false;
         let mut vsync = false;
         let mut frames = 0u32;
+        let mut update_time = std::time::Duration::ZERO;
         let mut probe = true;
         let mut result = None;
         println!("{} | {COUNT} cubes + mur\n{HELP}", gpu.device_name());
@@ -722,6 +753,17 @@ mod occlusion {
             let input = gpu.input();
             if input.is_key_pressed(Key::H) {
                 println!("{MENU}\n{HELP}");
+            }
+            if input.is_key_pressed(Key::P) {
+                partition = match partition {
+                    Some(SpatialPartition::Bvh) => Some(SpatialPartition::Octree),
+                    Some(SpatialPartition::Octree) => None,
+                    None => Some(SpatialPartition::Bvh),
+                };
+                renderer.set_spatial_partition(partition);
+                frames = 0;
+                update_time = std::time::Duration::ZERO;
+                report = Instant::now();
             }
             if input.is_key_pressed(Key::O) {
                 enabled = !enabled;
@@ -746,7 +788,9 @@ mod occlusion {
             }
             renderer.set_cpu_culling(!probe)?;
             renderer.set_occlusion_culling(enabled && !probe)?;
+            let started = Instant::now();
             renderer.update(gpu, &scene)?;
+            let elapsed = started.elapsed();
             if let Some(sample) = gpu.poll_occlusion()? {
                 result = Some(sample.passed);
             }
@@ -757,12 +801,32 @@ mod occlusion {
                 std::thread::sleep(std::time::Duration::from_millis(16));
                 continue;
             }
-            probe = false;
+            update_time += elapsed;
             frames += 1;
             let seconds = report.elapsed().as_secs_f32();
-            if seconds >= 1. {
+            let sampled = probe;
+            probe = false;
+            if seconds >= 1. && !sampled {
                 let stats = renderer.preparation_stats();
                 let visible = stats.models - stats.cpu_culled - stats.occluded;
+                if let Some(index) = renderer.spatial_index() {
+                    let counters = index.stats();
+                    let mut nearby = 0;
+                    index.query_sphere(
+                        engine::BoundingSphere::new(Vector3::ZERO, 10.).unwrap(),
+                        |_| nearby += 1,
+                    );
+                    println!(
+                        "{:?} | {} noeuds | frustum : {} noeuds, {} tests individuels | Hi-Z groupe : {} | rayon 10 : {nearby}",
+                        index.partition(),
+                        counters.nodes,
+                        counters.frustum_nodes,
+                        counters.frustum_objects,
+                        counters.occlusion_grouped
+                    );
+                } else {
+                    println!("Lineaire | {} tests individuels", stats.models);
+                }
                 let fps = frames as f32 / seconds;
                 let ms = gpu
                     .device()
@@ -778,19 +842,82 @@ mod occlusion {
                     None => "en attente",
                 };
                 println!(
-                    "{fps:.1} FPS | {:.2} ms/image | GPU {ms} | Hi-Z {enabled} | hors champ {} | occultes {} | soumis {visible}/{} | {} triangles | sonde : {test} | VSync {vsync}",
+                    "{fps:.1} FPS | {:.2} ms/image | preparation {:.2} ms | GPU {ms} | Hi-Z {enabled} | hors champ {} | occultes {} | soumis {visible}/{} | {} triangles | sonde : {test} | VSync {vsync}",
                     1000. / fps,
+                    update_time.as_secs_f64() * 1000. / frames as f64,
                     stats.cpu_culled,
                     stats.occluded,
                     stats.models,
                     visible * 12
                 );
+                update_time = std::time::Duration::ZERO;
                 frames = 0;
                 report = Instant::now();
                 probe = true;
+                if verify {
+                    assert!(result.is_some());
+                    assert!(renderer.spatial_index().is_some());
+                    gpu.release()?;
+                    return check(gpu, scene, &meshes);
+                }
             }
         }
+        if verify {
+            return Err(BackendError("Spatial sandbox interrupted".into()));
+        }
         gpu.release()
+    }
+
+    fn compare(
+        gpu: &mut VulkanBackend,
+        scene: &mut Scene,
+        renderer: &mut SceneRenderer,
+    ) -> EngineResult<()> {
+        let mut camera = controls();
+        renderer.set_cpu_culling(true)?;
+        for radius in [135., 25.] {
+            camera.radius = radius;
+            camera.camera(scene);
+            let mut reference = None;
+            for partition in [
+                None,
+                Some(SpatialPartition::Bvh),
+                Some(SpatialPartition::Octree),
+            ] {
+                renderer.set_spatial_partition(partition);
+                let mut times = Vec::new();
+                for frame in 0..24 {
+                    camera.phase = frame as f32 * 0.035;
+                    camera.animate(scene);
+                    scene.instances[0] = wall();
+                    let start = Instant::now();
+                    renderer.update(gpu, scene)?;
+                    if frame >= 3 {
+                        times.push(start.elapsed());
+                    }
+                }
+                times.sort_unstable();
+                let pixel = gpu.submit_sample()?.unwrap();
+                let count = submitted(gpu);
+                let stats = renderer.preparation_stats();
+                let spatial = renderer.spatial_index().map(|s| s.stats());
+                println!(
+                    "{partition:?} radius {radius}: median update {:?}, {count} submitted, {spatial:?}",
+                    times[times.len() / 2]
+                );
+                assert_eq!(
+                    (pixel, count, stats.cpu_culled),
+                    *reference.get_or_insert((pixel, count, stats.cpu_culled))
+                );
+            }
+        }
+        renderer.set_spatial_partition(None);
+        renderer.set_cpu_culling(false)?;
+        let camera = controls();
+        camera.camera(scene);
+        camera.animate(scene);
+        scene.instances[0] = wall();
+        Ok(())
     }
 
     fn check(gpu: &mut VulkanBackend, mut scene: Scene, meshes: &[&Mesh]) -> EngineResult<()> {
@@ -801,6 +928,14 @@ mod occlusion {
         for mode in [DrawMode::Direct, DrawMode::Indirect, DrawMode::GpuDriven] {
             let mut renderer =
                 SceneRenderer::from_meshes(gpu, meshes, scene.instances.len(), mode, None)?;
+            if mode == DrawMode::Direct {
+                compare(gpu, &mut scene, &mut renderer)?;
+            }
+            renderer.set_spatial_partition(Some(if mode == DrawMode::Indirect {
+                SpatialPartition::Bvh
+            } else {
+                SpatialPartition::Octree
+            }));
             let mut blocked = None;
             for open in [false, true, false] {
                 scene.instances[0].position[0] = if open { 105. } else { 0. };

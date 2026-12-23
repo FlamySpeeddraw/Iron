@@ -96,21 +96,21 @@ fn compacts_frustum_indices_and_preserves_gpu_metadata() {
         words.extend([index.to_ne_bytes(), [0; 4], [0; 4], [0; 4]]);
     }
     assert_eq!(
-        filter.filter(Matrix4::IDENTITY, [512, 512], &mut words, 4, false),
+        filter.filter(Matrix4::IDENTITY, [512, 512], &mut words, 4, false, None),
         1
     );
     assert_eq!(words.len(), start + 96 + 8);
     assert_eq!(words[start + 96], 0u32.to_ne_bytes());
     assert_eq!(words[start + 100], 3u32.to_ne_bytes());
     assert_eq!(
-        filter.filter(Matrix4::IDENTITY, [512, 512], &mut gpu, 4, true),
+        filter.filter(Matrix4::IDENTITY, [512, 512], &mut gpu, 4, true, None),
         1
     );
     assert_eq!(gpu[start + 24 + 15], 1f32.to_ne_bytes());
     assert_eq!(gpu[start + 24 + 8], 3u32.to_ne_bytes());
     gpu[start] = 4f32.to_ne_bytes();
     assert_eq!(
-        filter.filter(Matrix4::IDENTITY, [512, 512], &mut gpu, 4, true),
+        filter.filter(Matrix4::IDENTITY, [512, 512], &mut gpu, 4, true, None),
         0
     );
     assert_eq!(gpu[start + 24 + 15], 0f32.to_ne_bytes());

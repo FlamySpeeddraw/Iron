@@ -51,6 +51,7 @@ impl Occlusion {
         words: &mut Vec<[u8; 4]>,
         count: usize,
         gpu: bool,
+        mut spatial: Option<&mut super::SpatialIndex>,
     ) -> usize {
         if count == 0 {
             return 0;
@@ -67,13 +68,11 @@ impl Occlusion {
             }
         };
         self.depth.reset(matrix, extent);
-        let mut any = false;
         for i in 0..candidates {
             let base = index(i, indices) * 24;
             let Some(triangles) = self.triangles.get(&u32::from_ne_bytes(data[base + 8])) else {
                 continue;
             };
-            any = true;
             let origin = point(data, base);
             let [x, y, z] = [12, 16, 20].map(|offset| point(data, base + offset));
             for tri in triangles {
@@ -81,20 +80,29 @@ impl Occlusion {
                     .rasterize(tri.map(|v| origin + x * v.x + y * v.y + z * v.z));
             }
         }
-        if any {
-            self.depth.build();
+        if !self.depth.covered {
+            if gpu {
+                for object in data.as_chunks_mut::<24>().0 {
+                    object[15] = [0; 4];
+                }
+            }
+            return 0;
+        }
+        self.depth.build();
+        if let Some(index) = spatial.as_deref_mut() {
+            index.occlude(|bounds| self.depth.hidden_bounds(bounds));
         }
         let mut hidden = 0;
         for i in 0..candidates {
             let k = index(i, indices);
             let base = 24 * k;
-            let skip = any
-                && !self
-                    .triangles
-                    .contains_key(&u32::from_ne_bytes(data[base + 8]))
-                && self
-                    .depth
-                    .hidden(point(data, base), f32::from_ne_bytes(data[base + 3]));
+            let skip = !self
+                .triangles
+                .contains_key(&u32::from_ne_bytes(data[base + 8]))
+                && (spatial.as_ref().is_some_and(|s| s.hidden(k))
+                    || self
+                        .depth
+                        .hidden(point(data, base), f32::from_ne_bytes(data[base + 3])));
             if gpu {
                 data[base + 15] = f32::from(skip).to_ne_bytes();
             } else if !skip {

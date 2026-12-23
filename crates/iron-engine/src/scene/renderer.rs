@@ -23,6 +23,8 @@ pub struct SceneRenderer {
     meshes: std::sync::Arc<[[f32; 4]]>,
     threading: Option<super::SceneThreading>,
     cpu_culling: bool,
+    spatial: Option<Box<super::SpatialIndex>>,
+    spatial_ready: bool,
     occlusion: Option<super::occlusion::Occlusion>,
     lod: Option<Box<super::lod::LodSystem>>,
     stats: super::ScenePreparationStats,
@@ -31,6 +33,17 @@ pub struct SceneRenderer {
 }
 
 impl SceneRenderer {
+    pub fn set_spatial_partition(&mut self, partition: Option<super::SpatialPartition>) {
+        if self.spatial.as_ref().map(|index| index.partition()) != partition {
+            self.spatial = partition.map(|kind| Box::new(super::SpatialIndex::new(kind)));
+            self.spatial_ready = false;
+        }
+    }
+
+    pub fn spatial_index(&self) -> Option<&super::SpatialIndex> {
+        self.spatial.as_deref().filter(|_| self.spatial_ready)
+    }
+
     pub fn set_lod(&mut self, mesh: usize, chain: Option<super::LodChain>) -> EngineResult<()> {
         self.lod.get_or_insert_with(Default::default).configure(
             std::sync::Arc::make_mut(&mut self.meshes),
@@ -197,6 +210,8 @@ impl SceneRenderer {
             meshes: ranges.into(),
             threading: None,
             cpu_culling: false,
+            spatial: None,
+            spatial_ready: false,
             lod: None,
             stats: Default::default(),
             total_vertices: total,
@@ -334,7 +349,7 @@ impl SceneRenderer {
             &scene.instances,
             models,
             jobs,
-            culler,
+            culler.filter(|_| self.spatial.is_none()),
             self.lod
                 .as_mut()
                 .and_then(|lod| lod.begin(&camera, h.max(1), ids, scene.instances.len())),
@@ -347,8 +362,22 @@ impl SceneRenderer {
             }
         });
         words[0] = vertices.to_ne_bytes();
+        if let Some(index) = self.spatial.as_mut() {
+            self.spatial_ready = false;
+            index.update(&words[HEADER..], ids)?;
+            if let Some(culler) = culler {
+                stats.cpu_culled = index.cull(culler.frustum(), words);
+            }
+        }
         if let Some(state) = occlusion {
-            stats.occluded = state.filter(camera.view_projection_matrix(), [w, h], words, n, gpu);
+            stats.occluded = state.filter(
+                camera.view_projection_matrix(),
+                [w, h],
+                words,
+                n,
+                gpu,
+                self.spatial.as_deref_mut(),
+            );
         }
         let visible = (n - stats.cpu_culled - stats.occluded) as u32;
         if !gpu {
@@ -365,6 +394,7 @@ impl SceneRenderer {
         if let Some(lod) = &mut self.lod {
             lod.commit();
         }
+        self.spatial_ready = self.spatial.is_some();
         self.stats = stats;
         Ok(())
     }

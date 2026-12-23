@@ -30,8 +30,8 @@ pub use assets::*;
 pub use scene::{
     AnimatedInstances, CameraComponent, ComponentScene, DrawMode, Entity, EntityId, Instance,
     LightComponent, LodChain, LodLevel, LodMetric, Material, Mesh, ModelComponent, Scene,
-    ScenePreparationStats, SceneRenderer, SceneThreading, SceneThreadingConfig, TransformComponent,
-    Vertex,
+    ScenePreparationStats, SceneRenderer, SceneThreading, SceneThreadingConfig, SpatialIndex,
+    SpatialObject, SpatialPartition, SpatialStats, TransformComponent, Vertex,
 };
 
 pub use backend::BackendError as EngineError;
