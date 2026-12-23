@@ -1020,7 +1020,7 @@ mod shadows {
     use super::*;
     use engine::{CASCADE_COUNT, CascadeConfig, SHADOW_RESOLUTION};
 
-    const HELP: &str = "D : profondeur de champ | N / L : mise au point | M : flou | K : TAA | J : SSR | G : SSAO | O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
+    const HELP: &str = "I : eclairage volumetrique | D : profondeur de champ | N / L : mise au point | M : flou | K : TAA | J : SSR | G : SSAO | O : ombres | C : couleurs des cascades | F : filtre PCF | T : transitions | Espace : soleil fixe/mobile | V : VSync | Fleches / souris : orbite | Molette : zoom | R : reset";
 
     fn marking() -> engine::Decal {
         engine::Decal {
@@ -1110,7 +1110,7 @@ mod shadows {
             box_mesh([1.48, 0.27, 1.48])?,
         ];
         let mut scene = courtyard()?;
-        let mut renderer = SceneRenderer::deferred_depth_of_field(
+        let mut renderer = SceneRenderer::deferred_volumetric_lighting(
             gpu,
             &meshes.each_ref(),
             scene.instances.len(),
@@ -1120,6 +1120,8 @@ mod shadows {
         renderer.set_decals(&[marking()])?;
         let mut ssao = true;
         let mut ssr = true;
+        let mut volume = !verify;
+        renderer.set_volumetric_lighting(if volume { 0.025 } else { 0. }, 0.35, 80.)?;
         let mut focus = 15.0_f32;
         let mut dof = !verify;
         renderer.set_depth_of_field(focus, if dof { 0.35 } else { 0. })?;
@@ -1143,6 +1145,11 @@ mod shadows {
             let dt = last.elapsed().as_secs_f32().min(0.1);
             last = Instant::now();
             let input = gpu.input();
+            if input.is_key_pressed(Key::I) {
+                volume = !volume;
+                renderer.set_volumetric_lighting(if volume { 0.025 } else { 0. }, 0.35, 80.)?;
+                println!("Volumetric lighting {volume}");
+            }
             if input.is_key_pressed(Key::D)
                 || input.is_key_pressed(Key::N)
                 || input.is_key_pressed(Key::L)
@@ -1259,6 +1266,89 @@ mod shadows {
         }
         Ok(scene)
     }
+    fn check_volumetric_lighting(gpu: &mut VulkanBackend, meshes: &[&Mesh]) -> EngineResult<()> {
+        use engine::{LightAttenuation, LightComponent, PointLight, SpotLight};
+        let mut scene = edge_scene()?;
+        scene.instances[0].position = [0., 0., 0.];
+        scene.instances[1].position = [3., 0., 5.];
+        for item in &mut scene.instances {
+            item.material = Material {
+                albedo: [0.; 3],
+                metallic: 1.,
+                roughness: 1.,
+                emission: 0.,
+            };
+        }
+        let mut camera = view();
+        camera.radius = 9.;
+        camera.elevation = 0.;
+        camera.camera(&mut scene);
+        scene.sun = [1., 0., 0.];
+        scene.intensity = 8.;
+        scene.shadows = false;
+        let mut renderer =
+            SceneRenderer::deferred_volumetric_lighting(gpu, meshes, 2, DrawMode::Direct, None)?;
+        renderer.set_taa(false)?;
+        renderer.set_ssao(2., 0.04, 0.)?;
+        renderer.set_ssr(30., 0.25, 0.)?;
+        renderer.set_motion_blur(0.)?;
+        renderer.set_depth_of_field(6., 0.)?;
+        assert!(renderer.set_volumetric_lighting(0.1, 1., 10.).is_err());
+        renderer.set_volumetric_lighting(0., 0., 12.)?;
+        let off = sample(gpu, &mut renderer, &scene)?;
+        renderer.set_volumetric_lighting(0.1, 0., 12.)?;
+        let lit = sample(gpu, &mut renderer, &scene)?;
+        scene.shadows = true;
+        let shadow = sample(gpu, &mut renderer, &scene)?;
+        println!("Volume off {off:?}, lit {lit:?}, shadow {shadow:?}");
+        assert!(lit[0] > shadow[0].saturating_add(5) && shadow[0] > off[0]);
+        scene.shadows = false;
+        let position = Vector3::new(1., 0., 5.);
+        let point = LightComponent::point(PointLight::new(
+            position,
+            Vector3::X,
+            10.,
+            LightAttenuation::NONE,
+        ));
+        let spot = |direction| {
+            LightComponent::spot(SpotLight {
+                position,
+                direction,
+                color: Vector3::Y,
+                intensity: 25.,
+                inner_angle: 0.4,
+                outer_angle: 0.8,
+                attenuation: LightAttenuation::NONE,
+            })
+        };
+        let mut local = |direction| -> EngineResult<_> {
+            renderer.update_lit(gpu, &scene, &[point, spot(direction)])?;
+            gpu.submit_sample()?
+                .ok_or_else(|| BackendError("Missing volume sample".into()))
+        };
+        let away = local(Vector3::X)?;
+        let toward = local(-Vector3::X)?;
+        println!("Volume point {away:?}, spot {toward:?}");
+        assert!(away[0] > away[1].saturating_add(50) && toward[1] > away[1].saturating_add(30));
+        renderer.set_taa(true)?;
+        scene.shadows = true;
+        let mut spans = [0; 2];
+        for (index, span) in spans.iter_mut().enumerate() {
+            let mut values = [0; 8];
+            for value in &mut values {
+                if index == 0 {
+                    renderer.reset_history();
+                }
+                *value = sample(gpu, &mut renderer, &scene)?[0];
+                assert!(*value > off[0] && *value < lit[0]);
+            }
+            *span = values.iter().max().unwrap() - values.iter().min().unwrap();
+            println!("Volume history={} {values:?}", index == 1);
+        }
+        assert!(spans[1] <= spans[0]);
+        gpu.release()
+    }
+
     fn check_depth_of_field(gpu: &mut VulkanBackend, meshes: &[&Mesh]) -> EngineResult<()> {
         let mut scene = edge_scene()?;
         let mut camera = view();
@@ -1495,6 +1585,7 @@ mod shadows {
         check_taa(gpu, meshes)?;
         check_motion_blur(gpu, meshes)?;
         check_depth_of_field(gpu, meshes)?;
+        check_volumetric_lighting(gpu, meshes)?;
         use engine::{LightAttenuation, LightComponent, PointLight};
         let point = |x| {
             LightComponent::point(PointLight::new(

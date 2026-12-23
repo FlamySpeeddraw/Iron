@@ -20,6 +20,7 @@ struct Frame {
  surface_settings:vec4<f32>,
  reflection:vec4<f32>,
  lens:vec4<f32>,
+ volume:vec4<f32>,
  decals:array<vec4<f32>,DECAL_COUNT*5u>,
  data:array<vec4<f32>,DATA_COUNT>,
  shadow:array<atomic<u32>>,

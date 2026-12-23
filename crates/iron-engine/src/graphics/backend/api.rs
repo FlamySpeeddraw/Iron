@@ -336,6 +336,7 @@ pub(crate) enum ScenePasses {
     Taa,
     MotionBlur,
     DepthOfField,
+    VolumetricLighting,
 }
 fn hdr_descriptor() -> RenderResourceDescriptor {
     RenderResourceDescriptor::render_target(
@@ -477,11 +478,25 @@ impl<'a> FrameProgram<'a> {
                             .write(reflected),
                     )?;
                     target = reflected;
+                    let before_velocity = if passes == ScenePasses::VolumetricLighting {
+                        let scattered = graph.add_resource("ScatteredHDR", hdr_descriptor())?;
+                        let pass = graph.add_pass(
+                            RenderPassDescriptor::graphics("VolumetricLighting")
+                                .read(gbuffer)
+                                .read(target)
+                                .read(buffer)
+                                .write(scattered),
+                        )?;
+                        target = scattered;
+                        pass
+                    } else {
+                        reflections
+                    };
                     if passes >= ScenePasses::Taa {
                         let velocity = graph.add_resource("Velocity", hdr_descriptor())?;
                         graph.add_pass(
                             RenderPassDescriptor::graphics("Velocity")
-                                .with_dependency(reflections)
+                                .with_dependency(before_velocity)
                                 .read(gbuffer)
                                 .read(buffer)
                                 .write(velocity),
@@ -505,7 +520,7 @@ impl<'a> FrameProgram<'a> {
                                     .write(blurred),
                             )?;
                             target = blurred;
-                            if passes == ScenePasses::DepthOfField {
+                            if passes >= ScenePasses::DepthOfField {
                                 let coc = graph.add_resource("SignedCoC", hdr_descriptor())?;
                                 graph.add_pass(
                                     RenderPassDescriptor::graphics("CircleOfConfusion")

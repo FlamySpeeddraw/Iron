@@ -189,4 +189,12 @@ fn graph_orders_storage_update_before_hdr_draw() {
     assert_eq!(plan.pass_name(9), Some("CircleOfConfusion"));
     assert_eq!(plan.pass_name(10), Some("DepthOfField"));
     assert_eq!(&plan.intermediate_inputs()[6..], &[[0, 6], [7, 7], [8, 8]]);
+    let graph = program
+        .build_graph(&stages, true, false, ScenePasses::VolumetricLighting)
+        .unwrap();
+    let plan = FramePlan::from_graph(&program, graph).unwrap();
+    assert_eq!(plan.history_target(), Some(6));
+    assert_eq!(plan.pass_name(6), Some("VolumetricLighting"));
+    assert_eq!(plan.pass_name(8), Some("TAA"));
+    assert_eq!(&plan.intermediate_inputs()[3..6], &[[0, 3], [0, 0], [5, 4]]);
 }

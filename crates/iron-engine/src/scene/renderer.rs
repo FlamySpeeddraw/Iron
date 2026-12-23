@@ -10,7 +10,7 @@ const SHADOW_PIXELS: usize = CASCADE_COUNT * SHADOW_RESOLUTION * SHADOW_RESOLUTI
 const FRAME_WORDS: usize = 40;
 const LIGHT_START: usize = FRAME_WORDS + cascades::PARAM_WORDS;
 const DECAL_START: usize = LIGHT_START + super::lighting::MAX_LIGHTS * 16;
-pub(super) const HEADER: usize = DECAL_START + 12 + super::MAX_DECALS * 20;
+pub(super) const HEADER: usize = DECAL_START + 16 + super::MAX_DECALS * 20;
 fn push(words: &mut Vec<[u8; 4]>, values: [f32; 4]) {
     words.extend(values.map(f32::to_ne_bytes));
 }
@@ -27,10 +27,12 @@ enum Path {
     Taa,
     MotionBlur,
     DepthOfField,
+    VolumetricLighting,
     Tiled(f32),
     Clustered(f32),
 }
 pub struct SceneRenderer {
+    volume: Option<[f32; 3]>,
     lens: Option<[f32; 2]>,
     temporal: Option<Box<temporal::Temporal>>,
     ssr: Option<[f32; 3]>,
@@ -212,6 +214,47 @@ impl SceneRenderer {
             None,
             Path::Ssao,
         )
+    }
+    pub fn deferred_volumetric_lighting(
+        backend: &mut dyn RendererBackend,
+        meshes: &[&Mesh],
+        capacity: usize,
+        mode: DrawMode,
+        environment: Option<&crate::EnvironmentMap>,
+    ) -> EngineResult<Self> {
+        Self::build(
+            backend,
+            meshes,
+            capacity,
+            mode,
+            environment,
+            None,
+            Path::VolumetricLighting,
+        )
+    }
+    pub fn set_volumetric_lighting(
+        &mut self,
+        extinction: f32,
+        anisotropy: f32,
+        max_distance: f32,
+    ) -> EngineResult<()> {
+        if !extinction.is_finite()
+            || extinction < 0.
+            || !(-0.95..=0.95).contains(&anisotropy)
+            || !max_distance.is_finite()
+            || max_distance <= 0.
+        {
+            return Err(EngineError("Invalid volumetric lighting parameters".into()));
+        }
+        let params = self.volume.as_mut().ok_or_else(|| {
+            EngineError("Volumetric lighting requires the volumetric graph".into())
+        })?;
+        let next = [extinction, anisotropy, max_distance];
+        if *params != next {
+            *params = next;
+            self.reset_history();
+        }
+        Ok(())
     }
     pub fn deferred_depth_of_field(
         backend: &mut dyn RendererBackend,
@@ -435,7 +478,8 @@ impl SceneRenderer {
         path: Path,
     ) -> EngineResult<Self> {
         use crate::backend::ScenePasses;
-        let dof = matches!(path, Path::DepthOfField);
+        let volume = matches!(path, Path::VolumetricLighting);
+        let dof = volume || matches!(path, Path::DepthOfField);
         let blur = dof || matches!(path, Path::MotionBlur);
         let taa = blur || matches!(path, Path::Taa);
         let ssr = taa || matches!(path, Path::Ssr);
@@ -521,13 +565,14 @@ impl SceneRenderer {
         .concat();
         let sky = include_str!("sky.wgsl");
         let reconstruction = include_str!("reconstruct.wgsl");
+        let light_sampling = include_str!("light_sampling.wgsl");
         let pbr = [
             constants.as_str(),
             read,
             shared,
             sky,
             if tiled {include_str!("tile_read.wgsl")}else{"fn light_mask(pixel:vec2<f32>,p:vec3<f32>,word:u32)->u32{return 0xffffffffu;} fn covered(pixel:vec2<f32>,i:u32)->bool{return true;}\n"},
-            include_str!("decals.wgsl"),include_str!("environment_sample.wgsl"), include_str!("pbr.wgsl"),
+            include_str!("decals.wgsl"),include_str!("environment_sample.wgsl"), light_sampling,include_str!("pbr.wgsl"),
             if deferred {include_str!("sky_sample.wgsl")}else{""}, if deferred { reconstruction }else{""},
             if ssao {include_str!("ssao_filter.wgsl")}else if deferred {"fn visibility_at(pixel:vec2<i32>)->f32{return 1.0;}\n"}else{""},
             if deferred {
@@ -604,6 +649,7 @@ impl SceneRenderer {
                 Path::Taa => ScenePasses::Taa,
                 Path::MotionBlur => ScenePasses::MotionBlur,
                 Path::DepthOfField => ScenePasses::DepthOfField,
+                Path::VolumetricLighting => ScenePasses::VolumetricLighting,
                 Path::Deferred => ScenePasses::Deferred,
                 _ => ScenePasses::Forward,
             };
@@ -636,12 +682,32 @@ impl SceneRenderer {
             } else {
                 String::new()
             };
+            let ray = include_str!("volume_ray.wgsl");
+            let scattering = if volume {
+                [
+                    constants.as_str(),
+                    read,
+                    shared,
+                    reconstruction,
+                    light_sampling,
+                    ray,
+                    include_str!("volumetric_lighting.wgsl"),
+                ]
+                .concat()
+            } else {
+                String::new()
+            };
+            let volumetric = GraphicsStage {
+                name: "VolumetricLighting",
+                fragment: &scattering,
+            };
             let vectors = if taa {
                 [
                     constants.as_str(),
                     read,
                     shared,
                     reconstruction,
+                    ray,
                     include_str!("velocity.wgsl"),
                 ]
                 .concat()
@@ -729,6 +795,18 @@ impl SceneRenderer {
                     temporal,
                     composite,
                 ],
+                ScenePasses::VolumetricLighting => &[
+                    occlusion,
+                    lighting,
+                    reflections,
+                    volumetric,
+                    velocity,
+                    temporal,
+                    motion_blur,
+                    circle,
+                    focus,
+                    composite,
+                ],
                 ScenePasses::DepthOfField => &[
                     occlusion,
                     lighting,
@@ -772,6 +850,7 @@ impl SceneRenderer {
         words.truncate(HEADER + capacity * 24);
         words.shrink_to_fit();
         Ok(Self {
+            volume: volume.then_some([0.025, 0.35, 80.]),
             lens: dof.then_some([10., 0.2]),
             temporal: taa.then(|| Box::new(temporal::Temporal::new(blur))),
             ssr: ssr.then_some([30., 0.25, 1.]),
@@ -960,6 +1039,13 @@ impl SceneRenderer {
         );
         let [focus, aperture] = self.lens.unwrap_or_default();
         push(words, [focus, aperture, 0., 0.]);
+        let [extinction, anisotropy, range] = self.volume.unwrap_or_default();
+        let phase = if self.volume.is_some() && self.temporal.as_ref().is_some_and(|t| t.enabled) {
+            (backend.statistics().submissions % 8) as f32 / 8.
+        } else {
+            0.
+        };
+        push(words, [extinction, anisotropy, range, phase]);
         for decal in &self.decals {
             for &row in decal {
                 push(words, row);

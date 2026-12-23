@@ -15,17 +15,24 @@ fn main(@builtin(position) pos:vec4<f32>)->@location(0) vec4<f32>{
  let q=vec2<i32>(pos.xy);
  let g=textureLoad(gbuffer,q,0);
 
- if g.w>=0.0{return vec4<f32>(0);}
- let p=position_at(g);
+ var p:vec3<f32>;
+ if g.w>=0.0{
+  if frame.volume.x==0.0{return vec4<f32>(0);}
+  let ray=volume_ray(pos.xy);
+  p=ray.origin+ray.direction*frame.volume.z;
+ }else{p=position_at(g);}
  let depth=length(p-frame.camera.xyz);
  let fresh=vec4<f32>(0,0,0,min(depth,65504.0));
  let start=frame.config.y*7u;
  let camera=frame.data[start+4u];
  if camera.w==0.0{return fresh;}
+ var old=p;
+ if g.w<0.0{
  let i=u32(-g.w)-1u;
  let base=start+6u+6u*i;
  if any(bitcast<vec2<u32>>(frame.data[base+2u].xy)!=bitcast<vec2<u32>>(geometry(i).xy)){return fresh;}
- let old=previous_position(g,base);
+ old=previous_position(g,base);
+ }
  let vp=mat4x4<f32>(frame.data[start],frame.data[start+1u],frame.data[start+2u],frame.data[start+3u]);
  let clip=vp*vec4<f32>(old,1);
  if clip.w<=0.0 || abs(clip.z)>=clip.w{return fresh;}

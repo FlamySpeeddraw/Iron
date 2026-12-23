@@ -1,34 +1,3 @@
-fn cascade_visibility(level:u32,p:vec3<f32>,n:vec3<f32>)->f32{
- let s=light_space(p+n*frame.cascade_texel[level]*frame.cascade_view.w,level);
- let radius=i32(frame.cascade_filter.x);
- if s.z<=0.0 || s.z>=1.0 || any(s.xy<vec2<f32>(f32(radius))) || any(s.xy>=vec2<f32>(f32(SHADOW_SIZE)-f32(radius))){return 1.0;}
- let receiver=bitcast<u32>(max(s.z-frame.cascade_bias[level],0.0));
- var visible=0.0;
- for(var y=-radius;y<=radius;y++){
-  for(var x=-radius;x<=radius;x++){
-   let pixel=vec2<u32>(vec2<i32>(s.xy)+vec2<i32>(x,y));
-   let depth=frame.shadow[(level*SHADOW_SIZE+pixel.y)*SHADOW_SIZE+pixel.x];
-   visible+=select(0.0,1.0,receiver<=depth);
-  }
- }
- let side=2*radius+1;
- return visible/f32(side*side);
-}
-fn visibility(p:vec3<f32>,n:vec3<f32>)->f32{
- if frame.config.w==0u{return 1.0;}
- let distance=dot(p-frame.camera.xyz,frame.cascade_view.xyz);
- for(var level=0u;level<4u;level++){
-  let end=frame.cascade_end[level];
-  if distance>=end {continue;}
-  let current=cascade_visibility(level,p,n);
-  let start=frame.cascade_blend[level];
-  if distance<=start {return current;}
-  var next=1.0;
-  if level<3u {next=cascade_visibility(level+1u,p,n);}
-  return mix(current,next,smoothstep(start,end,distance));
- }
- return 1.0;
-}
 fn smith(x:f32,k:f32)->f32{return x/(x*(1.0-k)+k);}
 fn shade(p:vec3<f32>,normal:vec3<f32>,i:u32,pixel:vec2<f32>,ambient:f32)->vec4<f32>{
  let n=normalize(normal);
@@ -55,25 +24,10 @@ fn shade(p:vec3<f32>,normal:vec3<f32>,i:u32,pixel:vec2<f32>,ambient:f32)->vec4<f
   let j=word*32u+firstTrailingBit(mask);
   if j>=u32(frame.settings.w){break;}
   mask=mask&(mask-1u);
-  let offset=4u*j;
-  let source=frame.lights[offset];
-  let color=frame.lights[offset+1u];
-  var l=source.xyz;
-  var power=color.w;
-  if source.w>0.0{
-   let delta=source.xyz-p;
-   let distance=length(delta);
-   if distance<0.00001{continue;}
-   l=delta/distance;
-   let falloff=frame.lights[offset+2u];
-   power/=falloff.x+distance*(falloff.y+distance*falloff.z);
-   if source.w==2.0{
-    let cone=frame.lights[offset+3u];
-    power*=smoothstep(cone.w,falloff.w,dot(-l,normalize(cone.xyz)));
-   }
-  }else{
-   l=normalize(l);
-  }
+  let light=sample_light(j,p);
+  let l=light.xyz;
+  let power=light.w;
+  let color=frame.lights[4u*j+1u];
   let half_sum=l+v;
   let h=half_sum*inverseSqrt(max(dot(half_sum,half_sum),1e-12));
   let f=f0+(1.0-f0)*pow(clamp(1.0-dot(v,h),0.0,1.0),5.0);
