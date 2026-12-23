@@ -32,6 +32,8 @@ pub use entity_id::EntityId;
 pub use fog::{FogShape, FogVolume, MAX_FOG_VOLUMES};
 pub use particles::{MAX_PARTICLE_EMITTERS, MAX_PARTICLES, ParticleEmitter};
 mod mesh;
+mod morph;
+pub use morph::{MorphDelta, MorphTarget};
 mod renderer;
 pub use mesh::{Mesh, Vertex, VertexWeights};
 pub use renderer::{AnimatedInstances, SceneRenderer};

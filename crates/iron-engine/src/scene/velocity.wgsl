@@ -4,7 +4,7 @@ fn previous_position(g:vec4<f32>,base:u32)->vec3<f32>{
  let weights=vec3<f32>(g.xy,1.0-g.x-g.y);
  var local=vec3<f32>(0);
  for(var j=0u;j<3u;j++){
-  local+=weights[j]*local_position(v+j,i,SKIN_ROWS);
+  local+=weights[j]*local_position(v+j,i,PALETTE_ROWS);
  }
  let axes=mat3x3<f32>(frame.data[base+3u].xyz,frame.data[base+4u].xyz,frame.data[base+5u].xyz);
  return frame.data[base].xyz+axes*local;

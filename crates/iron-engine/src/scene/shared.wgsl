@@ -19,28 +19,47 @@ fn skin_matrix(address:u32,history:u32)->mat4x4<f32>{
  let weights=frame.data[address+1u];
  return bone_matrix(joints.x)*weights.x+bone_matrix(joints.y)*weights.y+bone_matrix(joints.z)*weights.z+bone_matrix(joints.w)*weights.w;
 }
+fn morph_value(value:vec3<f32>,start:u32,channel:u32,history:u32)->vec3<f32>{
+ if start==0u{return value;}
+ let count=bitcast<u32>(frame.data[start].w);
+ let base=bitcast<u32>(frame.data[start+1u].w)+history;
+ var result=value;
+ for(var j=0u;j<count;j++){
+  let weight=frame.data[base+j/4u][j%4u];
+  result+=weight*frame.data[start+2u*j+channel].xyz;
+ }
+ return result;
+}
 fn local_position(v:u32,i:u32,history:u32)->vec3<f32>{
  let row=vertex_offset(v,i);
- let p=frame.data[row];
+ let vertex=frame.data[row];
+ var p=vertex.xyz;
+ if MORPH_ROWS!=0u{p=morph_value(p,bitcast<u32>(vertex.w),0u,history);}
  if SKIN_ROWS!=0u{
   let address=bitcast<u32>(frame.data[row+1u].w);
-  if address!=0u{return (skin_matrix(address,history)*p).xyz;}
+  if address!=0u{return (skin_matrix(address,history)*vec4<f32>(p,1.0)).xyz;}
  }
- return p.xyz;
+ return p;
 }
 fn vertex_normal(v:u32,i:u32)->vec3<f32>{
- let n=frame.data[vertex_offset(v,i)+1u];
- let address=bitcast<u32>(n.w);
+ let row=vertex_offset(v,i);
+ let normal=frame.data[row+1u];
+ let address=bitcast<u32>(normal.w);
+ var n=normal.xyz;
+ if MORPH_ROWS!=0u{
+  let candidate=morph_value(n,bitcast<u32>(frame.data[row].w),1u,0u);
+  if dot(candidate,candidate)>1e-20{n=candidate;}
+ }
  if SKIN_ROWS!=0u && address!=0u{
   let m=skin_matrix(address,0u);
   let a=m[0].xyz;
   let b=m[1].xyz;
   let c=m[2].xyz;
   let cof=mat3x3<f32>(cross(b,c),cross(c,a),cross(a,b));
-  let rotated=cof*n.xyz;
+  let rotated=cof*n;
   if dot(rotated,rotated)>1e-20{return normal_world(rotated*select(1.0,-1.0,dot(a,cof[0])<0.0),i);}
  }
- return normal_world(n.xyz,i);
+ return normal_world(n,i);
 }
 fn world(v:u32,i:u32)->vec3<f32>{
  let model=frame.data[i*6u];

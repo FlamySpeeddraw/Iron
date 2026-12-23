@@ -1,5 +1,8 @@
 use super::*;
-use engine::{AnimationLayer, AnimationPlayer, AnimationState, BlendTree, VertexWeights};
+use engine::{
+    AnimationLayer, AnimationPlayer, AnimationState, BlendTree, MorphDelta, MorphTarget,
+    VertexWeights,
+};
 
 fn sleeve(skeleton: &Skeleton) -> EngineResult<Mesh> {
     let mut vertices = Vec::new();
@@ -23,7 +26,25 @@ fn sleeve(skeleton: &Skeleton) -> EngineResult<Mesh> {
             }
         }
     }
-    Mesh::new(vertices)?.with_skin(skeleton, influences)
+    let bulge = |name: &str, center: f32| MorphTarget {
+        name: name.into(),
+        deltas: vertices
+            .iter()
+            .map(|v| {
+                let [x, _, z] = v.normal;
+                let t = (v.position[1] - center).clamp(-1., 1.);
+                let r = 0.28 * (1. - t * t).powi(2);
+                MorphDelta {
+                    position: [x * r, 0., z * r],
+                    normal: [0., 1.12 * t * (1. - t * t), 0.],
+                }
+            })
+            .collect(),
+    };
+    let targets = vec![bulge("Upper arm", -1.), bulge("Forearm", 1.)];
+    Mesh::new(vertices)?
+        .with_skin(skeleton, influences)?
+        .with_morph_targets(targets)
 }
 
 use engine::{
@@ -117,6 +138,7 @@ pub(super) fn run(gpu: &mut VulkanBackend, verify: bool) -> EngineResult<()> {
         0.,
     )?)?;
     let mut layered = false;
+    let mut shapes = [0f32; 2];
     let mut strength = 1.0f32;
     let mut pose = SkeletonPose::new(clip.skeleton());
     let mut scene = ComponentScene::new();
@@ -176,7 +198,7 @@ pub(super) fn run(gpu: &mut VulkanBackend, verify: bool) -> EngineResult<()> {
     let mut previous = Instant::now();
     let mut samples = Vec::new();
     println!(
-        "F8 | B mouvement/repos | L poignet | 3/4 amplitude | Espace pause | 1/2 vitesse | souris orbite | molette zoom | R reset"
+        "F8 | B mouvement/repos | L poignet | 3/4 amplitude | 5/6 volume des segments | Espace pause | 1/2 vitesse | souris orbite | molette zoom | R reset"
     );
     while verify || running(gpu) {
         let step = if verify {
@@ -208,7 +230,13 @@ pub(super) fn run(gpu: &mut VulkanBackend, verify: bool) -> EngineResult<()> {
                 + dt * (f32::from(input.is_key_down(Key::Num4))
                     - f32::from(input.is_key_down(Key::Num3))))
             .clamp(0., 1.);
+            for (weight, key) in shapes.iter_mut().zip([Key::Num5, Key::Num6]) {
+                if input.is_key_pressed(key) {
+                    *weight = 1. - *weight;
+                }
+            }
             if input.is_key_pressed(Key::R) {
+                shapes = [0.; 2];
                 controls = initial();
                 player.reset();
                 layered = false;
@@ -234,6 +262,10 @@ pub(super) fn run(gpu: &mut VulkanBackend, verify: bool) -> EngineResult<()> {
                 );
             }
         }
+        if verify {
+            shapes = [0.6, 0.8];
+        }
+        renderer.set_morph_weights(1, &shapes)?;
         renderer.set_skin_pose(1, &pose)?;
         scene.apply_pose(&arm, &pose)?;
         renderer.update_components(gpu, &mut scene)?;
@@ -281,7 +313,14 @@ pub(super) fn check_weights(gpu: &mut VulkanBackend) -> EngineResult<()> {
                     .enumerate()
                     .map(|(i, x)| Keyframe {
                         time: i as f32,
-                        local: Transform::from_position(Vector3::new(x, 0., 0.)),
+                        local: Transform {
+                            scale: if i == 2 {
+                                Vector3::new(2., 1., 1.)
+                            } else {
+                                Vector3::ONE
+                            },
+                            ..Transform::from_position(Vector3::new(x, 0., 0.))
+                        },
                     })
                     .collect(),
             })
@@ -295,7 +334,19 @@ pub(super) fn check_weights(gpu: &mut VulkanBackend) -> EngineResult<()> {
         };
         mesh.vertex_count()
     ];
-    let mesh = mesh.with_skin(&rig, weights)?;
+    let shift = MorphTarget {
+        name: "Shift".into(),
+        deltas: vec![
+            MorphDelta {
+                position: [1., 0., 0.],
+                ..Default::default()
+            };
+            mesh.vertex_count()
+        ],
+    };
+    let mesh = mesh
+        .with_skin(&rig, weights)?
+        .with_morph_targets(vec![shift])?;
     let mut pose = SkeletonPose::new(&rig);
     let mut scene = ComponentScene::new();
     let id = scene.create_entity("Weighted cube");
@@ -309,13 +360,75 @@ pub(super) fn check_weights(gpu: &mut VulkanBackend) -> EngineResult<()> {
         },
     ));
     let mut renderer = SceneRenderer::deferred_taa(gpu, &[&mesh], 1, DrawMode::GpuDriven, None)?;
-    for time in [0., 1., 2., 1.] {
+    for (time, weight, visible) in [
+        (0., 0., true),
+        (1., 0., true),
+        (2., 0., false),
+        (2., -1., true),
+        (1., 1., false),
+        (1., 0., true),
+    ] {
+        renderer.set_morph_weights(0, &[weight])?;
         clip.sample(time, PlaybackMode::Once, &mut pose)?;
         renderer.set_skin_pose(0, &pose)?;
         renderer.update_components(gpu, &mut scene)?;
         let pixel = gpu.submit_sample()?.unwrap();
-        println!("Weighted skin {time} {pixel:?}");
-        assert_eq!(pixel[0] > 100, time != 2.);
+        println!("Weighted skin {time} morph {weight} {pixel:?}");
+        assert_eq!(pixel[0] > 100, visible);
     }
+    gpu.release()
+}
+
+#[cfg(test)]
+pub(super) fn check_morphs(gpu: &mut VulkanBackend) -> EngineResult<()> {
+    let mesh = box_mesh([0.4; 3])?;
+    let targets = (0..5)
+        .map(|index| {
+            let delta = if index == 0 {
+                MorphDelta {
+                    normal: [0., -1., -1.],
+                    ..Default::default()
+                }
+            } else {
+                MorphDelta {
+                    position: [index as f32, 0., 0.],
+                    ..Default::default()
+                }
+            };
+            MorphTarget {
+                name: format!("Shape {index}"),
+                deltas: vec![delta; mesh.vertex_count()],
+            }
+        })
+        .collect();
+    let mesh = mesh.with_morph_targets(targets)?;
+    let mut scene = ComponentScene::new();
+    scene.scene.shadows = false;
+    let id = scene.create_entity("Morph cube");
+    scene.entity_mut(id).unwrap().set_model(ModelComponent::new(
+        0,
+        Material {
+            albedo: [0.7; 3],
+            roughness: 0.6,
+            metallic: 0.,
+            emission: 0.,
+        },
+    ));
+    let mut renderer = SceneRenderer::from_meshes(gpu, &[&mesh], 1, DrawMode::Direct, None)?;
+    let mut samples = Vec::new();
+    for weights in [
+        [0.; 5],
+        [1., 0., 0., 0., 0.],
+        [0., 0., 0., 0., 0.5],
+        [0., 0., -1., 0., 0.5],
+    ] {
+        renderer.set_morph_weights(0, &weights)?;
+        renderer.update_components(gpu, &mut scene)?;
+        samples.push(gpu.submit_sample()?.unwrap());
+    }
+    println!("Morph pixels {samples:?}");
+    assert_ne!(samples[0], samples[1]);
+    assert_eq!(samples[2], [0, 0, 0, 255]);
+    assert_eq!(samples[0], samples[3]);
     gpu.release()
 }

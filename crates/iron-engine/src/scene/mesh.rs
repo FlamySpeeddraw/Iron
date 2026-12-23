@@ -11,6 +11,7 @@ pub struct VertexWeights {
 }
 
 pub struct Mesh {
+    pub(super) morphs: Vec<super::MorphTarget>,
     pub(super) skin: Option<(crate::Skeleton, Vec<VertexWeights>)>,
     pub(super) occluder: bool,
     pub(super) vertices: Vec<Vertex>,
@@ -41,6 +42,7 @@ impl Mesh {
             radius,
             occluder: false,
             skin: None,
+            morphs: Vec::new(),
         })
     }
     pub fn vertices(&self) -> &[Vertex] {

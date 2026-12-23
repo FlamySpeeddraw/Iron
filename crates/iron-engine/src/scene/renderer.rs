@@ -17,6 +17,7 @@ fn push(words: &mut Vec<[u8; 4]>, values: [f32; 4]) {
 }
 
 mod animated_instances;
+mod morphing;
 mod skinning;
 mod temporal;
 pub use animated_instances::AnimatedInstances;
@@ -62,6 +63,7 @@ pub struct SceneRenderer {
     lod: Option<Box<super::lod::LodSystem>>,
     stats: super::ScenePreparationStats,
     skinning: skinning::Skinning,
+    morphing: morphing::Morphing,
     total_vertices: u32,
     words: Vec<[u8; 4]>,
 }
@@ -655,17 +657,21 @@ impl SceneRenderer {
                         .filter(|&n| n <= u32::MAX as u64)
                         .ok_or_else(|| EngineError("Skin palette address overflow".into()))
                 })?;
-        if skin_rows > 0 && (particles || animation.is_some()) {
-            return Err(EngineError("Skinning requires a scene mesh pass".into()));
+        let (morph_rows, delta_rows) = morphing::Morphing::layout(meshes)?;
+        let palette_rows = skin_rows + morph_rows;
+        if palette_rows > 0 && (particles || animation.is_some()) {
+            return Err(EngineError(
+                "Mesh deformation requires a scene mesh pass".into(),
+            ));
         }
-        let mesh_start = mesh_start + skin_rows * if taa { 2 } else { 1 };
+        let mesh_start = mesh_start + palette_rows * if taa { 2 } else { 1 };
         let influence_rows = meshes
             .iter()
             .filter(|m| m.skin.is_some())
             .map(|m| m.vertex_count() as u64 * 2)
             .sum::<u64>();
         let scene_size = HEADER as u64
-            + influence_rows * 4
+            + (influence_rows + delta_rows) * 4
             + mesh_start * 4
             + total as u64 * 8
             + environment.map_or(0, |e| e.pixels.len() as u64 * 4);
@@ -691,6 +697,11 @@ impl SceneRenderer {
                 "Scene capacity exceeds addressing limits".into(),
             ));
         }
+        let morphing = morphing::Morphing::new(
+            meshes,
+            (palette_start + skin_rows) as usize,
+            morph_rows as usize,
+        );
         let skinning = skinning::Skinning::new(meshes, palette_start as usize)?;
         let data_count = (scene_size - HEADER as u64) / 4;
         let fog_count = super::MAX_FOG_VOLUMES;
@@ -699,7 +710,7 @@ impl SceneRenderer {
         let pool = super::MAX_PARTICLES;
         let emitters = super::MAX_PARTICLE_EMITTERS;
         let constants = format!(
-            "const SKIN_ROWS:u32={skin_rows}u;const PARTICLES:bool={particles};const POOL:u32={pool}u;const EMITTERS:u32={emitters}u;const PARTICLE_START:u32={particle_start}u;const FOG_COUNT:u32={fog_count}u; const MESH_START:u32={mesh_start}u; const DECAL_COUNT:u32={decal_count}u; const LIGHT_COUNT:u32={light_count}u; const SLICES:u32={slices}u; const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
+            "const PALETTE_ROWS:u32={palette_rows}u;const MORPH_ROWS:u32={morph_rows}u;const SKIN_ROWS:u32={skin_rows}u;const PARTICLES:bool={particles};const POOL:u32={pool}u;const EMITTERS:u32={emitters}u;const PARTICLE_START:u32={particle_start}u;const FOG_COUNT:u32={fog_count}u; const MESH_START:u32={mesh_start}u; const DECAL_COUNT:u32={decal_count}u; const LIGHT_COUNT:u32={light_count}u; const SLICES:u32={slices}u; const TILED:bool={tiled};\nconst DATA_COUNT:u32={data_count}u;\nconst SHADOW_SIZE:u32={SHADOW_RESOLUTION}u;\n"
         );
         let shared = include_str!("shared.wgsl");
         let read = include_str!("read.wgsl");
@@ -1033,11 +1044,19 @@ impl SceneRenderer {
             .ok_or_else(|| EngineError("Missing scene resources".into()))?;
         let mut words = vec![[0u8; 4]; HEADER + mesh_start as usize * 4];
         words.reserve_exact(scene_size as usize - words.len());
-        let mut influence = ((scene_size - HEADER as u64) / 4 - influence_rows) as u32;
+        let mut delta = (data_count - delta_rows) as u32;
+        let mut influence = delta - influence_rows as u32;
         for mesh in meshes {
             for v in &mesh.vertices {
                 let [x, y, z] = v.position;
-                push(&mut words, [x, y, z, 1.]);
+                let target = if mesh.morphs.is_empty() {
+                    0
+                } else {
+                    let start = delta;
+                    delta += 2 * mesh.morphs.len() as u32;
+                    start
+                };
+                push(&mut words, [x, y, z, f32::from_bits(target)]);
                 let [x, y, z] = v.normal;
                 let address = if mesh.skin.is_some() {
                     influence += 2;
@@ -1054,6 +1073,7 @@ impl SceneRenderer {
             }
         }
         skinning.influences(meshes, &mut words);
+        morphing.write_deltas(meshes, &mut words);
         debug_assert_eq!(words.len(), scene_size as usize);
         backend.write_storage(words.as_flattened())?;
         words.truncate(HEADER + capacity * 24);
@@ -1085,6 +1105,7 @@ impl SceneRenderer {
             lod: None,
             stats: Default::default(),
             skinning,
+            morphing,
             total_vertices: total,
             words,
         })
@@ -1378,8 +1399,10 @@ impl SceneRenderer {
             state.prepare(words, self.capacity, n, ids, [w, h], submission);
         }
         self.skinning.append(words);
+        self.morphing.append(words);
+        let palette_words = (self.skinning.rows() + self.morphing.rows()) * 4;
         if let Some(state) = self.temporal.as_mut() {
-            state.append_palette(words, self.skinning.rows() * 4);
+            state.append_palette(words, palette_words);
         }
         backend.write_storage(words.as_flattened())?;
         backend.set_draw(match self.mode {
@@ -1390,7 +1413,7 @@ impl SceneRenderer {
             _ => Draw::Indirect { offset: 0 },
         })?;
         if let Some(state) = self.temporal.as_mut() {
-            state.capture(words, n, ids, [w, h], submission, self.skinning.rows() * 4);
+            state.capture(words, n, ids, [w, h], submission, palette_words);
         }
         if let Some(lod) = &mut self.lod {
             lod.commit();

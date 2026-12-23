@@ -424,6 +424,7 @@ mod tests {
         let mut gpu = VulkanBackend::with_validation(1280, 720, "Iron | Tests", false, true)?;
         skeleton::run(&mut gpu, true)?;
         skeleton::check_weights(&mut gpu)?;
+        skeleton::check_morphs(&mut gpu)?;
         particles::check(&mut gpu)?;
         shadows::run(&mut gpu, true)?;
         occlusion::run(&mut gpu, true)?;
