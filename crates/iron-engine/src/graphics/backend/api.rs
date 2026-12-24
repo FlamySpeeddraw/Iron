@@ -730,6 +730,13 @@ pub struct OcclusionResult {
 }
 
 pub trait RendererBackend: GraphicsResourceBackend {
+    fn set_debug_draw(
+        &mut self,
+        _draw: &crate::DebugDraw,
+        _view_projection: crate::Matrix4,
+    ) -> BackendResult<()> {
+        Err(BackendError("Debug drawing unavailable".into()))
+    }
     fn supports_indexed_indirect(&self) -> bool {
         false
     }

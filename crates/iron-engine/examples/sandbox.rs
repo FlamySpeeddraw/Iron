@@ -716,10 +716,13 @@ mod lod {
     }
 }
 
+#[path = "sandbox/debug_draw.rs"]
+mod debug_draw;
+
 mod occlusion {
     use super::*;
     use engine::SpatialPartition;
-    const HELP: &str = "P : BVH / octree / lineaire | O : Hi-Z | B : deplacer le mur | Espace : pause | Fleches / souris : orbite | Molette : zoom | V : VSync | R : reset";
+    const HELP: &str = "P : BVH / octree / lineaire | D : volumes et frustum fige | O : Hi-Z | B : deplacer le mur | Espace : pause | Fleches / souris : orbite | Molette : zoom | V : VSync | R : reset";
 
     fn wall() -> Instance {
         Instance {
@@ -762,6 +765,8 @@ mod occlusion {
             DrawMode::Direct,
             None,
         )?;
+        let mut debug = debug_draw::Overlay::default();
+        let mut show_debug = verify;
         let mut partition = Some(SpatialPartition::Bvh);
         renderer.set_spatial_partition(partition);
         let mut camera = controls();
@@ -781,6 +786,10 @@ mod occlusion {
             let input = gpu.input();
             if input.is_key_pressed(Key::H) {
                 println!("{MENU}\n{HELP}");
+            }
+            if input.is_key_pressed(Key::D) {
+                show_debug = !show_debug;
+                debug.reset();
             }
             if input.is_key_pressed(Key::P) {
                 partition = match partition {
@@ -821,6 +830,9 @@ mod occlusion {
             let elapsed = started.elapsed();
             if let Some(sample) = gpu.poll_occlusion()? {
                 result = Some(sample.passed);
+            }
+            if show_debug {
+                debug.draw(gpu, &scene, renderer.spatial_index())?;
             }
             if probe {
                 gpu.query_instance(1)?;
@@ -958,6 +970,7 @@ mod occlusion {
                 SceneRenderer::from_meshes(gpu, meshes, scene.instances.len(), mode, None)?;
             if mode == DrawMode::Direct {
                 compare(gpu, &mut scene, &mut renderer)?;
+                debug_draw::check(gpu)?;
             }
             renderer.set_spatial_partition(Some(if mode == DrawMode::Indirect {
                 SpatialPartition::Bvh

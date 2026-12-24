@@ -6,6 +6,7 @@ mod storage;
 mod texture;
 mod upload;
 
+mod debug;
 mod device;
 mod error;
 mod graph_targets;
@@ -36,6 +37,7 @@ struct Program {
     pipeline_entry: Rc<cache::Entry>,
     targets: graph_targets::GraphTargets,
     resources: Resources,
+    debug: Option<debug::Overlay>,
     plan: FramePlan,
     timings: Vec<metrics::Timing>,
     extra_groups: Vec<[u32; 3]>,
@@ -47,6 +49,12 @@ struct Program {
 }
 
 impl Program {
+    fn resource_count(&self) -> usize {
+        4 + self.targets.count() + 2 * usize::from(self.debug.is_some())
+    }
+    fn has_debug_draw(&self) -> bool {
+        self.debug.as_ref().is_some_and(|debug| debug.vertices > 0)
+    }
     fn dispatch(&self, index: usize) -> [u32; 3] {
         if self.plan.scene_index() == 0 {
             self.extra_groups[index]
@@ -389,6 +397,16 @@ impl VulkanBackend {
                 draw @ (super::Draw::Indirect { .. } | super::Draw::IndexedIndirect { .. }) => {
                     self.metrics.pending_draw = Some(draw)
                 }
+            }
+            self.metrics.pending_debug = self.active()?.has_debug_draw();
+            if let Some(debug) = self.program.as_mut().unwrap().debug.as_mut()
+                && debug.vertices > 0
+            {
+                self.stats.draws += 1;
+                snapshot
+                    .drawing
+                    .record_line_draw(u64::from(debug.vertices / 2));
+                debug.vertices = 0;
             }
             let plan = &self.active()?.plan;
             for (i, kind) in plan.passes().enumerate().skip(plan.scene_index() + 1) {
@@ -806,6 +824,13 @@ impl RendererBackend for VulkanBackend {
         program.first_instance = 0;
         Ok(())
     }
+    fn set_debug_draw(
+        &mut self,
+        draw: &crate::DebugDraw,
+        view_projection: crate::Matrix4,
+    ) -> BackendResult<()> {
+        self.prepare_debug(draw, view_projection)
+    }
     fn submit_sample(&mut self) -> BackendResult<Option<[u8; 4]>> {
         self.active()?;
         let [w, h] = self.extent();
@@ -947,6 +972,7 @@ impl VulkanBackend {
             retained: None,
             generation: self.generation,
             pipeline_entry,
+            debug: None,
             targets,
             resources,
             plan,

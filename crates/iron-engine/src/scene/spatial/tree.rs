@@ -6,6 +6,7 @@ const LEAF_SIZE: usize = 16;
 
 pub(super) struct Node {
     pub bounds: Aabb,
+    pub depth: u32,
     pub items: Range<usize>,
     pub end: usize,
     initial_extent: f32,
@@ -65,6 +66,7 @@ impl Tree {
         let region = bounds(&self.order[items.clone()], spheres);
         self.nodes.push(Node {
             bounds: region,
+            depth,
             items: items.clone(),
             end: id + 1,
             initial_extent: extent(region.extents()),

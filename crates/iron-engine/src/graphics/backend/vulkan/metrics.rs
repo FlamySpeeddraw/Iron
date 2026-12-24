@@ -48,6 +48,7 @@ pub(super) fn timings(plan: &super::FramePlan) -> Vec<Timing> {
     );
     add("composite", graphics);
     add("transfer", transfers);
+    add("debug", vec![(end, end + 1)]);
     add("frame", vec![(0, end)]);
     ranges
 }
@@ -59,6 +60,7 @@ pub(super) struct Metrics {
     pub history: PerformanceHistory,
     pub gpu: GpuProfilerStatistics,
     pub completed: u64,
+    pub pending_debug: bool,
     pub transfer_pending: bool,
     pub pending_draw: Option<super::super::Draw>,
 }
@@ -123,7 +125,12 @@ impl VulkanBackend {
                     .or(self.retired.as_ref())
                     .ok_or_else(|| super::BackendError("Missing timestamp program".into()))?;
                 let timestamps = &mut self.metrics.timestamps;
-                timestamps.resize(program.plan.compiled().pass_count() + 1, 0);
+                timestamps.resize(
+                    program.plan.compiled().pass_count()
+                        + 1
+                        + usize::from(self.metrics.pending_debug),
+                    0,
+                );
                 unsafe {
                     self.device.raw.get_query_pool_results(
                         self.commands.timestamps,
@@ -133,9 +140,19 @@ impl VulkanBackend {
                     )?;
                 }
                 for Timing { name, intervals } in &program.timings {
+                    if name.as_ref() == "debug" && !self.metrics.pending_debug {
+                        continue;
+                    }
                     let ticks = intervals
                         .iter()
-                        .map(|&(start, end)| timestamps[end].wrapping_sub(timestamps[start]) & mask)
+                        .map(|&(start, end)| {
+                            let end = if name.as_ref() == "frame" {
+                                timestamps.len() - 1
+                            } else {
+                                end
+                            };
+                            timestamps[end].wrapping_sub(timestamps[start]) & mask
+                        })
                         .sum::<u64>();
                     let elapsed = Duration::from_secs_f64(
                         ticks as f64 * self.device.limits.timestamp_period as f64 * 1e-9,
@@ -176,16 +193,23 @@ impl DeviceMetrics for VulkanBackend {
         {
             bytes += program.resources.storage.size as u64
                 + program.resources.texture.bytes()
-                + program.targets.bytes;
+                + program.targets.bytes
+                + program.debug.as_ref().map_or(0, |d| d.bytes());
         }
+        let mut unmeasured = 0;
         for program in self.program.iter().chain(self.saved.values()) {
-            live += 4 + program.targets.count();
+            let debug = usize::from(program.debug.is_some());
+            unmeasured += 2 + debug;
+            live += program.resource_count();
         }
         ResourceStatistics {
             live_resources: live,
             estimated_gpu_bytes: bytes,
-            unmeasured_resources: 2 * (self.saved.len() + usize::from(self.program.is_some())),
-            deferred_resources: self.retired.as_ref().map_or(0, |p| 4 + p.targets.count()),
+            unmeasured_resources: unmeasured,
+            deferred_resources: self
+                .retired
+                .as_ref()
+                .map_or(0, super::Program::resource_count),
         }
     }
     fn submission_statistics(&self) -> GpuSubmissionStatistics {
@@ -195,7 +219,10 @@ impl DeviceMetrics for VulkanBackend {
             pending_fences: usize::from(
                 self.metrics.pending.is_some() || self.metrics.transfer_pending,
             ),
-            deferred_resources: self.retired.as_ref().map_or(0, |p| 4 + p.targets.count()),
+            deferred_resources: self
+                .retired
+                .as_ref()
+                .map_or(0, super::Program::resource_count),
         }
     }
     fn profiling_enabled(&self) -> bool {

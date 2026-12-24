@@ -31,6 +31,13 @@ impl DrawStatistics {
             self.indexed_draw_calls = self.indexed_draw_calls.saturating_add(1)
         }
     }
+    pub fn record_line_draw(&mut self, lines: u64) {
+        self.draw_calls = self.draw_calls.saturating_add(1);
+        self.submitted_vertices = self
+            .submitted_vertices
+            .saturating_add(lines.saturating_mul(2));
+        self.submitted_instances = self.submitted_instances.saturating_add(1);
+    }
     pub fn record_draw(&mut self, vertex_count: u64) {
         self.record_submission(vertex_count, 1, false, false);
     }

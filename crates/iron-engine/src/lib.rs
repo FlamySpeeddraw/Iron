@@ -46,13 +46,13 @@ pub use scene::{
 
 pub use backend::BackendError as EngineError;
 pub use backend::{SampledFormat, SampledTexture};
-pub use graphics::ResourceBudget;
 pub use graphics::backend;
 pub use graphics::geometry::{
     CompressedGeometry, Geometry, HeightMap, MeshBuilder, MeshStatistics, Meshlet, Meshlets,
     SurfaceVertex, TerrainChunk,
 };
 pub use graphics::shaders::*;
+pub use graphics::{DebugDraw, DebugLine, ResourceBudget};
 pub use graphics::{
     GpuSubmissionStatistics, GraphicsDevice, ResourceBarrier, ResourceState, ResourceStatistics,
     TextureFormat, render_graph::*,

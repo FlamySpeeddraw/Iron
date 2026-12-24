@@ -156,3 +156,34 @@ fn invalid_bounds_are_rejected_and_recoverable() {
     index.update(&packed(&cloud()), &[]).unwrap();
     assert!(index.stats().rebuilt);
 }
+
+#[test]
+fn debug_bounds_follow_tree_depth_and_refits() -> EngineResult<()> {
+    for kind in KINDS {
+        let mut objects = cloud();
+        let mut index = SpatialIndex::new(kind);
+        let mut draw = crate::DebugDraw::default();
+        for x in [-7., -8.] {
+            objects[0] = sphere(x, -4., -3., 1.);
+            index.update(&packed(&objects), &[])?;
+            for (i, (key, sphere)) in index.bounding_spheres().enumerate() {
+                assert_eq!(key, SpatialObject::Instance(i));
+                assert_eq!(sphere, objects[i]);
+            }
+            draw.clear();
+            index.draw_nodes(&mut draw, 0, Vector3::X);
+            assert_eq!(draw.lines().len(), 12);
+            assert_eq!(draw.lines()[0].start.x, x - 1.);
+            draw.clear();
+            index.draw_nodes(&mut draw, 1, Vector3::Y);
+            assert_eq!(
+                draw.lines().len(),
+                12 * if kind == SpatialPartition::Bvh { 3 } else { 9 }
+            );
+            draw.clear();
+            index.draw_nodes(&mut draw, u32::MAX, Vector3::Z);
+            assert_eq!(draw.lines().len(), index.stats().nodes * 12);
+        }
+    }
+    Ok(())
+}

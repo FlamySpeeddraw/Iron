@@ -252,7 +252,9 @@ impl Commands {
                     cmd,
                     self.timestamps,
                     0,
-                    program.plan.compiled().pass_count() as u32 + 1,
+                    program.plan.compiled().pass_count() as u32
+                        + 1
+                        + u32::from(program.has_debug_draw()),
                 );
                 d.cmd_write_timestamp(cmd, S::TOP_OF_PIPE, self.timestamps, 0);
             }
@@ -578,6 +580,19 @@ impl Commands {
                 }
                 if self.device.timestamp_bits > 0 {
                     d.cmd_write_timestamp(cmd, S::BOTTOM_OF_PIPE, self.timestamps, i as u32 + 1);
+                }
+            }
+            if let Some(debug) = &program.debug
+                && debug.vertices > 0
+            {
+                debug.record(&targets, chain, index);
+                if self.device.timestamp_bits > 0 {
+                    d.cmd_write_timestamp(
+                        cmd,
+                        S::BOTTOM_OF_PIPE,
+                        self.timestamps,
+                        program.plan.compiled().pass_count() as u32 + 1,
+                    );
                 }
             }
             let (stage, layout, access) = if capture {

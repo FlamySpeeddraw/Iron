@@ -72,6 +72,23 @@ impl SpatialIndex {
         }
     }
 
+    pub fn bounding_spheres(&self) -> impl Iterator<Item = (SpatialObject, BoundingSphere)> + '_ {
+        self.spheres
+            .iter()
+            .enumerate()
+            .map(|(i, &s)| (self.key(i), s))
+    }
+    pub fn draw_nodes(&self, draw: &mut crate::DebugDraw, max_depth: u32, color: Vector3) {
+        let mut i = 0;
+        while let Some(node) = self.tree.nodes.get(i) {
+            draw.aabb(node.bounds, color);
+            i = if node.depth >= max_depth {
+                node.end
+            } else {
+                i + 1
+            };
+        }
+    }
     pub fn query_aabb(&self, area: Aabb, mut visit: impl FnMut(SpatialObject)) {
         self.query(
             |b| area.intersects(b),

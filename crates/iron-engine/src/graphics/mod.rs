@@ -1,4 +1,6 @@
 pub mod backend;
+mod debug_draw;
+pub use debug_draw::{DebugDraw, DebugLine};
 #[cfg(feature = "vulkan")]
 #[path = "renderer/render_context.rs"]
 mod render_context;

@@ -272,6 +272,21 @@ pub(super) struct Storage {
 }
 impl Storage {
     pub fn new(device: Rc<Device>, size: usize) -> BackendResult<Self> {
+        Self::with_usage(
+            device,
+            size,
+            vk::BufferUsageFlags::STORAGE_BUFFER
+                | vk::BufferUsageFlags::INDIRECT_BUFFER
+                | vk::BufferUsageFlags::INDEX_BUFFER
+                | vk::BufferUsageFlags::TRANSFER_SRC
+                | vk::BufferUsageFlags::TRANSFER_DST,
+        )
+    }
+    pub fn with_usage(
+        device: Rc<Device>,
+        size: usize,
+        usage: vk::BufferUsageFlags,
+    ) -> BackendResult<Self> {
         if size == 0
             || !size.is_multiple_of(4)
             || size > device.limits.max_storage_buffer_range as usize
@@ -288,13 +303,7 @@ impl Storage {
         unsafe {
             let buffer = vk::BufferCreateInfo::default()
                 .size(r.size as u64 + 4)
-                .usage(
-                    vk::BufferUsageFlags::STORAGE_BUFFER
-                        | vk::BufferUsageFlags::INDIRECT_BUFFER
-                        | vk::BufferUsageFlags::INDEX_BUFFER
-                        | vk::BufferUsageFlags::TRANSFER_SRC
-                        | vk::BufferUsageFlags::TRANSFER_DST,
-                )
+                .usage(usage)
                 .sharing_mode(vk::SharingMode::EXCLUSIVE);
             r.buffer = raw.create_buffer(&buffer, None)?;
             r.buffer_memory = r.device.allocate(

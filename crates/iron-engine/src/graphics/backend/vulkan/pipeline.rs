@@ -139,7 +139,18 @@ pub(super) struct Pipelines {
     pub compute: Vec<vk::Pipeline>,
     modules: Vec<vk::ShaderModule>,
 }
+mod lines;
 impl Pipelines {
+    fn empty(device: Rc<Device>, capacity: usize) -> Self {
+        Self {
+            device,
+            layout: vk::PipelineLayout::null(),
+            graphics: vk::Pipeline::null(),
+            composite: Vec::with_capacity(capacity),
+            compute: Vec::new(),
+            modules: Vec::new(),
+        }
+    }
     pub fn new(
         device: Rc<Device>,
         descriptor: vk::DescriptorSetLayout,
@@ -148,14 +159,7 @@ impl Pipelines {
         composite: &[(&str, Option<&str>, bool)],
         additional: &[&str],
     ) -> BackendResult<Self> {
-        let mut p = Self {
-            device,
-            layout: vk::PipelineLayout::null(),
-            graphics: vk::Pipeline::null(),
-            composite: Vec::with_capacity(composite.len()),
-            compute: Vec::new(),
-            modules: Vec::new(),
-        };
+        let mut p = Self::empty(device, composite.len());
         let d = &p.device.raw;
         unsafe {
             p.layout = d.create_pipeline_layout(
