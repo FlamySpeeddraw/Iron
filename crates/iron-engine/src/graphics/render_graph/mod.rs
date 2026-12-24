@@ -1,3 +1,5 @@
+mod visualization;
+pub use visualization::RenderGraphView;
 mod compiled_render_graph;
 mod render_access_mode;
 mod render_dependency_graph;

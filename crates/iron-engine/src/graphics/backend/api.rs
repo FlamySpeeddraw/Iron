@@ -76,6 +76,7 @@ impl FrameTarget {
 pub struct FramePlan {
     targets: Vec<FrameTarget>,
     slots: Vec<usize>,
+    target_ids: Vec<crate::RenderResourceId>,
     scene_index: usize,
     compute_count: usize,
     graphics_count: usize,
@@ -239,6 +240,7 @@ impl FramePlan {
         }
         Ok(Self {
             slots,
+            target_ids: targets,
             graph,
             compiled,
             groups: desc.workgroups,
@@ -588,6 +590,16 @@ impl<'a> FrameProgram<'a> {
     }
 }
 impl FramePlan {
+    pub fn visualization(&self) -> crate::RenderGraphResult<crate::RenderGraphView<'_>> {
+        let mut view = self.compiled.visualization(&self.graph)?;
+        view.set_targets(
+            self.target_ids
+                .iter()
+                .copied()
+                .zip(self.slots.iter().copied()),
+        );
+        Ok(view)
+    }
     pub fn compiled(&self) -> &CompiledRenderGraph {
         &self.compiled
     }
@@ -628,6 +640,9 @@ pub enum FrameProgramResource {}
 pub type FrameProgramId = crate::ResourceId<FrameProgramResource>;
 
 pub trait GraphicsResourceBackend: GraphicsBackend {
+    fn frame_plan(&self) -> Option<&FramePlan> {
+        None
+    }
     fn label_texture(&mut self, _id: crate::TextureId, _name: &str) -> BackendResult<()> {
         Err(super::markers::unavailable())
     }
@@ -1018,6 +1033,10 @@ mod tests {
         assert_eq!(plan.compute_passes(), 1);
         assert_eq!(plan.pass_name(4), Some("Merge"));
         assert_eq!(plan.target_count(), 3);
+        let report = plan.visualization().unwrap().to_dot();
+        for slot in &plan.slots {
+            assert!(report.contains(&format!("  T{slot}\"")));
+        }
         let [first, second] = plan.intermediate_inputs()[2];
         assert_eq!(plan.pass_name(first + 1), Some("B"));
         assert_eq!(plan.pass_name(second + 1), Some("A"));

@@ -500,6 +500,9 @@ impl GraphicsBackend for VulkanBackend {
     }
 }
 impl GraphicsResourceBackend for VulkanBackend {
+    fn frame_plan(&self) -> Option<&FramePlan> {
+        self.program.as_ref().map(|p| &p.plan)
+    }
     fn label_texture(&mut self, id: crate::TextureId, name: &str) -> BackendResult<()> {
         self.name_texture(id, name)
     }

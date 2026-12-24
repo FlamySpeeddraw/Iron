@@ -182,11 +182,35 @@ const MODES: [Key; 12] = [
     Key::F11,
     Key::F12,
 ];
-const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | F7 Particules GPU | F8 Animation squelettique | F9 Geometrie procedurale | F10 Terrain | F11 Tessellation | F12 Optimisation | Echap Quitter";
+const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | F7 Particules GPU | F8 Animation squelettique | F9 Geometrie procedurale | F10 Terrain | F11 Tessellation | F12 Optimisation | Tab Export graphe | Echap Quitter";
+
+fn export_graph(
+    gpu: &VulkanBackend,
+    stem: &str,
+) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    let view = gpu
+        .frame_plan()
+        .ok_or("No active frame plan")?
+        .visualization()?;
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/iron-graph");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join(format!("{stem}.dot")), view.to_dot())?;
+    let path = dir.join(format!("{stem}.txt"));
+    std::fs::write(&path, view.to_string())?;
+    Ok(path)
+}
 
 fn running(gpu: &mut VulkanBackend) -> bool {
-    gpu.poll_events()
-        && !gpu.input().is_key_pressed(Key::Escape)
+    if !gpu.poll_events() {
+        return false;
+    }
+    if gpu.input().is_key_pressed(Key::Tab) {
+        match export_graph(gpu, "frame") {
+            Ok(path) => println!("Render graph: {}", path.display()),
+            Err(error) => eprintln!("Render graph export failed: {error}"),
+        }
+    }
+    !gpu.input().is_key_pressed(Key::Escape)
         && !MODES.iter().any(|&key| gpu.input().is_key_pressed(key))
 }
 
@@ -2001,6 +2025,7 @@ mod shadows {
         config: CascadeConfig,
     ) -> EngineResult<()> {
         gpu.wait_for_submission()?;
+        super::export_graph(gpu, "f6").expect("F6 render graph");
         let mut data = vec![0; gpu.statistics().buffer_bytes];
         gpu.read_storage(&mut data)?;
         let bytes = SHADOW_RESOLUTION * SHADOW_RESOLUTION * 4;

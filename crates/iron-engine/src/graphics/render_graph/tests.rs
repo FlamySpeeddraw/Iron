@@ -196,6 +196,17 @@ fn transient_aliasing() {
 
     assert_eq!(compiled.allocation_count(), 1);
     assert_eq!(compiled.saved_allocations(), 1);
+    let view = compiled.visualization(&graph).unwrap();
+    let text = view.to_string();
+    assert_eq!(text.matches("A0 shared").count(), 2);
+    assert!(text.contains(" W  R  . "));
+    assert!(text.contains("P0 -> P1"));
+    assert!(text.contains("P0..P1  A0 shared"));
+    assert!(text.contains("P2..P2  A0 shared"));
+    let dot = view.to_dot();
+    assert!(dot.contains("p0 -> p1;"));
+    assert!(dot.contains("p0 -> r0 [label=W"));
+    assert!(dot.contains("r0 -> p1 [label=R"));
 
     assert_eq!(
         compiled.allocation_slot(first),
@@ -375,4 +386,38 @@ fn compute_visibility_follows_consumer_access() {
         compiled.pass_barriers(3).unwrap()[0],
         crate::ResourceBarrier::new(StorageWrite, BufferCopyRead)
     );
+}
+
+#[test]
+fn visualization_rejects_foreign_and_stale_graphs() {
+    let mut graph = RenderGraph::new();
+    let compiled = RenderGraphCompiler::new().compile(&graph).unwrap();
+    assert!(
+        compiled
+            .visualization(&graph)
+            .unwrap()
+            .to_string()
+            .contains("0 passes")
+    );
+    assert!(matches!(
+        compiled.visualization(&RenderGraph::new()),
+        Err(RenderGraphError::StaleCompilation)
+    ));
+    create_resource(&mut graph, "Added");
+    assert!(matches!(
+        compiled.visualization(&graph),
+        Err(RenderGraphError::StaleCompilation)
+    ));
+}
+
+#[test]
+fn visualization_escapes_labels_and_preserves_unused_resources() {
+    let mut graph = RenderGraph::new();
+    create_resource(&mut graph, "Buffer\"&\\");
+    let compiled = RenderGraphCompiler::new().compile(&graph).unwrap();
+    let view = compiled.visualization(&graph).unwrap();
+    let text = view.to_string();
+    assert!(text.contains("Buffer\"&\\"));
+    assert!(text.contains("Unused"));
+    assert!(view.to_dot().contains("Buffer\\\"&\\\\"));
 }
