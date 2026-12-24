@@ -14,17 +14,34 @@ pub(super) struct Overlay {
 }
 
 impl VulkanBackend {
+    pub(super) fn prepare_performance_overlay(&mut self) -> BackendResult<()> {
+        if self.overlay.enabled && !self.active()?.has_debug_draw() {
+            self.prepare_debug(&DebugDraw::default(), Matrix4::IDENTITY)?;
+        }
+        Ok(())
+    }
     pub(super) fn prepare_debug(&mut self, draw: &DebugDraw, matrix: Matrix4) -> BackendResult<()> {
         self.active()?;
-        if draw.lines().is_empty() {
+        if self.overlay.enabled || !draw.lines().is_empty() {
+            self.wait_for_submission()?;
+        }
+        if self.overlay.enabled {
+            let extent = self.window.get_framebuffer_size();
+            self.overlay.draw(
+                [extent.0.max(0) as u32, extent.1.max(0) as u32],
+                self.frame_interval,
+                self.metrics.latest,
+                &self.metrics.history,
+            );
+        }
+        let count = draw.lines().len() + self.overlay.lines().len();
+        if count == 0 {
             if let Some(debug) = self.program.as_mut().unwrap().debug.as_mut() {
                 debug.vertices = 0
             }
             return Ok(());
         }
-        let size = draw
-            .lines()
-            .len()
+        let size = count
             .checked_mul(2 * VERTEX_BYTES)
             .filter(|&n| {
                 n <= isize::MAX as usize
@@ -34,7 +51,6 @@ impl VulkanBackend {
         if !matrix.is_finite() {
             return Err(BackendError("Invalid debug projection".into()));
         }
-        self.wait_for_submission()?;
         self.commands
             .reserve_timestamps(self.active()?.plan.compiled().pass_count() + 1)?;
         let grow = self
@@ -71,9 +87,14 @@ impl VulkanBackend {
         debug.buffer.mapped(size, |ptr| {
             let bytes = unsafe { std::slice::from_raw_parts_mut(ptr, size) };
             let mut chunks = bytes.as_chunks_mut::<VERTEX_BYTES>().0.iter_mut();
-            for line in draw.lines() {
+            for (i, line) in draw.lines().iter().chain(self.overlay.lines()).enumerate() {
                 for point in [line.start, line.end] {
-                    let clip = matrix * Vector4::from_vector3(point, 1.);
+                    let point = Vector4::from_vector3(point, 1.);
+                    let clip = if i < draw.lines().len() {
+                        matrix * point
+                    } else {
+                        point
+                    };
                     if !clip.is_finite() || !line.color.is_finite() {
                         valid = false;
                         return;

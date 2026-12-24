@@ -52,7 +52,7 @@ pub use graphics::geometry::{
     SurfaceVertex, TerrainChunk,
 };
 pub use graphics::shaders::*;
-pub use graphics::{DebugDraw, DebugLine, ResourceBudget};
+pub use graphics::{DebugDraw, DebugLine, PerformanceOverlay, ResourceBudget};
 pub use graphics::{
     DeviceResource, GpuSubmissionStatistics, GraphicsDevice, ResourceBarrier, ResourceInventory,
     ResourceState, ResourceStatistics, ResourceStatus, TextureFormat, render_graph::*,

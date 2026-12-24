@@ -26,12 +26,10 @@ pub(super) fn timings(plan: &super::FramePlan) -> Vec<Timing> {
         } else if i != scene {
             graphics.push(range);
         }
-        if (kind.is_compute() && plan.compute_passes() > 1) || (i > scene && end - scene > 2) {
-            ranges.push(Timing {
-                name: format!("pass/{}", plan.pass_name(i).unwrap()).into(),
-                intervals: vec![range],
-            });
-        }
+        ranges.push(Timing {
+            name: format!("pass/{}", plan.pass_name(i).unwrap()).into(),
+            intervals: vec![range],
+        });
     }
     let mut add = |name: &str, intervals: Vec<(usize, usize)>| {
         if !intervals.is_empty() {

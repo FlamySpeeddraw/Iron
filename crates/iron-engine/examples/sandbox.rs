@@ -182,7 +182,7 @@ const MODES: [Key; 12] = [
     Key::F11,
     Key::F12,
 ];
-const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | F7 Particules GPU | F8 Animation squelettique | F9 Geometrie procedurale | F10 Terrain | F11 Tessellation | F12 Optimisation | Tab Export graphe, ressources et shaders | Echap Quitter";
+const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | F7 Particules GPU | F8 Animation squelettique | F9 Geometrie procedurale | F10 Terrain | F11 Tessellation | F12 Optimisation | Insert Performances | Home Page suivante | Tab Export graphe, ressources et shaders | Echap Quitter";
 
 fn export_graph(
     gpu: &VulkanBackend,
@@ -243,6 +243,14 @@ fn export_graph(
 fn running(gpu: &mut VulkanBackend) -> bool {
     if !gpu.poll_events() {
         return false;
+    }
+    if gpu.input().is_key_pressed(Key::Insert) {
+        let hud = gpu.performance_overlay();
+        hud.enabled = !hud.enabled;
+    }
+    if gpu.input().is_key_pressed(Key::Home) {
+        let hud = gpu.performance_overlay();
+        hud.pass_page = hud.pass_page.wrapping_add(1);
     }
     if gpu.input().is_key_pressed(Key::Tab) {
         match export_graph(gpu, "frame") {

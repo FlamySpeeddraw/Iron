@@ -91,6 +91,9 @@ pub struct VulkanBackend {
     glfw: glfw::Glfw,
     input: crate::InputManager,
     cursor: crate::CursorMode,
+    overlay: crate::PerformanceOverlay,
+    previous_frame: Option<std::time::Instant>,
+    frame_interval: Option<std::time::Duration>,
     profiler: CpuProfiler,
     stats: SubmissionStats,
     metrics: metrics::Metrics,
@@ -178,6 +181,9 @@ impl VulkanBackend {
             glfw,
             input,
             cursor: crate::CursorMode::Normal,
+            overlay: Default::default(),
+            previous_frame: None,
+            frame_interval: None,
             profiler: CpuProfiler::new(),
             stats: SubmissionStats::default(),
             metrics: metrics::Metrics::default(),
@@ -268,6 +274,9 @@ impl VulkanBackend {
     }
     pub fn set_cursor_mode(&mut self, mode: crate::CursorMode) {
         crate::platform::cursor(&mut self.window, &mut self.input, &mut self.cursor, mode)
+    }
+    pub fn performance_overlay(&mut self) -> &mut crate::PerformanceOverlay {
+        &mut self.overlay
     }
     pub fn poll_events(&mut self) -> bool {
         self.input.begin_frame();
@@ -444,6 +453,10 @@ impl VulkanBackend {
             let result = device.swap.queue_present(device.queue, &present);
             snapshot.frame.frame_time = started.elapsed();
             snapshot.frame.presentation_time = Some(presenting.elapsed());
+            self.frame_interval = self
+                .previous_frame
+                .replace(started)
+                .map(|previous| started.duration_since(previous));
             self.metrics.pending = Some(snapshot);
             match result {
                 Ok(changed) => self.rebuild = changed || suboptimal,
@@ -893,6 +906,7 @@ impl RendererBackend for VulkanBackend {
                 "Swapchain does not support UNORM pixel readback".into(),
             ));
         }
+        self.prepare_performance_overlay()?;
         let result = self.frame(true);
         self.failed = result.is_err();
         if !result? {
@@ -915,6 +929,7 @@ impl RendererBackend for VulkanBackend {
         let [w, h] = self.extent();
         self.check_target_extent(w, h)?;
         let _scope = self.profiler.scope("backend.submit");
+        self.prepare_performance_overlay()?;
         let result = self.frame(false);
         self.failed = result.is_err();
         result

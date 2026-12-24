@@ -13,6 +13,8 @@ pub mod culling;
 pub mod geometry;
 pub mod lighting;
 pub mod pbr;
+mod performance_overlay;
+pub use performance_overlay::PerformanceOverlay;
 pub mod render_graph;
 pub mod shaders;
 #[cfg(feature = "vulkan")]

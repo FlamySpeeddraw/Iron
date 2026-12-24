@@ -89,6 +89,41 @@ pub(super) fn check(gpu: &mut VulkanBackend) -> EngineResult<()> {
     let before = gpu.statistics().draws;
     assert_eq!(gpu.submit_sample()?.unwrap(), reference);
     assert_eq!(gpu.statistics().draws - before + 1, with_lines);
+    let [width, height] = gpu.extent();
+    let hud = gpu.performance_overlay();
+    hud.origin = [width / 2 - 8, height / 2];
+    hud.enabled = true;
+    let pixel = gpu.submit_sample()?.unwrap();
+    assert!(
+        pixel[2] > 240 && pixel[1] > 180 && pixel[0] < 100,
+        "Overlay stripe {pixel:?}"
+    );
+    let snapshot = gpu.device().performance_snapshot().unwrap();
+    assert_eq!(snapshot.drawing.draw_calls(), baseline.draw_calls() + 1);
+    if snapshot.frame.gpu_time.is_some() {
+        let count = gpu
+            .device()
+            .performance_history()
+            .gpu_samples()
+            .rev()
+            .take_while(|s| s.frame_index == snapshot.frame.frame_index)
+            .filter(|s| s.name.starts_with("pass/"))
+            .count();
+        assert_eq!(count, gpu.frame_plan().unwrap().compiled().pass_count());
+    }
+    gpu.performance_overlay().origin = [12, 12];
+    gpu.set_debug_draw(&draw, Matrix4::IDENTITY)?;
+    assert_eq!(gpu.submit_sample()?.unwrap(), [255, 0, 255, 255]);
+    assert_eq!(
+        gpu.device()
+            .performance_snapshot()
+            .unwrap()
+            .drawing
+            .draw_calls(),
+        baseline.draw_calls() + 1
+    );
+    gpu.performance_overlay().enabled = false;
+    assert_eq!(gpu.submit_sample()?.unwrap(), reference);
     draw.line(Vector3::ZERO, Vector3::splat(f32::NAN), color);
     assert!(gpu.set_debug_draw(&draw, Matrix4::IDENTITY).is_err());
     Ok(())
