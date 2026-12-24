@@ -1,12 +1,26 @@
 use super::{
     BackendError, BackendResult, VulkanBackend, device::Device, resources::Storage, swapchain,
 };
-use crate::TextureId;
+use crate::{SampledFormat, SampledTexture, TextureId};
 use ash::vk;
 use std::rc::Rc;
+
+fn native(format: SampledFormat) -> vk::Format {
+    match format {
+        SampledFormat::Bc1 => vk::Format::BC1_RGBA_UNORM_BLOCK,
+        SampledFormat::Bc3 => vk::Format::BC3_UNORM_BLOCK,
+        SampledFormat::Rgba8 => vk::Format::R8G8B8A8_UNORM,
+    }
+}
+fn sampled_usage() -> vk::ImageUsageFlags {
+    vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED
+}
+
 pub(super) struct Texture {
     device: Rc<Device>,
     pub size: [u32; 2],
+    pub sampled: Option<SampledFormat>,
+    pub levels: u32,
     pub initialized: bool,
     pub image: vk::Image,
     memory: vk::DeviceMemory,
@@ -14,21 +28,38 @@ pub(super) struct Texture {
 }
 impl Texture {
     pub fn bytes(&self) -> u64 {
-        u64::from(self.size[0]) * u64::from(self.size[1]) * 4
+        (0..self.levels)
+            .map(|i| {
+                self.sampled
+                    .unwrap_or(SampledFormat::Rgba8)
+                    .bytes(self.size.map(|x| (x >> i).max(1)))
+            })
+            .sum()
     }
     pub fn new(device: Rc<Device>, size: [u32; 2]) -> BackendResult<Self> {
+        Self::create(device, size, None)
+    }
+    fn create(
+        device: Rc<Device>,
+        size: [u32; 2],
+        source: Option<&SampledTexture>,
+    ) -> BackendResult<Self> {
+        let sampled = source.map(SampledTexture::format);
+        let levels = source.map_or(1, SampledTexture::levels);
         let [width, height] = size;
         let mut r = Self {
             device,
             size,
             initialized: false,
+            sampled,
+            levels,
             image: vk::Image::null(),
             memory: vk::DeviceMemory::null(),
             view: vk::ImageView::null(),
         };
         let raw = &r.device.raw;
         unsafe {
-            let format = vk::Format::R8G8B8A8_UNORM;
+            let format = native(sampled.unwrap_or(SampledFormat::Rgba8));
             let image = vk::ImageCreateInfo::default()
                 .image_type(vk::ImageType::TYPE_2D)
                 .format(format)
@@ -37,16 +68,17 @@ impl Texture {
                     height,
                     depth: 1,
                 })
-                .mip_levels(1)
+                .mip_levels(levels)
                 .array_layers(1)
                 .samples(vk::SampleCountFlags::TYPE_1)
                 .tiling(vk::ImageTiling::OPTIMAL)
-                .usage(
-                    vk::ImageUsageFlags::TRANSFER_SRC
-                        | vk::ImageUsageFlags::TRANSFER_DST
+                .usage(if sampled.is_some() {
+                    sampled_usage()
+                } else {
+                    sampled_usage()
+                        | vk::ImageUsageFlags::TRANSFER_SRC
                         | vk::ImageUsageFlags::STORAGE
-                        | vk::ImageUsageFlags::SAMPLED,
-                )
+                })
                 .sharing_mode(vk::SharingMode::EXCLUSIVE);
             r.image = raw.create_image(&image, None)?;
             r.memory = r.device.allocate(
@@ -54,7 +86,7 @@ impl Texture {
                 vk::MemoryPropertyFlags::DEVICE_LOCAL,
             )?;
             raw.bind_image_memory(r.image, r.memory, 0)?;
-            r.view = swapchain::view(raw, r.image, format)?;
+            r.view = swapchain::view_levels(raw, r.image, format, levels)?;
         }
         Ok(r)
     }
@@ -70,11 +102,44 @@ impl Drop for Texture {
     }
 }
 pub(super) enum Transfer<'a> {
+    Sampled(&'a [u8]),
     Upload(&'a [u8]),
     Read(&'a mut [u8]),
 }
 impl VulkanBackend {
+    pub(super) fn supports_image(&self, texture: &SampledTexture) -> bool {
+        if texture.format() != SampledFormat::Rgba8 && !self.device.bc {
+            return false;
+        }
+        let [w, h] = texture.size();
+        unsafe {
+            self.device
+                .surface
+                .instance
+                .get_physical_device_image_format_properties(
+                    self.device.physical,
+                    native(texture.format()),
+                    vk::ImageType::TYPE_2D,
+                    vk::ImageTiling::OPTIMAL,
+                    sampled_usage(),
+                    vk::ImageCreateFlags::empty(),
+                )
+        }
+        .is_ok_and(|p| {
+            w <= p.max_extent.width
+                && h <= p.max_extent.height
+                && texture.levels() <= p.max_mip_levels
+                && texture.data().len() as u64 <= p.max_resource_size
+        })
+    }
     pub(super) fn allocate_texture(&mut self, size: [u32; 2]) -> BackendResult<TextureId> {
+        self.allocate_image(size, None)
+    }
+    pub(super) fn allocate_image(
+        &mut self,
+        size: [u32; 2],
+        source: Option<&SampledTexture>,
+    ) -> BackendResult<TextureId> {
         if self.failed {
             return Err(BackendError("Backend requires recreation".into()));
         }
@@ -84,7 +149,10 @@ impl VulkanBackend {
         {
             return Err(BackendError("Invalid RGBA8 dimensions".into()));
         }
-        let bytes = u64::from(size[0]) * u64::from(size[1]) * 4;
+        let bytes = source.map_or_else(
+            || SampledFormat::Rgba8.bytes(size),
+            |s| s.data().len() as u64,
+        );
         if bytes > u64::from(self.device.limits.max_storage_buffer_range) {
             return Err(BackendError("Texture exceeds staging buffer limit".into()));
         }
@@ -99,13 +167,20 @@ impl VulkanBackend {
             .ok_or_else(|| BackendError("Texture generation overflow".into()))?;
         let id = crate::ResourceId::new(self.owner, n, n);
         self.textures
-            .insert(id, Texture::new(self.device.clone(), size)?);
+            .insert(id, Texture::create(self.device.clone(), size, source)?);
         self.next_texture = n;
         Ok(id)
     }
     pub(super) fn exchange_texture(&mut self, id: TextureId) -> BackendResult<()> {
         let size = self.active()?.resources.texture.size;
-        if self.textures.get(&id).map(|t| t.size) != Some(size) {
+        if self.active()?.resources.sampled.is_some()
+            || self
+                .textures
+                .get(&id)
+                .filter(|t| t.sampled.is_none())
+                .map(|t| t.size)
+                != Some(size)
+        {
             return Err(BackendError("Unknown or incompatible texture".into()));
         }
         let generation = self
@@ -131,9 +206,12 @@ impl VulkanBackend {
             .textures
             .get(&id)
             .ok_or_else(|| BackendError("Unknown texture".into()))?;
+        if texture.sampled.is_some() != matches!(transfer, Transfer::Sampled(_)) {
+            return Err(BackendError("Incompatible texture transfer".into()));
+        }
         let bytes = texture.bytes() as usize;
         let len = match &transfer {
-            Transfer::Upload(data) => data.len(),
+            Transfer::Upload(data) | Transfer::Sampled(data) => data.len(),
             Transfer::Read(data) => {
                 if !texture.initialized {
                     return Err(BackendError("Texture has no data".into()));
@@ -151,7 +229,7 @@ impl VulkanBackend {
             return Err(BackendError("Texture staging budget exceeded".into()));
         }
         let staging = Storage::new(self.device.clone(), bytes)?;
-        if let Transfer::Upload(data) = &transfer {
+        if let Transfer::Upload(data) | Transfer::Sampled(data) = &transfer {
             staging.mapped(bytes, |ptr| unsafe {
                 std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, bytes)
             })?;
@@ -160,7 +238,7 @@ impl VulkanBackend {
         let result = self.commands.copy_texture(
             texture,
             staging.buffer,
-            matches!(transfer, Transfer::Upload(_)),
+            !matches!(transfer, Transfer::Read(_)),
         );
         if let Err(error) = result {
             self.failed = true;

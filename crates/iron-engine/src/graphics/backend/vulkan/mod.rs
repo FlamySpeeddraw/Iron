@@ -464,6 +464,47 @@ impl GraphicsResourceBackend for VulkanBackend {
             .ok_or_else(|| BackendError("Unknown frame program".into()))
     }
 
+    fn supports_sampled_texture(&self, texture: &crate::SampledTexture) -> bool {
+        self.supports_image(texture)
+    }
+    fn upload_sampled_texture(
+        &mut self,
+        texture: &crate::SampledTexture,
+    ) -> BackendResult<crate::TextureId> {
+        if !self.supports_image(texture) {
+            return Err(BackendError("Unsupported sampled image".into()));
+        }
+        let id = self.allocate_image(texture.size(), Some(texture))?;
+        if let Err(e) = self.transfer_texture(id, texture::Transfer::Sampled(texture.data())) {
+            self.textures.remove(&id);
+            return Err(e);
+        }
+        Ok(id)
+    }
+    fn bind_sampled_texture(&mut self, id: Option<crate::TextureId>) -> BackendResult<()> {
+        self.active()?;
+        let binding = match id {
+            Some(id) => Some((
+                id,
+                self.textures
+                    .get(&id)
+                    .filter(|t| t.initialized && t.sampled.is_some())
+                    .ok_or_else(|| BackendError("Unknown sampled texture".into()))?
+                    .view,
+            )),
+            None => None,
+        };
+        let generation = self
+            .generation
+            .checked_add(1)
+            .ok_or_else(|| BackendError("Resource generation overflow".into()))?;
+        self.wait_for_submission()?;
+        let program = self.program.as_mut().unwrap();
+        program.resources.bind_sampled(binding);
+        program.generation = generation;
+        self.generation = generation;
+        Ok(())
+    }
     fn create_texture_rgba8(&mut self, size: [u32; 2]) -> BackendResult<crate::TextureId> {
         self.allocate_texture(size)
     }
@@ -477,6 +518,14 @@ impl GraphicsResourceBackend for VulkanBackend {
         self.exchange_texture(id)
     }
     fn destroy_texture(&mut self, id: crate::TextureId) -> BackendResult<()> {
+        if self
+            .program
+            .iter()
+            .chain(self.saved.values())
+            .any(|p| p.resources.sampled == Some(id))
+        {
+            return Err(BackendError("Sampled texture still bound".into()));
+        }
         self.textures
             .remove(&id)
             .map(drop)

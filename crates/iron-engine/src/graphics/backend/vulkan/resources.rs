@@ -5,6 +5,7 @@ pub(super) struct Resources {
     device: Rc<Device>,
     pub storage: Storage,
     pub texture: Texture,
+    pub sampled: Option<crate::TextureId>,
     pub layout: vk::DescriptorSetLayout,
     pool: vk::DescriptorPool,
     pub set: vk::DescriptorSet,
@@ -31,6 +32,7 @@ impl Resources {
         }
         let mut r = Self {
             storage: Storage::new(device.clone(), desc.buffer_bytes)?,
+            sampled: None,
             texture: Texture::new(device.clone(), desc.image_size)?,
             device,
             layout: vk::DescriptorSetLayout::null(),
@@ -119,6 +121,19 @@ impl Resources {
             );
         }
         Ok(r)
+    }
+    pub fn bind_sampled(&mut self, texture: Option<(crate::TextureId, vk::ImageView)>) {
+        let view = texture.map_or(self.texture.view, |(_, view)| view);
+        let info = [vk::DescriptorImageInfo::default()
+            .image_view(view)
+            .image_layout(vk::ImageLayout::GENERAL)];
+        let write = vk::WriteDescriptorSet::default()
+            .dst_set(self.set)
+            .dst_binding(2)
+            .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+            .image_info(&info);
+        unsafe { self.device.raw.update_descriptor_sets(&[write], &[]) }
+        self.sampled = texture.map(|(id, _)| id);
     }
     pub fn swap_texture(&mut self, other: &mut Texture) {
         std::mem::swap(&mut self.texture, other);

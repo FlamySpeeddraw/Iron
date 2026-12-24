@@ -1,5 +1,6 @@
 mod asset_manager;
 mod asset_statistics;
+mod compression;
 mod environment;
 mod heightmap;
 mod import;

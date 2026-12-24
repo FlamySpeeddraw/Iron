@@ -13,11 +13,19 @@ pub fn view(
     image: vk::Image,
     format: vk::Format,
 ) -> BackendResult<vk::ImageView> {
+    view_levels(device, image, format, 1)
+}
+pub fn view_levels(
+    device: &ash::Device,
+    image: vk::Image,
+    format: vk::Format,
+    levels: u32,
+) -> BackendResult<vk::ImageView> {
     let info = vk::ImageViewCreateInfo::default()
         .image(image)
         .view_type(vk::ImageViewType::TYPE_2D)
         .format(format)
-        .subresource_range(color_range());
+        .subresource_range(color_range().level_count(levels));
     Ok(unsafe { device.create_image_view(&info, None) }?)
 }
 pub(super) struct Swapchain {

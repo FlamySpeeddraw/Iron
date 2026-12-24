@@ -1,5 +1,7 @@
 mod error;
 pub use error::{BackendError, BackendResult};
+mod sampled;
+pub use sampled::{SampledFormat, SampledTexture};
 mod api;
 pub use api::*;
 #[cfg(feature = "vulkan")]

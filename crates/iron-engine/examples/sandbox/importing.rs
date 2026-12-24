@@ -2,6 +2,7 @@ use super::*;
 use engine::{AssetArchive, AssetEntry, AssetResource, ComponentScene, PlaybackMode, SkeletonPose};
 
 pub fn check(gpu: &mut VulkanBackend) -> EngineResult<()> {
+    check_compression(gpu)?;
     let mut archive = AssetArchive::default();
     archive.insert(AssetEntry::new(
         "triangle",
@@ -39,5 +40,51 @@ pub fn check(gpu: &mut VulkanBackend) -> EngineResult<()> {
     println!("glTF samples {samples:?}");
     assert!(samples[0][0] > samples[1][0]);
     assert_eq!(samples[0], samples[2]);
+    gpu.release()
+}
+
+fn check_compression(gpu: &mut VulkanBackend) -> EngineResult<()> {
+    gpu.prepare(&engine::backend::FrameProgram {
+        compute: "@compute @workgroup_size(1) fn main() {}",
+        vertex: "@vertex fn main(@builtin(vertex_index) i:u32)->@builtin(position) vec4<f32>{
+            return vec4<f32>(f32((i<<1u)&2u)*2.-1.,f32(i&2u)*2.-1.,0.5,1.);
+        }",
+        fragment: "@group(0) @binding(2) var tex:texture_2d<f32>;
+        @fragment fn main()->@location(0) vec4<f32>{return textureLoad(tex,vec2<i32>(0),3);}",
+        image_size: [8, 8],
+        buffer_bytes: 16,
+        workgroups: [1; 3],
+    })?;
+    for color in [[255, 0, 0, 255], [0, 255, 0, 128]] {
+        let texture = engine::TextureAsset::from_rgba8([9, 8], color.repeat(72))?.compress(true)?;
+        println!(
+            "Sampled {:?}, native support {}",
+            texture.format(),
+            gpu.supports_sampled_texture(&texture)
+        );
+        let decoded = texture.decompress()?;
+        let mut reference = None;
+        for source in [&decoded, &texture] {
+            let before = gpu.device().resource_statistics().estimated_gpu_bytes;
+            let id = source.upload(gpu)?;
+            let expected = if gpu.supports_sampled_texture(source) {
+                source
+            } else {
+                &decoded
+            };
+            assert_eq!(
+                gpu.device().resource_statistics().estimated_gpu_bytes - before,
+                expected.data().len() as u64
+            );
+            gpu.bind_sampled_texture(Some(id))?;
+            assert!(gpu.destroy_texture(id).is_err());
+            assert!(gpu.swap_frame_texture(id).is_err());
+            let pixel = gpu.submit_sample()?.unwrap();
+            gpu.bind_sampled_texture(None)?;
+            gpu.destroy_texture(id)?;
+            assert!(pixel[0].max(pixel[1]).max(pixel[2]) > 200, "{pixel:?}");
+            assert_eq!(*reference.get_or_insert(pixel), pixel);
+        }
+    }
     gpu.release()
 }

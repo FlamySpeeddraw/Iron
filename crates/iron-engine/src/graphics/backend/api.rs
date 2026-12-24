@@ -620,6 +620,18 @@ pub trait GraphicsResourceBackend: GraphicsBackend {
     fn retained_program(&self) -> Option<FrameProgramId>;
     fn select_program(&mut self, id: FrameProgramId) -> BackendResult<()>;
     fn destroy_program(&mut self, id: FrameProgramId) -> BackendResult<()>;
+    fn supports_sampled_texture(&self, _texture: &super::SampledTexture) -> bool {
+        false
+    }
+    fn upload_sampled_texture(
+        &mut self,
+        _texture: &super::SampledTexture,
+    ) -> BackendResult<crate::TextureId> {
+        Err(BackendError("Sampled textures unavailable".into()))
+    }
+    fn bind_sampled_texture(&mut self, _id: Option<crate::TextureId>) -> BackendResult<()> {
+        Err(BackendError("Sampled textures unavailable".into()))
+    }
     fn create_texture_rgba8(&mut self, size: [u32; 2]) -> BackendResult<crate::TextureId>;
     fn write_texture_rgba8(&mut self, id: crate::TextureId, data: &[u8]) -> BackendResult<()>;
     fn read_texture_rgba8(&mut self, id: crate::TextureId, data: &mut [u8]) -> BackendResult<()>;

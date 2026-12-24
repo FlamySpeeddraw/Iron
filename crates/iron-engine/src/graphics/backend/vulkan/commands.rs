@@ -113,17 +113,31 @@ impl Commands {
         } else {
             (L::TRANSFER_SRC_OPTIMAL, A::TRANSFER_READ)
         };
-        let region = [vk::BufferImageCopy::default()
-            .image_subresource(
-                vk::ImageSubresourceLayers::default()
-                    .aspect_mask(vk::ImageAspectFlags::COLOR)
-                    .layer_count(1),
-            )
-            .image_extent(vk::Extent3D {
-                width: texture.size[0],
-                height: texture.size[1],
-                depth: 1,
-            })];
+        let range = color_range().level_count(texture.levels);
+        let mut offset = 0;
+        let region: Vec<_> = (0..texture.levels)
+            .map(|level| {
+                let size = texture.size.map(|x| (x >> level).max(1));
+                let start = offset;
+                offset += texture
+                    .sampled
+                    .unwrap_or(crate::SampledFormat::Rgba8)
+                    .bytes(size);
+                vk::BufferImageCopy::default()
+                    .buffer_offset(start)
+                    .image_subresource(
+                        vk::ImageSubresourceLayers::default()
+                            .mip_level(level)
+                            .aspect_mask(vk::ImageAspectFlags::COLOR)
+                            .layer_count(1),
+                    )
+                    .image_extent(vk::Extent3D {
+                        width: size[0],
+                        height: size[1],
+                        depth: 1,
+                    })
+            })
+            .collect();
         unsafe {
             d.reset_command_pool(self.pool, vk::CommandPoolResetFlags::empty())?;
             d.begin_command_buffer(
@@ -138,7 +152,7 @@ impl Commands {
                 vk::DependencyFlags::empty(),
                 &[],
                 &[],
-                &[transition(texture.image, old, layout, src, access)],
+                &[transition(texture.image, old, layout, src, access).subresource_range(range)],
             );
             if upload {
                 d.cmd_copy_buffer_to_image(cmd, buffer, texture.image, layout, &region);
@@ -160,7 +174,8 @@ impl Commands {
                     L::GENERAL,
                     access,
                     A::MEMORY_READ | A::MEMORY_WRITE,
-                )],
+                )
+                .subresource_range(range)],
             );
             d.end_command_buffer(cmd)?;
             d.reset_fences(&[self.done])?;
