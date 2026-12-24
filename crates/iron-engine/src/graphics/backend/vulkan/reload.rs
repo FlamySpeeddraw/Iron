@@ -20,6 +20,7 @@ impl ReloadBackend for VulkanBackend {
             }
             Ok(value)
         });
+        self.cache.reload.record(None, &result);
         if result.is_err() {
             self.select_program(old)?;
             self.program.as_mut().unwrap().retained = retained;
@@ -29,15 +30,19 @@ impl ReloadBackend for VulkanBackend {
         result
     }
     fn replace_shader(&mut self, slot: ShaderSlot, source: &str) -> BackendResult<()> {
-        let program = self.active()?;
-        let layout = program.resources.layout;
-        let old = program.pipeline_entry.clone();
-        let candidate = self
-            .cache
-            .replace(self.device.clone(), layout, &old, slot, source)?;
-        self.wait_for_submission()?;
-        self.program.as_mut().unwrap().pipeline_entry = candidate;
-        Ok(())
+        let result: BackendResult<()> = (|| {
+            let program = self.active()?;
+            let layout = program.resources.layout;
+            let old = program.pipeline_entry.clone();
+            let candidate = self
+                .cache
+                .replace(self.device.clone(), layout, &old, slot, source)?;
+            self.wait_for_submission()?;
+            self.program.as_mut().unwrap().pipeline_entry = candidate;
+            Ok(())
+        })();
+        self.cache.reload.record(Some(slot), &result);
+        result
     }
 
     fn replace_sampled_texture(
@@ -65,5 +70,17 @@ impl ReloadBackend for VulkanBackend {
         }
         self.textures.insert(id, replacement);
         Ok(())
+    }
+}
+
+impl crate::ShaderReload {
+    fn record<T>(&mut self, slot: Option<ShaderSlot>, result: &BackendResult<T>) {
+        self.slot = slot;
+        self.last_error = result.as_ref().err().map(ToString::to_string);
+        if result.is_ok() {
+            self.successes += 1;
+        } else {
+            self.failures += 1;
+        }
     }
 }

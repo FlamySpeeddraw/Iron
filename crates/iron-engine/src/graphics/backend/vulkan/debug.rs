@@ -9,7 +9,7 @@ pub(super) const VERTEX_BYTES: usize = 7 * size_of::<f32>();
 
 pub(super) struct Overlay {
     buffer: Storage,
-    pipeline: Pipelines,
+    pub(super) pipeline: Pipelines,
     pub vertices: u32,
 }
 

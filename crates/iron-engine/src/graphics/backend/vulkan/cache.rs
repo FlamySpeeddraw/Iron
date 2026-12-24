@@ -11,8 +11,22 @@ pub(super) struct Entry {
 }
 #[derive(Default)]
 pub(super) struct PipelineCache {
-    entries: VecDeque<Rc<Entry>>,
+    pub entries: VecDeque<Rc<Entry>>,
+    pub last_compile_error: Option<String>,
+    pub reload: crate::ShaderReload,
     pub hits: u64,
+}
+impl Entry {
+    pub fn variant(&self) -> String {
+        format!(
+            "targets={:?} alpha={} tessellation={} geometry={:?} initial_compute={}",
+            self.format.graphics,
+            self.format.alpha,
+            self.format.tessellated,
+            self.format.geometry,
+            self.format.initial_compute
+        )
+    }
 }
 impl PipelineCache {
     pub fn resolve(
@@ -39,8 +53,8 @@ impl PipelineCache {
             self.hits += 1;
             self.entries.remove(index).unwrap()
         } else {
-            let pipelines =
-                Pipelines::new(device, layout, &format, shaders, composite, additional)?;
+            let pipelines = Pipelines::new(device, layout, &format, shaders, composite, additional)
+                .inspect_err(|error| self.last_compile_error = Some(error.to_string()))?;
             if self.entries.len() >= 32 {
                 self.entries.pop_front();
             }

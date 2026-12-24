@@ -25,7 +25,8 @@ impl Pipelines {
                     vk::ShaderStageFlags::FRAGMENT,
                 ),
             ] {
-                let code = compile(source, stage, &pipeline.device.limits)?;
+                let (code, info) = compile(source, stage, &pipeline.device.limits)?;
+                pipeline.shaders.push(info);
                 let module = d.create_shader_module(
                     &vk::ShaderModuleCreateInfo::default().code(&code),
                     None,

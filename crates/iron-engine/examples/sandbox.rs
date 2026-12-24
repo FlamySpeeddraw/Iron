@@ -182,7 +182,7 @@ const MODES: [Key; 12] = [
     Key::F11,
     Key::F12,
 ];
-const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | F7 Particules GPU | F8 Animation squelettique | F9 Geometrie procedurale | F10 Terrain | F11 Tessellation | F12 Optimisation | Tab Export graphe | Echap Quitter";
+const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | F7 Particules GPU | F8 Animation squelettique | F9 Geometrie procedurale | F10 Terrain | F11 Tessellation | F12 Optimisation | Tab Export graphe, ressources et shaders | Echap Quitter";
 
 fn export_graph(
     gpu: &VulkanBackend,
@@ -192,6 +192,10 @@ fn export_graph(
     let view = plan.visualization()?;
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/iron-graph");
     std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        dir.join(format!("{stem}.shaders.txt")),
+        gpu.inspect_shaders().to_string(),
+    )?;
     std::fs::write(dir.join(format!("{stem}.dot")), view.to_dot())?;
     let mut report = gpu.device().inspect_resources().to_string();
     use std::fmt::Write;
@@ -552,7 +556,51 @@ mod tests {
         shadows::run(&mut gpu, true)?;
         occlusion::run(&mut gpu, true)?;
         wave(&mut gpu, Key::F2, true)?;
-        lod::run(&mut gpu, true)
+        lod::run(&mut gpu, true)?;
+        check_shader_reload(&mut gpu)
+    }
+
+    fn check_shader_reload(gpu: &mut VulkanBackend) -> EngineResult<()> {
+        use engine::backend::{FrameProgram, ReloadBackend, ShaderSlot};
+        let source = "@compute @workgroup_size(1) fn main() {}";
+        gpu.prepare(&FrameProgram{
+        compute:source,
+        vertex:"@vertex fn main()->@builtin(position) vec4<f32>{return vec4<f32>(0.,0.,0.,1.);}",
+        fragment:"@fragment fn main()->@location(0) vec4<f32>{return vec4<f32>(1.);}",
+        image_size:[1,1],buffer_bytes:4,workgroups:[1;3],
+        })?;
+        let compute = |gpu: &VulkanBackend| {
+            let inventory = gpu.inspect_shaders();
+            let shader = inventory.groups[0]
+                .shaders
+                .iter()
+                .find(|s| s.slot == Some(ShaderSlot::Compute))
+                .unwrap();
+            assert!(shader.spirv_bytes.is_some_and(|size| size > 0));
+            (shader.source_crc32, shader.workgroup)
+        };
+        let original = compute(gpu);
+        let before = gpu.inspect_shaders();
+        let (successes, failures) = (before.reload.successes, before.reload.failures);
+        assert!(gpu.replace_shader(ShaderSlot::Compute, "invalid").is_err());
+        assert_eq!(compute(gpu), original);
+        let failed = gpu.inspect_shaders();
+        assert_eq!(failed.reload.failures, failures + 1);
+        assert!(failed.last_compile_error.is_some());
+        assert!(failed.reload.last_error.is_some());
+        gpu.replace_shader(
+            ShaderSlot::Compute,
+            "@compute @workgroup_size(2) fn main() {}",
+        )?;
+        assert_eq!(compute(gpu).1, Some([2, 1, 1]));
+        let loaded = gpu.inspect_shaders();
+        assert_eq!(loaded.reload.successes, successes + 1);
+        assert!(loaded.reload.last_error.is_none());
+        let hits = loaded.cache_hits;
+        gpu.replace_shader(ShaderSlot::Compute, source)?;
+        assert_eq!(compute(gpu), original);
+        assert_eq!(gpu.inspect_shaders().cache_hits, hits + 1);
+        Ok(())
     }
 
     #[test]

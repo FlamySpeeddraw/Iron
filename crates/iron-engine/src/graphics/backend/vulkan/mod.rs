@@ -18,6 +18,7 @@ mod pipeline;
 mod program;
 mod reload;
 mod resources;
+mod shader_inspector;
 mod swapchain;
 mod target_commands;
 use super::{
