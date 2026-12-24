@@ -22,11 +22,18 @@ pub(super) struct Texture {
     pub sampled: Option<SampledFormat>,
     pub levels: u32,
     pub initialized: bool,
+    pub label: Option<std::ffi::CString>,
     pub image: vk::Image,
     memory: vk::DeviceMemory,
     pub view: vk::ImageView,
 }
 impl Texture {
+    pub fn set_label(&mut self, name: std::ffi::CString) -> BackendResult<()> {
+        self.device.name(self.image, &name)?;
+        self.device.name(self.view, &name)?;
+        self.label = Some(name);
+        Ok(())
+    }
     pub fn bytes(&self) -> u64 {
         (0..self.levels)
             .map(|i| {
@@ -51,6 +58,7 @@ impl Texture {
             device,
             size,
             initialized: false,
+            label: None,
             sampled,
             levels,
             image: vk::Image::null(),

@@ -152,6 +152,9 @@ mod hot_reload;
 #[cfg(test)]
 #[path = "sandbox/importing.rs"]
 mod importing;
+#[cfg(test)]
+#[path = "sandbox/markers.rs"]
+mod markers;
 #[path = "sandbox/optimization.rs"]
 mod optimization;
 #[path = "sandbox/particles.rs"]

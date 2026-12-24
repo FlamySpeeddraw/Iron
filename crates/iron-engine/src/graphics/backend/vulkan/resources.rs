@@ -120,6 +120,12 @@ impl Resources {
                 &[],
             );
         }
+        if r.device.markers.is_some() {
+            r.device.name(r.storage.buffer, c"Frame storage")?;
+            r.device.name(r.texture.image, c"Frame image")?;
+            r.device.name(r.texture.view, c"Frame image view")?;
+            r.device.name(r.set, c"Frame resources")?;
+        }
         Ok(r)
     }
     pub fn bind_sampled(&mut self, texture: Option<(crate::TextureId, vk::ImageView)>) {

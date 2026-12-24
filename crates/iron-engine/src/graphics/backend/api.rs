@@ -602,6 +602,18 @@ impl FramePlan {
     }
 }
 pub trait GraphicsBackend {
+    fn supports_debug_markers(&self) -> bool {
+        false
+    }
+    fn begin_debug_group(&mut self, _label: &super::DebugLabel) -> BackendResult<()> {
+        Err(super::markers::unavailable())
+    }
+    fn end_debug_group(&mut self) -> BackendResult<()> {
+        Err(super::markers::unavailable())
+    }
+    fn insert_debug_marker(&mut self, _label: &super::DebugLabel) -> BackendResult<()> {
+        Err(super::markers::unavailable())
+    }
     fn api(&self) -> GraphicsApi;
     fn device(&self) -> crate::GraphicsDevice<'_>;
     fn profiler(&self) -> &CpuProfiler;
@@ -616,6 +628,16 @@ pub enum FrameProgramResource {}
 pub type FrameProgramId = crate::ResourceId<FrameProgramResource>;
 
 pub trait GraphicsResourceBackend: GraphicsBackend {
+    fn label_texture(&mut self, _id: crate::TextureId, _name: &str) -> BackendResult<()> {
+        Err(super::markers::unavailable())
+    }
+    fn label_storage_buffer(
+        &mut self,
+        _id: crate::ShaderStorageBufferId,
+        _name: &str,
+    ) -> BackendResult<()> {
+        Err(super::markers::unavailable())
+    }
     fn retain_program(&mut self) -> BackendResult<FrameProgramId>;
     fn retained_program(&self) -> Option<FrameProgramId>;
     fn select_program(&mut self, id: FrameProgramId) -> BackendResult<()>;

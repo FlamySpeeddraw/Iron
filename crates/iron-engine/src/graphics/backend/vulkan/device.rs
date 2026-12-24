@@ -8,6 +8,7 @@ pub(super) struct Surface {
     pub instance: ash::Instance,
     _entry: ash::Entry,
     pub validation_enabled: bool,
+    debug_utils: bool,
 }
 impl Surface {
     pub fn new(glfw: &glfw::Glfw, window: &glfw::PWindow, debug: bool) -> BackendResult<Self> {
@@ -19,7 +20,14 @@ impl Surface {
             .iter()
             .map(|s| CString::new(s.as_str()).unwrap())
             .collect();
-        let extensions: Vec<_> = names.iter().map(|s| s.as_ptr()).collect();
+        let mut extensions: Vec<_> = names.iter().map(|s| s.as_ptr()).collect();
+        let debug_name = ash::ext::debug_utils::NAME;
+        let debug_utils = unsafe { entry.enumerate_instance_extension_properties(None) }?
+            .iter()
+            .any(|e| e.extension_name_as_c_str().ok() == Some(debug_name));
+        if debug_utils && !names.iter().any(|s| s.as_c_str() == debug_name) {
+            extensions.push(debug_name.as_ptr());
+        }
         let app = vk::ApplicationInfo::default()
             .application_name(c"Iron")
             .api_version(vk::API_VERSION_1_3);
@@ -46,6 +54,7 @@ impl Surface {
             instance,
             _entry: entry,
             validation_enabled,
+            debug_utils,
         };
         let status = unsafe {
             window.create_window_surface(
@@ -74,6 +83,7 @@ pub(super) struct Device {
     pub surface: Surface,
     pub physical: vk::PhysicalDevice,
     pub raw: ash::Device,
+    pub markers: Option<ash::ext::debug_utils::Device>,
     pub family: u32,
     pub queue: vk::Queue,
     pub swap: ash::khr::swapchain::Device,
@@ -174,6 +184,11 @@ impl Device {
                     let raw = instance.create_device(physical, &info, None)?;
                     let swap = ash::khr::swapchain::Device::new(instance, &raw);
                     let queue = raw.get_device_queue(family, 0);
+                    let markers = if surface.debug_utils {
+                        super::markers::load(instance, &raw)
+                    } else {
+                        None
+                    };
                     let name = props
                         .device_name_as_c_str()
                         .unwrap()
@@ -181,6 +196,7 @@ impl Device {
                         .into_owned();
                     return Ok(Self {
                         surface,
+                        markers,
                         physical,
                         raw,
                         family,

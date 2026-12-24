@@ -47,6 +47,7 @@ pub fn check(gpu: &mut VulkanBackend) -> EngineResult<()> {
     println!("glTF samples {samples:?}");
     assert!(samples[0][0] > samples[1][0]);
     assert_eq!(samples[0], samples[2]);
+    super::markers::check(gpu, samples[2])?;
     gpu.release()
 }
 

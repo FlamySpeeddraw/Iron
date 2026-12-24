@@ -188,6 +188,13 @@ impl GraphTargets {
             } else {
                 colors[slot].clone()
             };
+            if slot == i && device.markers.is_some() {
+                let pass = plan.pass_name(plan.scene_index() + i).unwrap_or("Pass");
+                let name = std::ffi::CString::new(format!("Target {i} ({pass})"))
+                    .unwrap_or_else(|_| c"Graph target".into());
+                device.name(color.image, &name)?;
+                device.name(color.view, &name)?;
+            }
             colors.push(color);
         }
         let history = if let Some(i) = plan.history_target() {

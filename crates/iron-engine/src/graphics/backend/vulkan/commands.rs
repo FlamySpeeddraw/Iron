@@ -61,6 +61,10 @@ impl Commands {
                 None,
             )?;
         }
+        if c.device.markers.is_some() {
+            c.device.name(c.buffer, c"Iron commands")?;
+            c.device.name(c.done, c"Iron submission fence")?;
+        }
         Ok(c)
     }
     pub fn reserve_timestamps(&mut self, passes: usize) -> BackendResult<()> {
@@ -145,6 +149,15 @@ impl Commands {
                 &vk::CommandBufferBeginInfo::default()
                     .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
             )?;
+            let transfer = self.device.region(
+                cmd,
+                if upload {
+                    c"Upload texture"
+                } else {
+                    c"Read texture"
+                },
+                [1., 0.62, 0.12, 1.],
+            );
             d.cmd_pipeline_barrier(
                 cmd,
                 S::ALL_COMMANDS,
@@ -177,6 +190,7 @@ impl Commands {
                 )
                 .subresource_range(range)],
             );
+            drop(transfer);
             d.end_command_buffer(cmd)?;
             d.reset_fences(&[self.done])?;
             d.queue_submit(
@@ -196,6 +210,9 @@ impl Commands {
                 &vk::CommandBufferBeginInfo::default()
                     .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
             )?;
+            let transfer = self
+                .device
+                .region(self.buffer, c"Upload storage", [1., 0.62, 0.12, 1.]);
             for (index, chunk) in bytes.chunks(65536).enumerate() {
                 d.cmd_update_buffer(self.buffer, target, index as u64 * 65536, chunk);
             }
@@ -211,6 +228,7 @@ impl Commands {
                 &[],
                 &[],
             );
+            drop(transfer);
             d.end_command_buffer(self.buffer)?;
             d.reset_fences(&[self.done])?;
             d.queue_submit(
@@ -244,6 +262,9 @@ impl Commands {
                 &vk::CommandBufferBeginInfo::default()
                     .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
             )?;
+            let frame = self
+                .device
+                .region(cmd, c"Iron frame", [0.18, 0.35, 0.8, 1.]);
             if program.probe.is_some() {
                 d.cmd_reset_query_pool(cmd, program.query.as_ref().unwrap().pool, 0, 1);
             }
@@ -292,6 +313,10 @@ impl Commands {
             let mut compute = 0;
             let mut graphics = 0;
             for (i, pass) in program.plan.passes().enumerate() {
+                let _pass_region = program
+                    .pass_labels
+                    .get(i)
+                    .and_then(|label| self.device.region(cmd, &label.text, label.color()));
                 let target = i
                     .checked_sub(scene)
                     .and_then(|j| program.targets.colors.get(j));
@@ -585,6 +610,9 @@ impl Commands {
             if let Some(debug) = &program.debug
                 && debug.vertices > 0
             {
+                let _overlay = self
+                    .device
+                    .region(cmd, c"Debug drawing", [1., 0.2, 0.75, 1.]);
                 debug.record(&targets, chain, index);
                 if self.device.timestamp_bits > 0 {
                     d.cmd_write_timestamp(
@@ -596,6 +624,7 @@ impl Commands {
                 }
             }
             let (stage, layout, access) = if capture {
+                self.device.command_marker(cmd, c"Read frame pixel");
                 d.cmd_pipeline_barrier(
                     cmd,
                     S::COLOR_ATTACHMENT_OUTPUT,
@@ -669,6 +698,8 @@ impl Commands {
                     A::empty(),
                 )],
             );
+            self.device.command_marker(cmd, c"Present");
+            drop(frame);
             d.end_command_buffer(cmd)?;
         }
         Ok(())

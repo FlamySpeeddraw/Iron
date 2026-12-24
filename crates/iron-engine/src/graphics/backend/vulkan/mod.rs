@@ -2,6 +2,7 @@ mod attachment;
 mod cache;
 mod commands;
 mod managed;
+mod markers;
 mod storage;
 mod texture;
 mod upload;
@@ -39,6 +40,7 @@ struct Program {
     resources: Resources,
     debug: Option<debug::Overlay>,
     plan: FramePlan,
+    pass_labels: Vec<crate::DebugLabel>,
     timings: Vec<metrics::Timing>,
     extra_groups: Vec<[u32; 3]>,
     draw: super::Draw,
@@ -66,6 +68,7 @@ impl Program {
     }
 }
 pub struct VulkanBackend {
+    debug_groups: usize,
     program: Option<Program>,
     retired: Option<Program>,
     saved: std::collections::HashMap<super::FrameProgramId, Program>,
@@ -141,6 +144,9 @@ impl VulkanBackend {
         let (x, y) = window.get_cursor_pos();
         input.process_cursor_position(crate::Vector2::new(x as f32, y as f32));
         let device = Rc::new(Device::new(Surface::new(&glfw, &window, debug)?)?);
+        if device.markers.is_some() {
+            device.name(device.queue, c"Iron graphics queue")?;
+        }
         let commands = Commands::new(device.clone())?;
         let chain = Swapchain::new(
             device.clone(),
@@ -150,6 +156,7 @@ impl VulkanBackend {
         )?;
         Ok(Self {
             program: None,
+            debug_groups: 0,
             retired: None,
             saved: Default::default(),
             budget: None,
@@ -449,6 +456,36 @@ impl VulkanBackend {
     }
 }
 impl GraphicsBackend for VulkanBackend {
+    fn supports_debug_markers(&self) -> bool {
+        self.device.markers.is_some()
+    }
+    fn begin_debug_group(&mut self, label: &crate::DebugLabel) -> BackendResult<()> {
+        let depth = self
+            .debug_groups
+            .checked_add(1)
+            .ok_or_else(|| BackendError("Debug group depth overflow".into()))?;
+        let markers = self.device.debug_utils()?;
+        unsafe { markers.queue_begin_debug_utils_label(self.device.queue, &markers::native(label)) }
+        self.debug_groups = depth;
+        Ok(())
+    }
+    fn end_debug_group(&mut self) -> BackendResult<()> {
+        let markers = self.device.debug_utils()?;
+        let depth = self
+            .debug_groups
+            .checked_sub(1)
+            .ok_or_else(|| BackendError("No open debug group".into()))?;
+        unsafe { markers.queue_end_debug_utils_label(self.device.queue) }
+        self.debug_groups = depth;
+        Ok(())
+    }
+    fn insert_debug_marker(&mut self, label: &crate::DebugLabel) -> BackendResult<()> {
+        let markers = self.device.debug_utils()?;
+        unsafe {
+            markers.queue_insert_debug_utils_label(self.device.queue, &markers::native(label))
+        }
+        Ok(())
+    }
     fn device(&self) -> crate::GraphicsDevice<'_> {
         self.device()
     }
@@ -463,6 +500,16 @@ impl GraphicsBackend for VulkanBackend {
     }
 }
 impl GraphicsResourceBackend for VulkanBackend {
+    fn label_texture(&mut self, id: crate::TextureId, name: &str) -> BackendResult<()> {
+        self.name_texture(id, name)
+    }
+    fn label_storage_buffer(
+        &mut self,
+        id: crate::ShaderStorageBufferId,
+        name: &str,
+    ) -> BackendResult<()> {
+        self.name_storage(id, name)
+    }
     fn retain_program(&mut self) -> BackendResult<super::FrameProgramId> {
         self.active()?;
         let program = self.program.as_mut().unwrap();
@@ -870,6 +917,11 @@ impl RendererBackend for VulkanBackend {
 }
 impl Drop for VulkanBackend {
     fn drop(&mut self) {
+        if let Some(markers) = &self.device.markers {
+            for _ in 0..self.debug_groups {
+                unsafe { markers.queue_end_debug_utils_label(self.device.queue) }
+            }
+        }
         unsafe {
             let _ = self.device.raw.device_wait_idle();
         }
@@ -968,7 +1020,9 @@ impl VulkanBackend {
             .unwrap()
             .geometry()
             .unwrap_or(crate::GeometryDraw::new(3, 1));
+        let pass_labels = markers::pass_labels(&plan, self.supports_debug_markers());
         self.install_program(Program {
+            pass_labels,
             retained: None,
             generation: self.generation,
             pipeline_entry,

@@ -49,6 +49,9 @@ pub fn check(gpu: &mut VulkanBackend) -> EngineResult<()> {
     let mut texture = HotAsset::<SampledTexture>::load(&image)?;
     texture.set_interval(Duration::ZERO);
     let id = texture.value().upload(gpu)?;
+    if gpu.supports_debug_markers() {
+        gpu.label_texture(id, "Reloadable albedo")?;
+    }
     gpu.bind_sampled_texture(Some(id))?;
     let red = gpu.submit_sample()?.unwrap();
     let retained = gpu.retain_program()?;

@@ -53,7 +53,10 @@ impl ReloadBackend for VulkanBackend {
             return Err(BackendError("Unknown sampled texture".into()));
         }
         let temporary = source.upload(self)?;
-        let replacement = self.textures.remove(&temporary).unwrap();
+        let mut replacement = self.textures.remove(&temporary).unwrap();
+        if let Some(name) = &self.textures[&id].label {
+            replacement.set_label(name.clone())?;
+        }
         let view = replacement.view;
         for program in self.program.iter_mut().chain(self.saved.values_mut()) {
             if program.resources.sampled == Some(id) {
