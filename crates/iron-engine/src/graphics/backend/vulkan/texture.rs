@@ -235,11 +235,14 @@ impl VulkanBackend {
             })?;
         }
         let texture = self.textures.get_mut(&id).unwrap();
-        let result = self.commands.copy_texture(
-            texture,
-            staging.buffer,
-            !matches!(transfer, Transfer::Read(_)),
-        );
+        let result = self
+            .commands
+            .submit_texture(
+                texture,
+                staging.buffer,
+                !matches!(transfer, Transfer::Read(_)),
+            )
+            .and_then(|()| self.commands.wait());
         if let Err(error) = result {
             self.failed = true;
             unsafe {

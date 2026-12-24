@@ -155,6 +155,9 @@ mod optimization;
 mod particles;
 #[path = "sandbox/skeleton.rs"]
 mod skeleton;
+#[cfg(test)]
+#[path = "sandbox/streaming.rs"]
+mod streaming;
 #[path = "sandbox/terrain.rs"]
 mod terrain;
 #[path = "sandbox/tessellation.rs"]

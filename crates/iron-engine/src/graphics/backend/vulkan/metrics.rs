@@ -163,6 +163,11 @@ impl DeviceMetrics for VulkanBackend {
         let mut live = self.textures.len() + self.buffers.len();
         let mut bytes = self.textures.values().map(|t| t.bytes()).sum::<u64>()
             + self.buffers.values().map(|b| b.size as u64).sum::<u64>();
+        if let Some(upload) = &self.upload {
+            let (count, size) = upload.statistics();
+            live += count;
+            bytes += size;
+        }
         for program in self
             .program
             .iter()

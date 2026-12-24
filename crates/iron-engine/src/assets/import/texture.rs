@@ -35,6 +35,9 @@ impl TextureAsset {
     pub fn size(&self) -> [u32; 2] {
         self.size
     }
+    pub(crate) fn into_pixels(self) -> Vec<u8> {
+        self.pixels
+    }
     pub fn pixels(&self) -> &[u8] {
         &self.pixels
     }

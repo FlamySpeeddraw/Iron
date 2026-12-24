@@ -86,5 +86,6 @@ fn check_compression(gpu: &mut VulkanBackend) -> EngineResult<()> {
             assert_eq!(*reference.get_or_insert(pixel), pixel);
         }
     }
+    super::streaming::check(gpu)?;
     gpu.release()
 }

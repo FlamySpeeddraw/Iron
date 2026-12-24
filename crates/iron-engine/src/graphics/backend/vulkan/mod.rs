@@ -4,6 +4,7 @@ mod commands;
 mod managed;
 mod storage;
 mod texture;
+mod upload;
 
 mod device;
 mod error;
@@ -67,6 +68,7 @@ pub struct VulkanBackend {
     next_texture: u64,
     textures: std::collections::HashMap<crate::TextureId, texture::Texture>,
     next_buffer: u64,
+    upload: Option<upload::Pending>,
     commands: Commands,
     chain: Swapchain,
     device: Rc<Device>,
@@ -149,6 +151,7 @@ impl VulkanBackend {
             next_texture: 0,
             textures: Default::default(),
             next_buffer: 0,
+            upload: None,
             commands,
             chain,
             device,
@@ -518,12 +521,7 @@ impl GraphicsResourceBackend for VulkanBackend {
         self.exchange_texture(id)
     }
     fn destroy_texture(&mut self, id: crate::TextureId) -> BackendResult<()> {
-        if self
-            .program
-            .iter()
-            .chain(self.saved.values())
-            .any(|p| p.resources.sampled == Some(id))
-        {
+        if super::UploadBackend::texture_bound(self, id) {
             return Err(BackendError("Sampled texture still bound".into()));
         }
         self.textures

@@ -2,6 +2,8 @@ mod error;
 pub use error::{BackendError, BackendResult};
 mod sampled;
 pub use sampled::{SampledFormat, SampledTexture};
+mod upload;
+pub use upload::{UploadBackend, UploadData, UploadedResource};
 mod api;
 pub use api::*;
 #[cfg(feature = "vulkan")]

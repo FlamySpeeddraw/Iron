@@ -94,7 +94,7 @@ impl Commands {
                 .wait_for_fences(&[self.done], true, u64::MAX)
         }?)
     }
-    pub fn copy_texture(
+    pub fn submit_texture(
         &self,
         texture: &super::texture::Texture,
         buffer: vk::Buffer,
@@ -185,7 +185,7 @@ impl Commands {
                 self.done,
             )?;
         }
-        self.wait()
+        Ok(())
     }
     pub fn upload(&self, target: vk::Buffer, bytes: &[u8]) -> BackendResult<()> {
         let d = &self.device.raw;
