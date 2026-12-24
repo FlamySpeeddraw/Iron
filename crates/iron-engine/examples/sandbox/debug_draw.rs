@@ -54,6 +54,8 @@ pub(super) fn check(gpu: &mut VulkanBackend) -> EngineResult<()> {
         "Debug drawing, Vulkan validation enabled = {}",
         gpu.validation_enabled()
     );
+    #[cfg(test)]
+    super::capture::check(gpu)?;
     let reference = gpu.submit_sample()?.unwrap();
     let baseline = gpu.device().performance_snapshot().unwrap().drawing;
     let mut draw = DebugDraw::default();

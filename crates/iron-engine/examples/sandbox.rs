@@ -182,7 +182,7 @@ const MODES: [Key; 12] = [
     Key::F11,
     Key::F12,
 ];
-const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | F7 Particules GPU | F8 Animation squelettique | F9 Geometrie procedurale | F10 Terrain | F11 Tessellation | F12 Optimisation | Insert Performances | Home Page suivante | Tab Export graphe, ressources et shaders | Echap Quitter";
+const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | F7 Particules GPU | F8 Animation squelettique | F9 Geometrie procedurale | F10 Terrain | F11 Tessellation | F12 Optimisation | Pause Capture GPU | Insert Performances | Home Page suivante | Tab Export graphe, ressources et shaders | Echap Quitter";
 
 fn export_graph(
     gpu: &VulkanBackend,
@@ -244,6 +244,12 @@ fn running(gpu: &mut VulkanBackend) -> bool {
     if !gpu.poll_events() {
         return false;
     }
+    if gpu.input().is_key_pressed(Key::Pause) {
+        match gpu.request_gpu_capture() {
+            Ok(()) => println!("GPU capture requested for the active window"),
+            Err(error) => eprintln!("GPU capture unavailable: {error}"),
+        }
+    }
     if gpu.input().is_key_pressed(Key::Insert) {
         let hud = gpu.performance_overlay();
         hud.enabled = !hud.enabled;
@@ -264,6 +270,14 @@ fn running(gpu: &mut VulkanBackend) -> bool {
 
 fn main() -> EngineResult<()> {
     let mut gpu = VulkanBackend::new(1280, 720, "Iron | Sandbox", false)?;
+    if let Some(status) = gpu.gpu_capture_status() {
+        println!(
+            "{} attached, {} captures recorded, debug markers: {}",
+            status.tool,
+            status.completed,
+            gpu.supports_debug_markers()
+        );
+    }
     let mut mode = Key::F6;
     loop {
         println!("{MENU}");
@@ -887,6 +901,10 @@ mod lod {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "sandbox/capture.rs"]
+mod capture;
 
 #[path = "sandbox/debug_draw.rs"]
 mod debug_draw;

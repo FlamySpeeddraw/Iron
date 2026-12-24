@@ -17,6 +17,8 @@ mod occlusion;
 mod pipeline;
 mod program;
 mod reload;
+#[cfg(windows)]
+mod renderdoc;
 mod resources;
 mod shader_inspector;
 mod swapchain;
@@ -100,6 +102,8 @@ pub struct VulkanBackend {
     vsync: bool,
     rebuild: bool,
     failed: bool,
+    #[cfg(windows)]
+    capture: Option<renderdoc::RenderDoc>,
     asynchronous_uploads: bool,
     clear_color: [f32; 4],
 }
@@ -160,6 +164,8 @@ impl VulkanBackend {
             vk::SwapchainKHR::null(),
         )?;
         Ok(Self {
+            #[cfg(windows)]
+            capture: renderdoc::RenderDoc::attached(),
             program: None,
             debug_groups: 0,
             retired: None,
@@ -471,6 +477,19 @@ impl VulkanBackend {
     }
 }
 impl GraphicsBackend for VulkanBackend {
+    #[cfg(windows)]
+    fn gpu_capture_status(&self) -> Option<super::GpuCaptureStatus> {
+        self.capture.as_ref().map(renderdoc::RenderDoc::status)
+    }
+    #[cfg(windows)]
+    fn request_gpu_capture(&mut self) -> BackendResult<()> {
+        let capture = self
+            .capture
+            .as_ref()
+            .ok_or_else(super::capture::unavailable)?;
+        self.active()?;
+        capture.request()
+    }
     fn supports_debug_markers(&self) -> bool {
         self.device.markers.is_some()
     }

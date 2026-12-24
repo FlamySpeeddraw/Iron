@@ -614,6 +614,12 @@ impl FramePlan {
     }
 }
 pub trait GraphicsBackend {
+    fn gpu_capture_status(&self) -> Option<super::GpuCaptureStatus> {
+        None
+    }
+    fn request_gpu_capture(&mut self) -> BackendResult<()> {
+        Err(super::capture::unavailable())
+    }
     fn supports_debug_markers(&self) -> bool {
         false
     }

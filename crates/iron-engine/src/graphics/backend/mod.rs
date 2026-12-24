@@ -1,3 +1,5 @@
+mod capture;
+pub use capture::GpuCaptureStatus;
 mod markers;
 pub use markers::DebugLabel;
 mod error;
