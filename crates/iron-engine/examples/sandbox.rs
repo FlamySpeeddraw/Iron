@@ -147,6 +147,9 @@ fn submitted(gpu: &VulkanBackend) -> u64 {
 #[path = "sandbox/geometry.rs"]
 mod geometry;
 #[cfg(test)]
+#[path = "sandbox/hot_reload.rs"]
+mod hot_reload;
+#[cfg(test)]
 #[path = "sandbox/importing.rs"]
 mod importing;
 #[path = "sandbox/optimization.rs"]

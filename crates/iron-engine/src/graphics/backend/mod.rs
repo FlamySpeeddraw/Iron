@@ -1,5 +1,7 @@
 mod error;
 pub use error::{BackendError, BackendResult};
+mod reload;
+pub use reload::{ReloadBackend, ShaderSlot};
 mod sampled;
 pub use sampled::{SampledFormat, SampledTexture};
 mod upload;

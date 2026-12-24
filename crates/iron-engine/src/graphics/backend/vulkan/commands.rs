@@ -235,7 +235,7 @@ impl Commands {
         let d = &self.device.raw;
         let cmd = self.buffer;
         let image = chain.images[index];
-        let pipes = &program.pipelines;
+        let pipes = &program.pipeline_entry.pipelines;
         let resources = &program.resources;
         unsafe {
             d.reset_command_pool(self.pool, vk::CommandPoolResetFlags::empty())?;

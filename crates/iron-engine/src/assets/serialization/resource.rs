@@ -17,7 +17,7 @@ impl AssetResource {
         Ok(Self::Model(Box::new(ModelSource::new(bytes)?)))
     }
 
-    pub(super) fn validate(&self) -> EngineResult<()> {
+    pub(in crate::assets) fn validate(&self) -> EngineResult<()> {
         match self {
             Self::Mesh(mesh) => {
                 mesh.static_occluder()?;

@@ -1,4 +1,4 @@
-use super::{BackendError, BackendResult, FrameProgram, device::Device};
+use super::{BackendError, BackendResult, device::Device};
 use ash::vk;
 use naga::{ShaderStage, back::spv, valid};
 use std::rc::Rc;
@@ -144,9 +144,9 @@ impl Pipelines {
         device: Rc<Device>,
         descriptor: vk::DescriptorSetLayout,
         format: &super::graph_targets::GraphFormats,
-        desc: &FrameProgram<'_>,
+        [compute, vertex, fragment]: [&str; 3],
         composite: &[(&str, Option<&str>, bool)],
-        additional: &[crate::backend::ComputeStage<'_>],
+        additional: &[&str],
     ) -> BackendResult<Self> {
         let mut p = Self {
             device,
@@ -163,8 +163,8 @@ impl Pipelines {
                 None,
             )?;
             for (source, stage) in [
-                (desc.vertex, ShaderStage::Vertex),
-                (desc.fragment, ShaderStage::Fragment),
+                (vertex, ShaderStage::Vertex),
+                (fragment, ShaderStage::Fragment),
             ] {
                 let code = compile(source, stage, &p.device.limits)?;
                 p.modules.push(d.create_shader_module(
@@ -207,7 +207,7 @@ impl Pipelines {
             let start = p.modules.len();
             let initial = usize::from(format.initial_compute > 0);
             if initial > 0 {
-                let code = compile(desc.compute, ShaderStage::Compute, &p.device.limits)?;
+                let code = compile(compute, ShaderStage::Compute, &p.device.limits)?;
                 p.modules.push(d.create_shader_module(
                     &vk::ShaderModuleCreateInfo::default().code(&code),
                     None,
@@ -215,7 +215,7 @@ impl Pipelines {
             }
             for (i, extra) in additional.iter().enumerate() {
                 let code = compile_stage(
-                    extra.shader,
+                    extra,
                     ShaderStage::Compute,
                     &p.device.limits,
                     false,

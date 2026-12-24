@@ -13,6 +13,7 @@ mod metrics;
 mod occlusion;
 mod pipeline;
 mod program;
+mod reload;
 mod resources;
 mod swapchain;
 mod target_commands;
@@ -32,7 +33,7 @@ use swapchain::Swapchain;
 struct Program {
     retained: Option<super::FrameProgramId>,
     generation: u64,
-    pipelines: Rc<Pipelines>,
+    pipeline_entry: Rc<cache::Entry>,
     targets: graph_targets::GraphTargets,
     resources: Resources,
     plan: FramePlan,
@@ -909,16 +910,19 @@ impl VulkanBackend {
             .collect::<Vec<_>>();
         let resources = Resources::new(self.device.clone(), desc, plan.targets().len())?;
         let targets = resources.create_targets(self.chain.size, &plan)?;
-        let pipelines = self.cache.resolve(
+        let pipeline_entry = self.cache.resolve(
             self.device.clone(),
             resources.layout,
             graph_targets::GraphFormats {
                 tessellated,
                 ..graph_targets::GraphFormats::new(&plan, self.chain.format)?
             },
-            desc,
+            [desc.compute, desc.vertex, desc.fragment],
             &post,
-            additional,
+            &additional
+                .iter()
+                .map(|stage| stage.shader)
+                .collect::<Vec<_>>(),
         )?;
 
         self.wait_for_submission()?;
@@ -942,7 +946,7 @@ impl VulkanBackend {
         self.install_program(Program {
             retained: None,
             generation: self.generation,
-            pipelines,
+            pipeline_entry,
             targets,
             resources,
             plan,

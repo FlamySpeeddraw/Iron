@@ -98,6 +98,9 @@ fn external_resources_and_weak_cache() {
     assert_eq!(texture.pixels(), model.images()[0].pixels());
     assert_eq!(assets.statistics().total_assets(), 2);
     assert_eq!(model.external_files().len(), 2);
+    let jobs = crate::JobSystem::new(1).unwrap();
+    let mut hot = crate::HotAsset::<ImportedModel>::load(&file).unwrap();
+    hot.set_interval(std::time::Duration::ZERO);
     let png_path = png.canonicalize().unwrap();
     let model_path = file.canonicalize().unwrap();
     image::save_buffer(&png, &[42, 55, 80, 255], 1, 1, image::ColorType::Rgba8).unwrap();
@@ -105,6 +108,10 @@ fn external_resources_and_weak_cache() {
         assets.invalidate_file(&png).unwrap(),
         [png_path, model_path.clone()]
     );
+    assert!(!hot.poll(&jobs, |_| Ok(())).unwrap());
+    jobs.wait_idle();
+    assert!(hot.poll(&jobs, |_| Ok(())).unwrap());
+    assert_eq!(hot.value().images()[0].pixels(), [42, 55, 80, 255]);
     let updated = assets.load_model(&file).unwrap();
     let replacement = assets.load_texture(&png).unwrap();
     assert!(!Arc::ptr_eq(&model, &updated));
@@ -118,6 +125,10 @@ fn external_resources_and_weak_cache() {
         [canonical, model_path]
     );
     assert!(assets.load_model(&file).is_err());
+    assert!(!hot.poll(&jobs, |_| Ok(())).unwrap());
+    jobs.wait_idle();
+    assert!(hot.poll(&jobs, |_| Ok(())).is_err());
+    assert_eq!(hot.value().images()[0].pixels(), [42, 55, 80, 255]);
     assert!(Arc::ptr_eq(
         &replacement,
         &assets.load_texture(&png).unwrap()

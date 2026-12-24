@@ -1,17 +1,17 @@
-use super::{BackendResult, Device, FrameProgram, Pipelines};
+use super::{BackendResult, Device, Pipelines};
 use ash::vk;
 use std::{collections::VecDeque, rc::Rc};
 
-struct Entry {
+pub(super) struct Entry {
     shaders: [String; 3],
     extra: Vec<String>,
     composite: Vec<(String, Option<String>, bool)>,
     format: super::graph_targets::GraphFormats,
-    pipelines: Rc<Pipelines>,
+    pub pipelines: Pipelines,
 }
 #[derive(Default)]
 pub(super) struct PipelineCache {
-    entries: VecDeque<Entry>,
+    entries: VecDeque<Rc<Entry>>,
     pub hits: u64,
 }
 impl PipelineCache {
@@ -20,11 +20,10 @@ impl PipelineCache {
         device: Rc<Device>,
         layout: vk::DescriptorSetLayout,
         format: super::graph_targets::GraphFormats,
-        desc: &FrameProgram<'_>,
+        shaders: [&str; 3],
         composite: &[(&str, Option<&str>, bool)],
-        additional: &[crate::backend::ComputeStage<'_>],
-    ) -> BackendResult<Rc<Pipelines>> {
-        let shaders = [desc.compute, desc.vertex, desc.fragment];
+        additional: &[&str],
+    ) -> BackendResult<Rc<Entry>> {
         let entry = if let Some(index) = self.entries.iter().position(|e| {
             e.format == format
                 && e.composite
@@ -35,30 +34,68 @@ impl PipelineCache {
                 && e.extra
                     .iter()
                     .map(String::as_str)
-                    .eq(additional.iter().map(|s| s.shader))
+                    .eq(additional.iter().copied())
         }) {
             self.hits += 1;
             self.entries.remove(index).unwrap()
         } else {
-            let pipelines = Rc::new(Pipelines::new(
-                device, layout, &format, desc, composite, additional,
-            )?);
+            let pipelines =
+                Pipelines::new(device, layout, &format, shaders, composite, additional)?;
             if self.entries.len() >= 32 {
                 self.entries.pop_front();
             }
-            Entry {
+            Rc::new(Entry {
                 shaders: shaders.map(str::to_owned),
-                extra: additional.iter().map(|s| s.shader.to_owned()).collect(),
+                extra: additional.iter().map(|s| s.to_string()).collect(),
                 composite: composite
                     .iter()
                     .map(|&(s, v, b)| (s.to_owned(), v.map(str::to_owned), b))
                     .collect(),
                 format,
                 pipelines,
-            }
+            })
         };
-        let result = entry.pipelines.clone();
+        let result = entry.clone();
         self.entries.push_back(entry);
         Ok(result)
+    }
+}
+
+impl PipelineCache {
+    pub fn replace(
+        &mut self,
+        device: Rc<Device>,
+        layout: vk::DescriptorSetLayout,
+        current: &Entry,
+        slot: crate::backend::ShaderSlot,
+        source: &str,
+    ) -> BackendResult<Rc<Entry>> {
+        use crate::backend::ShaderSlot::*;
+        let mut shaders = current.shaders.each_ref().map(String::as_str);
+        let mut extra = current.extra.iter().map(String::as_str).collect::<Vec<_>>();
+        let mut post = current
+            .composite
+            .iter()
+            .map(|(f, v, d)| (f.as_str(), v.as_deref(), *d))
+            .collect::<Vec<_>>();
+        let target = match slot {
+            Compute if current.format.initial_compute > 0 => Some(&mut shaders[0]),
+            Compute => None,
+            Vertex => Some(&mut shaders[1]),
+            Fragment => Some(&mut shaders[2]),
+            AdditionalCompute(i) => extra.get_mut(i),
+            PostVertex(i) => post.get_mut(i).and_then(|p| p.1.as_mut()),
+            PostFragment(i) => post.get_mut(i).map(|p| &mut p.0),
+        }
+        .ok_or_else(|| super::BackendError(format!("Missing shader slot {slot:?}")))?;
+        *target = source;
+        self.resolve(
+            device,
+            layout,
+            current.format.clone(),
+            shaders,
+            &post,
+            &extra,
+        )
     }
 }

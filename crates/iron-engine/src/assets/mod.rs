@@ -7,6 +7,8 @@ mod dependency_tests;
 pub use dependency_graph::AssetDependencyGraph;
 mod environment;
 mod heightmap;
+mod hot_reload;
+pub use hot_reload::{HotAsset, ReloadSource};
 mod import;
 mod serialization;
 mod streaming;

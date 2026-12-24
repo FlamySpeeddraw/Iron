@@ -43,8 +43,8 @@ pub fn check(gpu: &mut VulkanBackend) -> EngineResult<()> {
     gpu.release()
 }
 
-fn check_compression(gpu: &mut VulkanBackend) -> EngineResult<()> {
-    gpu.prepare(&engine::backend::FrameProgram {
+pub(super) fn texture_program() -> engine::backend::FrameProgram<'static> {
+    engine::backend::FrameProgram {
         compute: "@compute @workgroup_size(1) fn main() {}",
         vertex: "@vertex fn main(@builtin(vertex_index) i:u32)->@builtin(position) vec4<f32>{
             return vec4<f32>(f32((i<<1u)&2u)*2.-1.,f32(i&2u)*2.-1.,0.5,1.);
@@ -54,7 +54,11 @@ fn check_compression(gpu: &mut VulkanBackend) -> EngineResult<()> {
         image_size: [8, 8],
         buffer_bytes: 16,
         workgroups: [1; 3],
-    })?;
+    }
+}
+
+fn check_compression(gpu: &mut VulkanBackend) -> EngineResult<()> {
+    gpu.prepare(&texture_program())?;
     for color in [[255, 0, 0, 255], [0, 255, 0, 128]] {
         let texture = engine::TextureAsset::from_rgba8([9, 8], color.repeat(72))?.compress(true)?;
         println!(
@@ -87,5 +91,6 @@ fn check_compression(gpu: &mut VulkanBackend) -> EngineResult<()> {
         }
     }
     super::streaming::check(gpu)?;
+    super::hot_reload::check(gpu)?;
     gpu.release()
 }

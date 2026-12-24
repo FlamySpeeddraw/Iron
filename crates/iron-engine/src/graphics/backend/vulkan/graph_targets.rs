@@ -3,7 +3,7 @@ use crate::{TextureFormat, backend::FrameTarget};
 use ash::vk;
 use std::rc::Rc;
 
-#[derive(PartialEq)]
+#[derive(PartialEq, Clone)]
 pub(super) struct GraphFormats {
     pub tessellated: bool,
     pub graphics: Vec<vk::Format>,
