@@ -7,7 +7,13 @@ use std::{
 
 impl ShaderVariant {
     pub fn preprocess_file(&self, path: impl AsRef<Path>) -> EngineResult<String> {
-        let path = path.as_ref();
+        self.preprocess_tracked(path.as_ref(), &mut |_, _| {})
+    }
+    pub(crate) fn preprocess_tracked(
+        &self,
+        path: &Path,
+        track: &mut dyn FnMut(&Path, &str),
+    ) -> EngineResult<String> {
         let text = read(path)?;
         self.expand(
             &text,
@@ -15,6 +21,7 @@ impl ShaderVariant {
                 path.canonicalize()
                     .map_err(|e| EngineError(e.to_string()))?,
             ],
+            track,
         )
     }
     pub fn preprocess<'a>(&self, source: &'a str) -> EngineResult<Cow<'a, str>> {
@@ -24,9 +31,15 @@ impl ShaderVariant {
         {
             return Ok(Cow::Borrowed(source));
         }
-        self.expand(source, &mut Vec::new()).map(Cow::Owned)
+        self.expand(source, &mut Vec::new(), &mut |_, _| {})
+            .map(Cow::Owned)
     }
-    fn expand(&self, text: &str, stack: &mut Vec<PathBuf>) -> EngineResult<String> {
+    fn expand(
+        &self,
+        text: &str,
+        stack: &mut Vec<PathBuf>,
+        track: &mut dyn FnMut(&Path, &str),
+    ) -> EngineResult<String> {
         if self.language != ShaderLanguage::Wgsl {
             return Err(EngineError("Expected WGSL shader source".into()));
         }
@@ -34,7 +47,7 @@ impl ShaderVariant {
         for (key, value) in &self.definitions {
             output.push_str(&format!("const {key} = {value};\n"));
         }
-        self.includes(text, stack, &mut output)?;
+        self.includes(text, stack, &mut output, track)?;
         Ok(output)
     }
     fn includes(
@@ -42,6 +55,7 @@ impl ShaderVariant {
         text: &str,
         stack: &mut Vec<PathBuf>,
         output: &mut String,
+        track: &mut dyn FnMut(&Path, &str),
     ) -> EngineResult<()> {
         for line in text.lines() {
             let Some(arg) = line.trim().strip_prefix("#include") else {
@@ -67,8 +81,9 @@ impl ShaderVariant {
                 )));
             }
             let source = read(&path)?;
+            track(&path, &source);
             stack.push(path);
-            self.includes(&source, stack, output)?;
+            self.includes(&source, stack, output, track)?;
             stack.pop();
         }
         Ok(())

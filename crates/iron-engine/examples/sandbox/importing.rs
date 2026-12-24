@@ -1,15 +1,22 @@
 use super::*;
-use engine::{AssetArchive, AssetEntry, AssetResource, ComponentScene, PlaybackMode, SkeletonPose};
+use engine::{
+    AssetArchive, AssetResource, ComponentScene, OfflineProcessor, PlaybackMode, SkeletonPose,
+};
 
 pub fn check(gpu: &mut VulkanBackend) -> EngineResult<()> {
     check_compression(gpu)?;
-    let mut archive = AssetArchive::default();
-    archive.insert(AssetEntry::new(
-        "triangle",
-        AssetResource::model(include_bytes!("../assets/animated_triangle.gltf").to_vec())?,
-    ))?;
-    let restored = AssetArchive::from_binary(&archive.to_binary()?)?;
-    let AssetResource::Model(source) = &restored.get("triangle").unwrap().resource else {
+    let directory =
+        std::env::temp_dir().join(format!("iron-import-processed-{}", std::process::id()));
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("examples/assets/animated_triangle.gltf");
+    let result = OfflineProcessor::new(&directory)?.process(source)?;
+    let restored = AssetArchive::load_binary(&result.output)?;
+    for path in [result.output, result.metadata] {
+        std::fs::remove_file(path).map_err(|e| BackendError(e.to_string()))?;
+    }
+    std::fs::remove_dir(directory).map_err(|e| BackendError(e.to_string()))?;
+    let AssetResource::Model(source) = &restored.get("animated_triangle.gltf").unwrap().resource
+    else {
         panic!("Expected model")
     };
     let model = source.model();

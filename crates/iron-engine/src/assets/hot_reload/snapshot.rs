@@ -1,9 +1,6 @@
 use super::error;
 use crate::EngineResult;
 use std::{
-    fs::File,
-    hash::{DefaultHasher, Hasher},
-    io::Read,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -12,17 +9,8 @@ use std::{
 pub(super) struct Snapshot(Arc<[(PathBuf, u64)]>);
 
 fn fingerprint(path: &Path) -> EngineResult<u64> {
-    let mut file = File::open(path).map_err(|e| error(format!("{}: {e}", path.display())))?;
-    let mut hash = DefaultHasher::new();
-    let mut buffer = [0; 16384];
-    loop {
-        let n = file.read(&mut buffer).map_err(error)?;
-        if n == 0 {
-            break;
-        }
-        hash.write(&buffer[..n]);
-    }
-    Ok(hash.finish())
+    crate::assets::fingerprint::fingerprint(path)
+        .map_err(|e| error(format!("{}: {e}", path.display())))
 }
 
 impl Snapshot {

@@ -1,6 +1,8 @@
 mod builder;
 mod compression;
 mod optimization;
+#[cfg(feature = "vulkan")]
+pub(crate) use optimization::optimize_packed;
 #[cfg(test)]
 mod optimization_tests;
 pub use compression::CompressedGeometry;

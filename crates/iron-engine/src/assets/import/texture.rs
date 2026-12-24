@@ -68,7 +68,9 @@ pub(super) fn images(
     doc.images()
         .map(|image| match image.source() {
             gltf::image::Source::Uri { uri, .. } => {
-                TextureAsset::decode(&data::read_uri(root, uri, Some(files))?)
+                TextureAsset::decode(&data::read_uri(root, uri, |path, _| {
+                    files.insert(path);
+                })?)
             }
             gltf::image::Source::View { view, .. } => TextureAsset::decode(
                 &buffers[view.buffer().index()][view.offset()..view.offset() + view.length()],

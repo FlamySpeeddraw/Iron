@@ -23,7 +23,13 @@ impl ModelSource {
     }
 
     pub fn load(path: impl AsRef<Path>) -> EngineResult<Self> {
-        let path = path.as_ref().canonicalize().map_err(error)?;
+        Self::load_tracked(path.as_ref(), |_, _| {})
+    }
+    pub(in crate::assets) fn load_tracked(
+        path: &Path,
+        mut track: impl FnMut(std::path::PathBuf, &[u8]),
+    ) -> EngineResult<Self> {
+        let path = path.canonicalize().map_err(error)?;
         let bytes = std::fs::read(&path).map_err(error)?;
         let mut glb = bytes
             .starts_with(b"glTF")
@@ -44,7 +50,7 @@ impl ModelSource {
                 if uri.starts_with("data:") {
                     continue;
                 }
-                let content = data::uri(path.parent(), uri)?;
+                let content = data::read_uri(path.parent(), uri, &mut track)?;
                 let mime = if key == "buffers" {
                     "application/octet-stream"
                 } else {

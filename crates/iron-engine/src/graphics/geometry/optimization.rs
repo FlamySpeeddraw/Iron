@@ -61,16 +61,8 @@ impl Geometry {
     }
     fn reorder(&self, input: &[u32]) -> Self {
         let packed: Vec<_> = self.vertices.iter().map(SurfaceVertex::packed).collect();
-        let (count, remap) = meshopt::generate_vertex_remap(&packed, Some(input));
-        let mut indices = meshopt::remap_index_buffer(Some(input), count, &remap);
-        let mut data = meshopt::remap_vertex_buffer(&packed, count, &remap);
-        meshopt::optimize_vertex_cache_in_place(&mut indices, count);
-        let used = meshopt::optimize_vertex_fetch_in_place(&mut indices, &mut data);
-        let vertices = data
-            .into_iter()
-            .take(used)
-            .map(SurfaceVertex::unpack)
-            .collect();
+        let (data, indices) = optimize_packed(&packed, Some(input));
+        let vertices = data.into_iter().map(SurfaceVertex::unpack).collect();
         Self { vertices, indices }
     }
     pub fn simplified(
@@ -117,4 +109,20 @@ impl Geometry {
             124,
         ))
     }
+}
+
+pub(crate) fn optimize_packed<const N: usize>(
+    packed: &[[f32; N]],
+    input: Option<&[u32]>,
+) -> (Vec<[f32; N]>, Vec<u32>)
+where
+    [f32; N]: Default,
+{
+    let (count, remap) = meshopt::generate_vertex_remap(packed, input);
+    let mut indices = meshopt::remap_index_buffer(input, packed.len(), &remap);
+    let mut data = meshopt::remap_vertex_buffer(packed, count, &remap);
+    meshopt::optimize_vertex_cache_in_place(&mut indices, count);
+    let used = meshopt::optimize_vertex_fetch_in_place(&mut indices, &mut data);
+    data.truncate(used);
+    (data, indices)
 }

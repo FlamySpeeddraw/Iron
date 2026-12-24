@@ -2,13 +2,14 @@ use super::{EngineError, EngineResult, err};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::path::{Component, Path};
 
+#[cfg(test)]
 pub(in crate::assets) fn uri(root: Option<&Path>, uri: &str) -> EngineResult<Vec<u8>> {
-    read_uri(root, uri, None)
+    read_uri(root, uri, |_, _| {})
 }
-pub(super) fn read_uri(
+pub(in crate::assets) fn read_uri(
     root: Option<&Path>,
     uri: &str,
-    files: Option<&mut std::collections::BTreeSet<std::path::PathBuf>>,
+    track: impl FnOnce(std::path::PathBuf, &[u8]),
 ) -> EngineResult<Vec<u8>> {
     if let Some(data) = uri.strip_prefix("data:") {
         let (kind, payload) = data
@@ -48,9 +49,7 @@ pub(super) fn read_uri(
         return Err(err("Resource outside model directory"));
     }
     let bytes = std::fs::read(&file).map_err(err)?;
-    if let Some(files) = files {
-        files.insert(file);
-    }
+    track(file, &bytes);
     Ok(bytes)
 }
 
@@ -98,7 +97,9 @@ pub(super) fn read(
             gltf::buffer::Source::Bin => {
                 blob.take().ok_or_else(|| err("Missing GLB binary chunk"))?
             }
-            gltf::buffer::Source::Uri(s) => read_uri(root, s, Some(files))?,
+            gltf::buffer::Source::Uri(s) => read_uri(root, s, |path, _| {
+                files.insert(path);
+            })?,
         };
         if b.length() == 0 || data.len() < b.length() {
             return Err(EngineError(format!("Truncated glTF buffer {}", b.index())));

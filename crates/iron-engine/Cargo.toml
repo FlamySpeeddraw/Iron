@@ -30,6 +30,11 @@ module_inception = "allow"
 default = ["vulkan"]
 vulkan = ["dep:texpresso", "dep:crc32fast", "dep:serde", "dep:serde_json", "dep:ash", "dep:naga", "dep:glfw", "glfw/vulkan", "dep:image", "dep:tobj", "dep:glslang", "dep:gltf", "dep:base64"]
 
+[[bin]]
+name = "iron-assets"
+path = "src/bin/iron-assets.rs"
+required-features = ["vulkan"]
+
 [[example]]
 name = "sandbox"
 required-features = ["vulkan"]
