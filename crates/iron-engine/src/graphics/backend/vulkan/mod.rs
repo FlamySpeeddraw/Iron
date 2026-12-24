@@ -9,6 +9,7 @@ mod upload;
 
 mod debug;
 mod device;
+mod diagnostics;
 mod error;
 mod graph_targets;
 mod inspector;
@@ -101,7 +102,7 @@ pub struct VulkanBackend {
     metrics: metrics::Metrics,
     vsync: bool,
     rebuild: bool,
-    failed: bool,
+    failure: Option<String>,
     #[cfg(windows)]
     capture: Option<renderdoc::RenderDoc>,
     asynchronous_uploads: bool,
@@ -195,13 +196,13 @@ impl VulkanBackend {
             metrics: metrics::Metrics::default(),
             vsync,
             rebuild: false,
-            failed: false,
+            failure: None,
             asynchronous_uploads: false,
             clear_color: [0., 0., 0., 1.],
         })
     }
     pub fn upload_complete(&self) -> BackendResult<bool> {
-        if self.failed {
+        if self.failure.is_some() {
             return Err(BackendError("Backend requires recreation".into()));
         }
         if !self.metrics.transfer_pending {
@@ -291,7 +292,7 @@ impl VulkanBackend {
         !self.window.should_close()
     }
     fn active(&self) -> BackendResult<&Program> {
-        if self.failed {
+        if self.failure.is_some() {
             return Err(BackendError(
                 "Vulkan submission failed, recreate backend".into(),
             ));
@@ -477,6 +478,11 @@ impl VulkanBackend {
     }
 }
 impl GraphicsBackend for VulkanBackend {
+    fn diagnostics(&self, frame_budget: Option<std::time::Duration>) -> super::RuntimeDiagnostics {
+        let mut report = super::RuntimeDiagnostics::collect(self, frame_budget);
+        self.add_diagnostics(&mut report);
+        report
+    }
     #[cfg(windows)]
     fn gpu_capture_status(&self) -> Option<super::GpuCaptureStatus> {
         self.capture.as_ref().map(renderdoc::RenderDoc::status)
@@ -694,7 +700,7 @@ impl GraphicsResourceBackend for VulkanBackend {
         let target = storage.buffer;
         self.wait_for_submission()?;
         let result = self.commands.upload(target, data);
-        self.failed = result.is_err();
+        self.failure = result.as_ref().err().map(ToString::to_string);
         if result.is_ok() {
             self.metrics.transfer_pending = true;
         }
@@ -718,7 +724,7 @@ impl GraphicsResourceBackend for VulkanBackend {
         })
     }
     fn release(&mut self) -> BackendResult<()> {
-        if !self.failed {
+        if self.failure.is_none() {
             self.wait_for_submission()?;
         }
         unsafe { self.device.raw.device_wait_idle() }?;
@@ -927,7 +933,7 @@ impl RendererBackend for VulkanBackend {
         }
         self.prepare_performance_overlay()?;
         let result = self.frame(true);
-        self.failed = result.is_err();
+        self.failure = result.as_ref().err().map(ToString::to_string);
         if !result? {
             return Ok(None);
         }
@@ -950,7 +956,7 @@ impl RendererBackend for VulkanBackend {
         let _scope = self.profiler.scope("backend.submit");
         self.prepare_performance_overlay()?;
         let result = self.frame(false);
-        self.failed = result.is_err();
+        self.failure = result.as_ref().err().map(ToString::to_string);
         result
     }
 }
@@ -976,7 +982,7 @@ impl VulkanBackend {
         additional: &[super::ComputeStage<'_>],
         tessellated: bool,
     ) -> BackendResult<()> {
-        if self.failed {
+        if self.failure.is_some() {
             return Err(BackendError("Backend requires recreation".into()));
         }
         if plan.compute_passes() > plan.scene_index() && additional.is_empty() {

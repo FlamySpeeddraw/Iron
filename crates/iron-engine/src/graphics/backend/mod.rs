@@ -1,3 +1,5 @@
+mod diagnostics;
+pub use diagnostics::{Diagnostic, DiagnosticArea, DiagnosticLevel, RuntimeDiagnostics};
 mod capture;
 pub use capture::GpuCaptureStatus;
 mod markers;

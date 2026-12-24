@@ -27,7 +27,7 @@ impl Pending {
 
 impl UploadBackend for VulkanBackend {
     fn begin_upload(&mut self, data: UploadData<'_>) -> BackendResult<()> {
-        if self.upload.is_some() || self.failed {
+        if self.upload.is_some() || self.failure.is_some() {
             return Err(BackendError("Upload queue unavailable".into()));
         }
         let commands = Commands::new(self.device.clone())?;

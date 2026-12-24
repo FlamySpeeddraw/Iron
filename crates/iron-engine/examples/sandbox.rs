@@ -182,16 +182,20 @@ const MODES: [Key; 12] = [
     Key::F11,
     Key::F12,
 ];
-const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | F7 Particules GPU | F8 Animation squelettique | F9 Geometrie procedurale | F10 Terrain | F11 Tessellation | F12 Optimisation | Pause Capture GPU | Insert Performances | Home Page suivante | Tab Export graphe, ressources et shaders | Echap Quitter";
+const MENU: &str = "F1 Index spatial + occlusion | F2 Vague GPU | F3 LOD | F4 Vague CPU | F5 Vague CPU parallele | F6 Ombres en cascade | F7 Particules GPU | F8 Animation squelettique | F9 Geometrie procedurale | F10 Terrain | F11 Tessellation | F12 Optimisation | Pause Capture GPU | Insert Performances | Home Page suivante | Tab Export graphe, ressources, shaders et diagnostics | Echap Quitter";
 
 fn export_graph(
     gpu: &VulkanBackend,
     stem: &str,
 ) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
-    let plan = gpu.frame_plan().ok_or("No active frame plan")?;
-    let view = plan.visualization()?;
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/iron-graph");
     std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        dir.join(format!("{stem}.diagnostics.txt")),
+        gpu.diagnostics(None).to_string(),
+    )?;
+    let plan = gpu.frame_plan().ok_or("No active frame plan")?;
+    let view = plan.visualization()?;
     std::fs::write(
         dir.join(format!("{stem}.shaders.txt")),
         gpu.inspect_shaders().to_string(),
@@ -270,6 +274,19 @@ fn running(gpu: &mut VulkanBackend) -> bool {
 
 fn main() -> EngineResult<()> {
     let mut gpu = VulkanBackend::new(1280, 720, "Iron | Sandbox", false)?;
+    run_sandbox(&mut gpu).inspect_err(|error| {
+        use engine::backend::{DiagnosticArea, DiagnosticLevel};
+        let mut report = gpu.diagnostics(None);
+        report.record(
+            DiagnosticArea::Application,
+            DiagnosticLevel::Error,
+            error.to_string(),
+        );
+        eprintln!("{report}");
+    })
+}
+
+fn run_sandbox(gpu: &mut VulkanBackend) -> EngineResult<()> {
     if let Some(status) = gpu.gpu_capture_status() {
         println!(
             "{} attached, {} captures recorded, debug markers: {}",
@@ -283,16 +300,16 @@ fn main() -> EngineResult<()> {
         println!("{MENU}");
         gpu.set_vsync(false);
         match mode {
-            Key::F12 => optimization::run(&mut gpu, false)?,
-            Key::F11 => tessellation::run(&mut gpu, false)?,
-            Key::F10 => terrain::run(&mut gpu, false)?,
-            Key::F9 => geometry::run(&mut gpu, false)?,
-            Key::F8 => skeleton::run(&mut gpu, false)?,
-            Key::F7 => particles::run(&mut gpu)?,
-            Key::F6 => shadows::run(&mut gpu, false)?,
-            Key::F1 => occlusion::run(&mut gpu, false)?,
-            Key::F3 => lod::run(&mut gpu, false)?,
-            _ => wave(&mut gpu, mode, false)?,
+            Key::F12 => optimization::run(gpu, false)?,
+            Key::F11 => tessellation::run(gpu, false)?,
+            Key::F10 => terrain::run(gpu, false)?,
+            Key::F9 => geometry::run(gpu, false)?,
+            Key::F8 => skeleton::run(gpu, false)?,
+            Key::F7 => particles::run(gpu)?,
+            Key::F6 => shadows::run(gpu, false)?,
+            Key::F1 => occlusion::run(gpu, false)?,
+            Key::F3 => lod::run(gpu, false)?,
+            _ => wave(gpu, mode, false)?,
         }
         let Some(next) = MODES.into_iter().find(|&k| gpu.input().is_key_pressed(k)) else {
             break;
@@ -548,11 +565,33 @@ mod tests {
     #[test]
     fn vulkan_scenes() -> EngineResult<()> {
         let mut gpu = VulkanBackend::with_validation(1280, 720, "Iron | Tests", false, true)?;
+        use engine::backend::{DiagnosticArea, DiagnosticLevel};
         use engine::backend::{UploadBackend, UploadData};
+        let startup = gpu.diagnostics(None);
+        assert!(!startup.has_errors());
+        assert!(
+            startup
+                .entries
+                .iter()
+                .any(|e| e.area == DiagnosticArea::Configuration
+                    && e.message.contains(gpu.device_name()))
+        );
         let initial = gpu.device().resource_statistics();
         let id = gpu.create_storage_buffer(64)?;
         let image = gpu.create_texture_rgba8([8, 8])?;
         gpu.begin_upload(UploadData::Storage(&[0; 32]))?;
+        gpu.set_resource_budget(Some(engine::ResourceBudget::new(1)));
+        let report = gpu.diagnostics(None);
+        gpu.set_resource_budget(None);
+        assert!(report.entries.iter().any(|e|e.area==DiagnosticArea::Resources && e.level==DiagnosticLevel::Warning));
+        assert!(
+            report
+                .entries
+                .iter()
+                .any(|e| e.area == DiagnosticArea::Synchronization
+                    && e.message.contains("upload outstanding=true"))
+        );
+        assert!(!report.has_errors());
         check_inventory(&gpu);
         let inventory = gpu.device().inspect_resources();
         assert!(inventory.entries.iter().any(
@@ -606,6 +645,14 @@ mod tests {
         let (successes, failures) = (before.reload.successes, before.reload.failures);
         assert!(gpu.replace_shader(ShaderSlot::Compute, "invalid").is_err());
         assert_eq!(compute(gpu), original);
+        use engine::backend::{DiagnosticArea, DiagnosticLevel};
+        let shader_warning = |gpu: &VulkanBackend| {
+            gpu.diagnostics(None)
+                .entries
+                .iter()
+                .any(|e| e.area == DiagnosticArea::Shaders && e.level == DiagnosticLevel::Warning)
+        };
+        assert!(shader_warning(gpu));
         let failed = gpu.inspect_shaders();
         assert_eq!(failed.reload.failures, failures + 1);
         assert!(failed.last_compile_error.is_some());
@@ -615,6 +662,7 @@ mod tests {
             "@compute @workgroup_size(2) fn main() {}",
         )?;
         assert_eq!(compute(gpu).1, Some([2, 1, 1]));
+        assert!(!shader_warning(gpu));
         let loaded = gpu.inspect_shaders();
         assert_eq!(loaded.reload.successes, successes + 1);
         assert!(loaded.reload.last_error.is_none());

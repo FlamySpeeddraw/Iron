@@ -67,7 +67,7 @@ impl VulkanBackend {
         crate::GraphicsDevice { renderer: self }
     }
     pub fn wait_for_submission(&mut self) -> BackendResult<()> {
-        if self.failed {
+        if self.failure.is_some() {
             return Err(super::BackendError(
                 "Cannot wait for a failed submission".into(),
             ));

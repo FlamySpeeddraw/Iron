@@ -3,7 +3,7 @@ use crate::ShaderStorageBufferId;
 
 impl VulkanBackend {
     pub(super) fn allocate_storage(&mut self, size: usize) -> BackendResult<ShaderStorageBufferId> {
-        if self.failed {
+        if self.failure.is_some() {
             return Err(BackendError("Backend requires recreation".into()));
         }
         if let Some(budget) = self.budget

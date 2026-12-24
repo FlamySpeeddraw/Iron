@@ -614,6 +614,9 @@ impl FramePlan {
     }
 }
 pub trait GraphicsBackend {
+    fn diagnostics(&self, frame_budget: Option<std::time::Duration>) -> super::RuntimeDiagnostics {
+        super::RuntimeDiagnostics::collect(self, frame_budget)
+    }
     fn gpu_capture_status(&self) -> Option<super::GpuCaptureStatus> {
         None
     }

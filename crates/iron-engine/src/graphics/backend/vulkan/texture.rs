@@ -148,7 +148,7 @@ impl VulkanBackend {
         size: [u32; 2],
         source: Option<&SampledTexture>,
     ) -> BackendResult<TextureId> {
-        if self.failed {
+        if self.failure.is_some() {
             return Err(BackendError("Backend requires recreation".into()));
         }
         if size
@@ -252,7 +252,7 @@ impl VulkanBackend {
             )
             .and_then(|()| self.commands.wait());
         if let Err(error) = result {
-            self.failed = true;
+            self.failure = Some(error.to_string());
             unsafe {
                 let _ = self.device.raw.device_wait_idle();
             }
