@@ -1,4 +1,6 @@
 mod dot;
+mod inspector;
+pub use inspector::{ResourceInspection, ResourceWarning};
 mod text;
 
 use super::{

@@ -54,8 +54,8 @@ pub use graphics::geometry::{
 pub use graphics::shaders::*;
 pub use graphics::{DebugDraw, DebugLine, ResourceBudget};
 pub use graphics::{
-    GpuSubmissionStatistics, GraphicsDevice, ResourceBarrier, ResourceState, ResourceStatistics,
-    TextureFormat, render_graph::*,
+    DeviceResource, GpuSubmissionStatistics, GraphicsDevice, ResourceBarrier, ResourceInventory,
+    ResourceState, ResourceStatistics, ResourceStatus, TextureFormat, render_graph::*,
 };
 pub use iron_math as math;
 pub use iron_math::{Aabb, BoundingSphere, Frustum, Intersection, Plane};

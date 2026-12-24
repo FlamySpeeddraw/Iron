@@ -8,7 +8,7 @@ enum Storage {
     External(super::RenderResourceId),
 }
 
-fn state(kind: RenderResourceKind, pass: RenderPassKind, write: bool) -> ResourceState {
+pub(super) fn state(kind: RenderResourceKind, pass: RenderPassKind, write: bool) -> ResourceState {
     use ResourceState::*;
     if pass.is_transfer() {
         return match (kind.is_buffer(), write) {

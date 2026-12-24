@@ -9,6 +9,9 @@ pub struct GraphicsDevice<'a> {
 }
 
 impl<'a> GraphicsDevice<'a> {
+    pub fn inspect_resources(self) -> crate::ResourceInventory {
+        self.renderer.inspect_resources()
+    }
     pub fn resource_statistics(self) -> ResourceStatistics {
         self.renderer.resource_statistics()
     }
@@ -39,6 +42,7 @@ impl<'a> GraphicsDevice<'a> {
 }
 
 pub(crate) trait DeviceMetrics {
+    fn inspect_resources(&self) -> crate::ResourceInventory;
     fn resource_statistics(&self) -> ResourceStatistics;
     fn submission_statistics(&self) -> GpuSubmissionStatistics;
     fn profiling_enabled(&self) -> bool;

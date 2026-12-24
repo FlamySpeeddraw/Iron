@@ -176,6 +176,9 @@ impl VulkanBackend {
     }
 }
 impl DeviceMetrics for VulkanBackend {
+    fn inspect_resources(&self) -> crate::ResourceInventory {
+        self.inventory(self.resource_statistics())
+    }
     fn resource_statistics(&self) -> ResourceStatistics {
         let mut live = self.textures.len() + self.buffers.len();
         let mut bytes = self.textures.values().map(|t| t.bytes()).sum::<u64>()

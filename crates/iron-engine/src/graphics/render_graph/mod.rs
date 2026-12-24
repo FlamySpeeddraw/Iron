@@ -1,5 +1,5 @@
 mod visualization;
-pub use visualization::RenderGraphView;
+pub use visualization::{RenderGraphView, ResourceInspection, ResourceWarning};
 mod compiled_render_graph;
 mod render_access_mode;
 mod render_dependency_graph;

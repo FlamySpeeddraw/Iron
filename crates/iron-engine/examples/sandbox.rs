@@ -188,13 +188,49 @@ fn export_graph(
     gpu: &VulkanBackend,
     stem: &str,
 ) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
-    let view = gpu
-        .frame_plan()
-        .ok_or("No active frame plan")?
-        .visualization()?;
+    let plan = gpu.frame_plan().ok_or("No active frame plan")?;
+    let view = plan.visualization()?;
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/iron-graph");
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join(format!("{stem}.dot")), view.to_dot())?;
+    let mut report = gpu.device().inspect_resources().to_string();
+    use std::fmt::Write;
+    writeln!(
+        report,
+        "\nLogical resource estimates per frame (depth included, before aliasing)"
+    )?;
+    for item in view.inspect_resources(gpu.extent()) {
+        write!(
+            report,
+            "{} {:?} | ",
+            item.resource.name(),
+            item.resource.descriptor()
+        )?;
+        if let Some(size) = item.estimated_bytes {
+            write!(report, "{size} B")?;
+        } else {
+            write!(report, "unmeasured")?;
+        }
+        if let Some(slot) = item.allocation {
+            write!(report, " | A{slot}")?;
+        }
+        if let Some(slot) = item.target {
+            write!(report, " | T{slot}")?;
+        }
+        write!(report, " | reads={} writes={}", item.reads, item.writes)?;
+        if let Some(state) = item.last_state {
+            write!(report, " | last={state:?}")?;
+        }
+        writeln!(report)?;
+        for &(index, mode) in item.accesses {
+            let name = plan.pass_name(index).ok_or("Missing pass in active plan")?;
+            writeln!(report, "  P{index} {name} {mode:?}")?;
+        }
+        if let Some(warning) = item.warning {
+            writeln!(report, "  Warning: {warning:?}")?;
+        }
+    }
+    std::fs::write(dir.join(format!("{stem}.resources.txt")), report)?;
     let path = dir.join(format!("{stem}.txt"));
     std::fs::write(&path, view.to_string())?;
     Ok(path)
@@ -448,9 +484,62 @@ fn wave(gpu: &mut VulkanBackend, mode: Key, verify: bool) -> EngineResult<()> {
 mod tests {
     use super::*;
 
+    pub(super) fn check_inventory(gpu: &VulkanBackend) {
+        let inventory = gpu.device().inspect_resources();
+        let stats = inventory.statistics;
+        assert_eq!(
+            inventory.entries.len(),
+            stats.live_resources + stats.deferred_resources
+        );
+        assert_eq!(
+            inventory
+                .entries
+                .iter()
+                .filter(|e| e.status == engine::ResourceStatus::Deferred)
+                .count(),
+            stats.deferred_resources
+        );
+        assert_eq!(
+            inventory
+                .entries
+                .iter()
+                .filter_map(|e| e.estimated_bytes)
+                .sum::<u64>(),
+            stats.estimated_gpu_bytes
+        );
+        assert_eq!(
+            inventory
+                .entries
+                .iter()
+                .filter(
+                    |e| e.status != engine::ResourceStatus::Deferred && e.estimated_bytes.is_none()
+                )
+                .count(),
+            stats.unmeasured_resources
+        );
+    }
+
     #[test]
     fn vulkan_scenes() -> EngineResult<()> {
         let mut gpu = VulkanBackend::with_validation(1280, 720, "Iron | Tests", false, true)?;
+        use engine::backend::{UploadBackend, UploadData};
+        let initial = gpu.device().resource_statistics();
+        let id = gpu.create_storage_buffer(64)?;
+        let image = gpu.create_texture_rgba8([8, 8])?;
+        gpu.begin_upload(UploadData::Storage(&[0; 32]))?;
+        check_inventory(&gpu);
+        let inventory = gpu.device().inspect_resources();
+        assert!(inventory.entries.iter().any(
+            |e| e.status == engine::ResourceStatus::Uploading && e.estimated_bytes == Some(32)
+        ));
+        assert_eq!(
+            inventory.statistics.estimated_gpu_bytes,
+            initial.estimated_gpu_bytes + 64 + 256 + 32
+        );
+        gpu.cancel_upload()?;
+        gpu.destroy_texture(image)?;
+        gpu.destroy_storage_buffer(id)?;
+        assert_eq!(gpu.device().resource_statistics(), initial);
         skeleton::run(&mut gpu, true)?;
         skeleton::check_weights(&mut gpu)?;
         skeleton::check_morphs(&mut gpu)?;
@@ -2025,6 +2114,8 @@ mod shadows {
         config: CascadeConfig,
     ) -> EngineResult<()> {
         gpu.wait_for_submission()?;
+        #[cfg(test)]
+        super::tests::check_inventory(gpu);
         super::export_graph(gpu, "f6").expect("F6 render graph");
         let mut data = vec![0; gpu.statistics().buffer_bytes];
         gpu.read_storage(&mut data)?;

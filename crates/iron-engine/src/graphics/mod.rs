@@ -24,8 +24,11 @@ pub use texture_format::TextureFormat;
 #[path = "synchronization/barrier.rs"]
 mod barrier;
 pub use barrier::{ResourceBarrier, ResourceState};
+#[path = "resources/inspector.rs"]
+mod inspector;
 #[path = "resources/resource_budget.rs"]
 mod resource_budget;
+pub use inspector::{DeviceResource, ResourceInventory, ResourceStatus};
 #[path = "resources/resource_statistics.rs"]
 mod resource_statistics;
 pub use resource_budget::ResourceBudget;

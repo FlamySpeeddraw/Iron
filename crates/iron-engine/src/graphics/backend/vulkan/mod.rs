@@ -11,6 +11,7 @@ mod debug;
 mod device;
 mod error;
 mod graph_targets;
+mod inspector;
 mod metrics;
 mod occlusion;
 mod pipeline;

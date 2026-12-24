@@ -6,14 +6,14 @@ use crate::{
     backend::{UploadBackend, UploadData, UploadedResource},
 };
 
-enum Target {
+pub(super) enum Target {
     Texture(TextureId, Texture, Storage),
     Storage(ShaderStorageBufferId, Storage),
 }
 
 pub(super) struct Pending {
     commands: Commands,
-    target: Target,
+    pub(super) target: Target,
 }
 
 impl Pending {

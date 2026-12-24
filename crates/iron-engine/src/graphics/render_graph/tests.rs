@@ -197,6 +197,15 @@ fn transient_aliasing() {
     assert_eq!(compiled.allocation_count(), 1);
     assert_eq!(compiled.saved_allocations(), 1);
     let view = compiled.visualization(&graph).unwrap();
+    let mut inspection = view.inspect_resources([640, 480]);
+    let item = inspection.next().unwrap();
+    assert_eq!((item.reads, item.writes, item.warning), (1, 1, None));
+    assert_eq!(item.estimated_bytes, Some(64));
+    assert_eq!(item.last_state, Some(crate::ResourceState::UniformRead));
+    assert_eq!(
+        inspection.next().unwrap().warning,
+        Some(ResourceWarning::UnconsumedWrite)
+    );
     let text = view.to_string();
     assert_eq!(text.matches("A0 shared").count(), 2);
     assert!(text.contains(" W  R  . "));
@@ -418,6 +427,10 @@ fn visualization_escapes_labels_and_preserves_unused_resources() {
     let view = compiled.visualization(&graph).unwrap();
     let text = view.to_string();
     assert!(text.contains("Buffer\"&\\"));
+    assert_eq!(
+        view.inspect_resources([1, 1]).next().unwrap().warning,
+        Some(ResourceWarning::Unused)
+    );
     assert!(text.contains("Unused"));
     assert!(view.to_dot().contains("Buffer\\\"&\\\\"));
 }
