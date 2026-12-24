@@ -53,6 +53,10 @@ fn round_trip_resources_metadata_and_dependencies() {
     ));
     archive.save(&path).unwrap();
     let loaded = AssetArchive::load(&path).unwrap();
+    archive.save_binary(&path).unwrap();
+    let binary = AssetArchive::load_binary(&path).unwrap();
+    assert_eq!(loaded.to_json().unwrap(), binary.to_json().unwrap());
+    assert_eq!(archive.to_binary().unwrap(), binary.to_binary().unwrap());
     std::fs::remove_file(path).unwrap();
     assert_eq!(archive.to_json().unwrap(), loaded.to_json().unwrap());
     assert_eq!(loaded.entries().len(), 4);
@@ -135,9 +139,43 @@ fn animated_model_requires_complete_source() {
         .insert(AssetEntry::new("rig", AssetResource::Model(source)))
         .unwrap();
     let loaded = AssetArchive::from_json(&archive.to_json().unwrap()).unwrap();
+    let loaded = AssetArchive::from_binary(&loaded.to_binary().unwrap()).unwrap();
     let AssetResource::Model(source) = &loaded.get("rig").unwrap().resource else {
         panic!()
     };
     assert_eq!(source.model().animations().len(), 1);
     assert_eq!(source.model().skins()[0].joints[0].0, 2);
+}
+
+#[test]
+fn binary_rejects_corruption_and_invalid_records() {
+    let mut archive = AssetArchive::default();
+    archive.insert(texture("a")).unwrap();
+    let data = archive.to_binary().unwrap();
+    assert_eq!(&data[..8], b"IRONASST");
+    for end in 0..data.len() {
+        assert!(AssetArchive::from_binary(&data[..end]).is_err());
+    }
+    for i in [0, 8, 12, 16, data.len() - 1] {
+        let mut bytes = data.clone();
+        bytes[i] ^= 1;
+        assert!(AssetArchive::from_binary(&bytes).is_err());
+    }
+    for (offset, value) in [
+        (20, 0),
+        (24, u32::MAX),
+        (28, 255),
+        (37, 255),
+        (38, 0),
+        (46, u32::MAX),
+    ] {
+        let mut bytes = data.clone();
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        let crc = crc32fast::hash(&bytes[20..]);
+        bytes[16..20].copy_from_slice(&crc.to_le_bytes());
+        assert!(
+            AssetArchive::from_binary(&bytes).is_err(),
+            "offset {offset}"
+        );
+    }
 }

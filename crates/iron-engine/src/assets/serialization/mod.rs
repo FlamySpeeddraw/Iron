@@ -1,3 +1,4 @@
+mod binary;
 mod resource;
 mod source;
 #[cfg(test)]

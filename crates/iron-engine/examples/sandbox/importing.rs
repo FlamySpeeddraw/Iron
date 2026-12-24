@@ -7,7 +7,7 @@ pub fn check(gpu: &mut VulkanBackend) -> EngineResult<()> {
         "triangle",
         AssetResource::model(include_bytes!("../assets/animated_triangle.gltf").to_vec())?,
     ))?;
-    let restored = AssetArchive::from_json(&archive.to_json()?)?;
+    let restored = AssetArchive::from_binary(&archive.to_binary()?)?;
     let AssetResource::Model(source) = &restored.get("triangle").unwrap().resource else {
         panic!("Expected model")
     };

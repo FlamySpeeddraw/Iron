@@ -8,6 +8,7 @@ name = "engine"
 path = "src/lib.rs"
 
 [dependencies]
+crc32fast = { version = "1", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"], optional = true }
 gltf = { version = "1.4", default-features = false, features = ["utils", "names"], optional = true }
@@ -26,7 +27,7 @@ module_inception = "allow"
 
 [features]
 default = ["vulkan"]
-vulkan = ["dep:serde", "dep:serde_json", "dep:ash", "dep:naga", "dep:glfw", "glfw/vulkan", "dep:image", "dep:tobj", "dep:glslang", "dep:gltf", "dep:base64"]
+vulkan = ["dep:crc32fast", "dep:serde", "dep:serde_json", "dep:ash", "dep:naga", "dep:glfw", "glfw/vulkan", "dep:image", "dep:tobj", "dep:glslang", "dep:gltf", "dep:base64"]
 
 [[example]]
 name = "sandbox"
