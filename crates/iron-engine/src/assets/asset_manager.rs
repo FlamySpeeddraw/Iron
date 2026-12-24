@@ -48,6 +48,45 @@ impl AssetManager {
     ) -> EngineResult<Arc<EnvironmentMap>> {
         load(&mut self.maps, path.as_ref(), |p| EnvironmentMap::load(p))
     }
+    pub fn invalidate_file(&mut self, path: impl AsRef<Path>) -> EngineResult<Vec<PathBuf>> {
+        let path = path.as_ref();
+        let path = match path.canonicalize() {
+            Ok(path) => path,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let name = path.file_name().ok_or_else(|| EngineError(e.to_string()))?;
+                let parent = path
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or(Path::new("."));
+                parent
+                    .canonicalize()
+                    .map_err(|e| EngineError(e.to_string()))?
+                    .join(name)
+            }
+            Err(e) => return Err(EngineError(e.to_string())),
+        };
+        let mut affected = Vec::new();
+        self.imported.retain(|key, weak| {
+            if key != &path
+                && weak
+                    .upgrade()
+                    .is_some_and(|model| model.external_files().contains(&path))
+            {
+                affected.push(key.clone());
+                return false;
+            }
+            true
+        });
+        affected.sort_unstable();
+        let removed = self.imported.remove(&path).is_some()
+            | self.models.remove(&path).is_some()
+            | self.textures.remove(&path).is_some()
+            | self.maps.remove(&path).is_some();
+        if removed || !affected.is_empty() {
+            affected.insert(0, path)
+        }
+        Ok(affected)
+    }
     pub fn prune(&mut self) {
         self.models.retain(|_, a| a.strong_count() > 0);
         self.imported.retain(|_, a| a.strong_count() > 0);

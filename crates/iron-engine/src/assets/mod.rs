@@ -1,6 +1,10 @@
 mod asset_manager;
 mod asset_statistics;
 mod compression;
+mod dependency_graph;
+#[cfg(test)]
+mod dependency_tests;
+pub use dependency_graph::AssetDependencyGraph;
 mod environment;
 mod heightmap;
 mod import;

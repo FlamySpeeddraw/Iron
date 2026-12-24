@@ -1,4 +1,5 @@
 mod binary;
+mod reload;
 mod resource;
 mod source;
 #[cfg(test)]
@@ -8,7 +9,7 @@ use crate::{EngineError, EngineResult};
 pub use resource::{AssetResource, ModelSource};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet},
     path::Path,
 };
 
@@ -50,30 +51,28 @@ struct Document<T> {
 #[derive(Default)]
 pub struct AssetArchive {
     entries: Vec<AssetEntry>,
-    index: HashMap<String, usize>,
+    graph: super::AssetDependencyGraph,
+    invalid: BTreeSet<usize>,
 }
 
 impl AssetArchive {
     pub const VERSION: [u32; 2] = VERSION;
 
     pub fn insert(&mut self, entry: AssetEntry) -> EngineResult<()> {
-        if entry.id.trim().is_empty() || self.index.contains_key(&entry.id) {
-            return Err(error(format!("Empty or duplicate ID {:?}", entry.id)));
-        }
         if entry.metadata.keys().any(|k| k.trim().is_empty()) {
             return Err(error("Empty metadata key"));
         }
-        let mut seen = HashSet::new();
-        for dependency in &entry.dependencies {
-            if !self.index.contains_key(dependency) || !seen.insert(dependency) {
-                return Err(error(format!(
-                    "{} requires a unique, preceding dependency {dependency}",
-                    entry.id
-                )));
-            }
-        }
         entry.resource.validate()?;
-        self.index.insert(entry.id.clone(), self.entries.len());
+        self.graph.insert(&entry.id, &entry.dependencies)?;
+        if !self.invalid.is_empty()
+            && self
+                .graph
+                .dependency_indices(self.entries.len())
+                .iter()
+                .any(|i| self.invalid.contains(i))
+        {
+            self.invalid.insert(self.entries.len());
+        }
         self.entries.push(entry);
         Ok(())
     }
@@ -83,7 +82,7 @@ impl AssetArchive {
     }
 
     pub fn get(&self, id: &str) -> Option<&AssetEntry> {
-        self.index.get(id).map(|&i| &self.entries[i])
+        self.graph.index(id).map(|i| &self.entries[i])
     }
 
     pub fn to_json(&self) -> EngineResult<Vec<u8>> {

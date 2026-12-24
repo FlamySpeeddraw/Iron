@@ -63,10 +63,13 @@ pub(super) fn images(
     doc: &gltf::Document,
     buffers: &[Vec<u8>],
     root: Option<&Path>,
+    files: &mut std::collections::BTreeSet<std::path::PathBuf>,
 ) -> EngineResult<Vec<TextureAsset>> {
     doc.images()
         .map(|image| match image.source() {
-            gltf::image::Source::Uri { uri, .. } => TextureAsset::decode(&data::uri(root, uri)?),
+            gltf::image::Source::Uri { uri, .. } => {
+                TextureAsset::decode(&data::read_uri(root, uri, Some(files))?)
+            }
             gltf::image::Source::View { view, .. } => TextureAsset::decode(
                 &buffers[view.buffer().index()][view.offset()..view.offset() + view.length()],
             ),

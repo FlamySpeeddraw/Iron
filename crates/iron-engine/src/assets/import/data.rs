@@ -3,6 +3,13 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use std::path::{Component, Path};
 
 pub(in crate::assets) fn uri(root: Option<&Path>, uri: &str) -> EngineResult<Vec<u8>> {
+    read_uri(root, uri, None)
+}
+pub(super) fn read_uri(
+    root: Option<&Path>,
+    uri: &str,
+    files: Option<&mut std::collections::BTreeSet<std::path::PathBuf>>,
+) -> EngineResult<Vec<u8>> {
     if let Some(data) = uri.strip_prefix("data:") {
         let (kind, payload) = data
             .split_once(',')
@@ -40,12 +47,17 @@ pub(in crate::assets) fn uri(root: Option<&Path>, uri: &str) -> EngineResult<Vec
     if !file.starts_with(root) {
         return Err(err("Resource outside model directory"));
     }
-    std::fs::read(file).map_err(err)
+    let bytes = std::fs::read(&file).map_err(err)?;
+    if let Some(files) = files {
+        files.insert(file);
+    }
+    Ok(bytes)
 }
 
 pub(super) fn read(
     bytes: &[u8],
     root: Option<&Path>,
+    files: &mut std::collections::BTreeSet<std::path::PathBuf>,
 ) -> EngineResult<(gltf::Document, Vec<Vec<u8>>)> {
     let parsed = gltf::Gltf::from_slice_without_validation(bytes).map_err(err)?;
     let json = parsed.document.into_json();
@@ -86,7 +98,7 @@ pub(super) fn read(
             gltf::buffer::Source::Bin => {
                 blob.take().ok_or_else(|| err("Missing GLB binary chunk"))?
             }
-            gltf::buffer::Source::Uri(s) => uri(root, s)?,
+            gltf::buffer::Source::Uri(s) => read_uri(root, s, Some(files))?,
         };
         if b.length() == 0 || data.len() < b.length() {
             return Err(EngineError(format!("Truncated glTF buffer {}", b.index())));

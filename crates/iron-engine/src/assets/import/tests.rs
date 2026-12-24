@@ -97,11 +97,36 @@ fn external_resources_and_weak_cache() {
     assert!(Arc::ptr_eq(&texture, &assets.load_texture(&png).unwrap()));
     assert_eq!(texture.pixels(), model.images()[0].pixels());
     assert_eq!(assets.statistics().total_assets(), 2);
-    drop((model, texture));
+    assert_eq!(model.external_files().len(), 2);
+    let png_path = png.canonicalize().unwrap();
+    let model_path = file.canonicalize().unwrap();
+    image::save_buffer(&png, &[42, 55, 80, 255], 1, 1, image::ColorType::Rgba8).unwrap();
+    assert_eq!(
+        assets.invalidate_file(&png).unwrap(),
+        [png_path, model_path.clone()]
+    );
+    let updated = assets.load_model(&file).unwrap();
+    let replacement = assets.load_texture(&png).unwrap();
+    assert!(!Arc::ptr_eq(&model, &updated));
+    assert!(!Arc::ptr_eq(&replacement, &texture));
+    assert_eq!(updated.images()[0].pixels(), [42, 55, 80, 255]);
+    assert_eq!(texture.pixels(), model.images()[0].pixels());
+    let canonical = bin.canonicalize().unwrap();
+    fs::remove_file(&bin).unwrap();
+    assert_eq!(
+        assets.invalidate_file(&bin).unwrap(),
+        [canonical, model_path]
+    );
+    assert!(assets.load_model(&file).is_err());
+    assert!(Arc::ptr_eq(
+        &replacement,
+        &assets.load_texture(&png).unwrap()
+    ));
+    drop((model, texture, updated, replacement));
     assets.prune();
     assert!(assets.statistics().is_empty());
     assert!(data::uri(Some(&dir), "%2E%2E/file.bin").is_err());
-    for path in [file, bin, png] {
+    for path in [file, png] {
         fs::remove_file(path).unwrap();
     }
     fs::remove_dir(dir).unwrap();

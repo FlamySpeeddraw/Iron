@@ -9,6 +9,7 @@ use crate::{
 use std::path::Path;
 
 pub struct ImportedModel {
+    files: std::collections::BTreeSet<std::path::PathBuf>,
     skeleton: Skeleton,
     skins: Vec<ImportedSkin>,
     primitives: Vec<ImportedPrimitive>,
@@ -33,7 +34,8 @@ impl ImportedModel {
         Self::read(bytes, None)
     }
     fn read(bytes: &[u8], root: Option<&Path>) -> EngineResult<Self> {
-        let (doc, buffers) = data::read(bytes, root)?;
+        let mut files = Default::default();
+        let (doc, buffers) = data::read(bytes, root, &mut files)?;
         let skeleton = rig::skeleton(&doc)?;
         let skins = doc
             .skins()
@@ -43,7 +45,7 @@ impl ImportedModel {
             .materials()
             .map(ImportedMaterial::read)
             .collect::<EngineResult<Vec<_>>>()?;
-        let images = texture::images(&doc, &buffers, root)?;
+        let images = texture::images(&doc, &buffers, root, &mut files)?;
         let textures = texture::textures(&doc);
         let animations = doc
             .animations()
@@ -74,6 +76,7 @@ impl ImportedModel {
             return Err(err("Empty model"));
         }
         Ok(Self {
+            files,
             skeleton,
             skins,
             primitives,
@@ -82,6 +85,9 @@ impl ImportedModel {
             textures,
             animations,
         })
+    }
+    pub fn external_files(&self) -> &std::collections::BTreeSet<std::path::PathBuf> {
+        &self.files
     }
     pub fn skeleton(&self) -> &Skeleton {
         &self.skeleton
