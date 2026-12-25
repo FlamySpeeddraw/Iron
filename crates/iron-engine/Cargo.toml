@@ -53,3 +53,7 @@ required-features = ["vulkan"]
 
 [build-dependencies]
 glslang = { version = "0.9.1", optional = true }
+
+[[example]]
+name = "performance"
+required-features = ["vulkan"]
