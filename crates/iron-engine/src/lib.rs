@@ -35,17 +35,19 @@ pub use assets::*;
 #[cfg(feature = "vulkan")]
 pub use scene::{
     AnimatedInstances, CASCADE_COUNT, CameraComponent, CascadeConfig, ComponentScene, Decal,
-    DecalShape, DrawMode, Entity, EntityId, FogShape, FogVolume, Instance, LightComponent,
-    LodChain, LodLevel, LodMetric, MAX_DECALS, MAX_FOG_VOLUMES, MAX_PARTICLE_EMITTERS,
-    MAX_PARTICLES, Material, Mesh, ModelComponent, MorphDelta, MorphTarget, ParticleEmitter,
-    SHADOW_RESOLUTION, Scene, ScenePreparationStats, SceneRenderer, SceneThreading,
-    SceneThreadingConfig, ShadowCascade, SkeletonInstance, SpatialIndex, SpatialObject,
-    SpatialPartition, SpatialStats, Terrain, TransformComponent, Vertex, VertexWeights,
-    shadow_cascades,
+    DecalShape, DrawMode, Entity, EntityId, FogShape, FogVolume, GraphicsQuality, Instance,
+    LightComponent, LodChain, LodLevel, LodMetric, MAX_DECALS, MAX_FOG_VOLUMES,
+    MAX_PARTICLE_EMITTERS, MAX_PARTICLES, Material, Mesh, ModelComponent, MorphDelta, MorphTarget,
+    ParticleEmitter, QualityFallback, QualitySelection, SHADOW_RESOLUTION, Scene,
+    ScenePreparationStats, SceneRenderer, SceneThreading, SceneThreadingConfig, ShadowCascade,
+    SkeletonInstance, SpatialIndex, SpatialObject, SpatialPartition, SpatialStats, Terrain,
+    TransformComponent, Vertex, VertexWeights, shadow_cascades,
 };
 
 pub use backend::BackendError as EngineError;
-pub use backend::{DebugLabel, SampledFormat, SampledTexture};
+pub use backend::{
+    DebugLabel, GraphicsCapabilities, SampledFormat, SampledTexture, SceneTargetSupport,
+};
 pub use graphics::backend;
 pub use graphics::geometry::{
     CompressedGeometry, Geometry, HeightMap, MeshBuilder, MeshStatistics, Meshlet, Meshlets,

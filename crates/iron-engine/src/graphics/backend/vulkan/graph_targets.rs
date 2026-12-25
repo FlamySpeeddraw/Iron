@@ -62,65 +62,13 @@ fn allocate(
     history: bool,
     alpha: bool,
 ) -> BackendResult<Attachment> {
-    use vk::{FormatFeatureFlags as F, ImageUsageFlags as U};
-    let (width, height) = target
-        .size
-        .resolve(screen.width, screen.height)
-        .ok_or_else(|| BackendError("Invalid graph image size".into()))?;
-    let size = vk::Extent2D { width, height };
-    let format = format(target.format)?;
-    let mut features = F::SAMPLED_IMAGE;
-    let mut usage = U::SAMPLED;
-    if alpha {
-        features |= F::COLOR_ATTACHMENT_BLEND;
-    }
-    if target.writer.is_graphics() {
-        usage |= U::COLOR_ATTACHMENT;
-        features |= F::COLOR_ATTACHMENT;
-    } else {
-        usage |= U::TRANSFER_DST;
-        features |= F::TRANSFER_DST;
-        if target.writer.is_compute() {
-            usage |= U::STORAGE;
-            features |= F::STORAGE_IMAGE;
-        } else {
-            features |= F::BLIT_DST;
-        }
-    }
-    if history {
-        usage = U::TRANSFER_DST | U::SAMPLED;
-        features = F::TRANSFER_DST | F::SAMPLED_IMAGE;
-    } else if target.transfer_source {
-        usage |= U::TRANSFER_SRC;
-        features |= F::BLIT_SRC | F::TRANSFER_SRC;
-    }
-    let instance = &device.surface.instance;
-    let props = unsafe { instance.get_physical_device_format_properties(device.physical, format) };
-    if !props.optimal_tiling_features.contains(features) {
-        return Err(BackendError(format!(
-            "Unsupported graph image {format:?} for {usage:?}"
-        )));
-    }
-    let limits = unsafe {
-        instance.get_physical_device_image_format_properties(
-            device.physical,
-            format,
-            vk::ImageType::TYPE_2D,
-            vk::ImageTiling::OPTIMAL,
-            usage,
-            vk::ImageCreateFlags::empty(),
-        )?
-    };
-    if width > limits.max_extent.width
-        || height > limits.max_extent.height
-        || (target.writer.is_graphics()
-            && (width > device.limits.max_framebuffer_width
-                || height > device.limits.max_framebuffer_height
-                || width > device.limits.max_viewport_dimensions[0]
-                || height > device.limits.max_viewport_dimensions[1]))
-    {
-        return Err(BackendError("Graph target exceeds device limits".into()));
-    }
+    let (size, format, usage) =
+        image_spec(&device, target, screen, history, alpha)?.ok_or_else(|| {
+            BackendError(format!(
+                "Unsupported graph image {:?} for {:?} at {}x{} (history={history}, alpha={alpha})",
+                target.format, target.writer, screen.width, screen.height
+            ))
+        })?;
     Attachment::new(device, size, format, usage, vk::ImageAspectFlags::COLOR)
 }
 
@@ -225,4 +173,103 @@ impl GraphTargets {
             depth,
         })
     }
+}
+
+fn image_spec(
+    device: &Device,
+    target: &FrameTarget,
+    screen: vk::Extent2D,
+    history: bool,
+    alpha: bool,
+) -> BackendResult<Option<(vk::Extent2D, vk::Format, vk::ImageUsageFlags)>> {
+    use vk::{FormatFeatureFlags as F, ImageUsageFlags as U};
+    let (width, height) = target
+        .size
+        .resolve(screen.width, screen.height)
+        .ok_or_else(|| BackendError("Invalid graph image size".into()))?;
+    let size = vk::Extent2D { width, height };
+    let format = format(target.format)?;
+    let mut features = F::SAMPLED_IMAGE;
+    let mut usage = U::SAMPLED;
+    if alpha {
+        features |= F::COLOR_ATTACHMENT_BLEND;
+    }
+    if target.writer.is_graphics() {
+        usage |= U::COLOR_ATTACHMENT;
+        features |= F::COLOR_ATTACHMENT;
+    } else {
+        usage |= U::TRANSFER_DST;
+        features |= F::TRANSFER_DST;
+        if target.writer.is_compute() {
+            usage |= U::STORAGE;
+            features |= F::STORAGE_IMAGE;
+        } else {
+            features |= F::BLIT_DST;
+        }
+    }
+    if history {
+        usage = U::TRANSFER_DST | U::SAMPLED;
+        features = F::TRANSFER_DST | F::SAMPLED_IMAGE;
+    } else if target.transfer_source {
+        usage |= U::TRANSFER_SRC;
+        features |= F::BLIT_SRC | F::TRANSFER_SRC;
+    }
+    let instance = &device.surface.instance;
+    let props = unsafe { instance.get_physical_device_format_properties(device.physical, format) };
+    if !props.optimal_tiling_features.contains(features) {
+        return Ok(None);
+    }
+    let limits = match unsafe {
+        instance.get_physical_device_image_format_properties(
+            device.physical,
+            format,
+            vk::ImageType::TYPE_2D,
+            vk::ImageTiling::OPTIMAL,
+            usage,
+            vk::ImageCreateFlags::empty(),
+        )
+    } {
+        Ok(limits) => limits,
+        Err(vk::Result::ERROR_FORMAT_NOT_SUPPORTED) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    if width > limits.max_extent.width
+        || height > limits.max_extent.height
+        || (target.writer.is_graphics()
+            && (width > device.limits.max_framebuffer_width
+                || height > device.limits.max_framebuffer_height
+                || width > device.limits.max_viewport_dimensions[0]
+                || height > device.limits.max_viewport_dimensions[1]))
+    {
+        return Ok(None);
+    }
+    Ok(Some((size, format, usage)))
+}
+
+pub(super) fn target_support(
+    device: &Device,
+    screen: vk::Extent2D,
+) -> BackendResult<crate::SceneTargetSupport> {
+    let hdr = FrameTarget {
+        format: TextureFormat::Rgba16F,
+        size: crate::RenderResourceSize::FullResolution,
+        writer: crate::RenderPassKind::Graphics,
+        transfer_source: false,
+    };
+    let geometry = FrameTarget {
+        format: TextureFormat::Rgba32F,
+        ..hdr
+    };
+    let temporal = FrameTarget {
+        transfer_source: true,
+        ..hdr
+    };
+    let supports = |target: &FrameTarget, history| {
+        image_spec(device, target, screen, history, false).map(|spec| spec.is_some())
+    };
+    Ok(crate::SceneTargetSupport {
+        hdr: supports(&hdr, false)?,
+        geometry: supports(&geometry, false)?,
+        history: supports(&temporal, false)? && supports(&temporal, true)?,
+    })
 }

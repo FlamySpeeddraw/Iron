@@ -1387,13 +1387,18 @@ mod shadows {
             box_mesh([1.48, 0.27, 1.48])?,
         ];
         let mut scene = courtyard()?;
-        let mut renderer = SceneRenderer::deferred_global_illumination(
+        use engine::GraphicsQuality;
+        let (mut renderer, quality) = SceneRenderer::with_quality(
             gpu,
             &meshes.each_ref(),
             scene.instances.len(),
             DrawMode::GpuDriven,
             None,
+            GraphicsQuality::High,
         )?;
+        let high = quality.selected == GraphicsQuality::High;
+        let deferred = quality.selected != GraphicsQuality::Low;
+        println!("F6 | {quality:?}");
         renderer.set_decals(&[marking()])?;
         let mut ssao = true;
         let mut ssr = true;
@@ -1415,21 +1420,23 @@ mod shadows {
                 absorption: Vector3::new(0.04, 0.14, 0.3),
             },
         ];
-        let mut local_fog = !verify;
-        if local_fog {
-            renderer.set_fog_volumes(&fog)?;
-        }
-        let mut gi = !verify;
-        renderer.set_global_illumination(6., 0.25, if gi { 1. } else { 0. }, 4)?;
-        let mut volume = !verify;
-        renderer.set_volumetric_lighting(if volume { 0.025 } else { 0. }, 0.35, 80.)?;
+        let mut local_fog = high && !verify;
+        let mut gi = local_fog;
+        let mut volume = local_fog;
         let mut focus = 15.0_f32;
-        let mut dof = !verify;
-        renderer.set_depth_of_field(focus, if dof { 0.35 } else { 0. })?;
-        let mut blur = !verify;
-        renderer.set_motion_blur(if blur { 0.5 } else { 0. })?;
-        let mut taa = !verify;
-        renderer.set_taa(taa)?;
+        let mut dof = local_fog;
+        let mut blur = local_fog;
+        let mut taa = local_fog;
+        if high {
+            if local_fog {
+                renderer.set_fog_volumes(&fog)?;
+            }
+            renderer.set_global_illumination(6., 0.25, if gi { 1. } else { 0. }, 4)?;
+            renderer.set_volumetric_lighting(if volume { 0.025 } else { 0. }, 0.35, 80.)?;
+            renderer.set_depth_of_field(focus, if dof { 0.35 } else { 0. })?;
+            renderer.set_motion_blur(if blur { 0.5 } else { 0. })?;
+            renderer.set_taa(taa)?;
+        }
         let mut config = CascadeConfig {
             max_distance: 80.,
             split_lambda: 0.6,
@@ -1441,58 +1448,65 @@ mod shadows {
         let mut report = last;
         let mut frames = 0;
         let mut vsync = false;
-        println!("{HELP}");
+        let help = match quality.selected {
+            GraphicsQuality::High => HELP,
+            GraphicsQuality::Medium => "F6 | SSAO G | ombres O | cascades C | filtre F | VSync V",
+            GraphicsQuality::Low => "F6 | ombres O | cascades C | filtre F | VSync V",
+        };
+        println!("{help}");
         while running(gpu) {
             let dt = last.elapsed().as_secs_f32().min(0.1);
             last = Instant::now();
             let input = gpu.input();
-            if input.is_key_pressed(Key::B) {
-                local_fog = !local_fog;
-                renderer.set_fog_volumes(if local_fog { &fog } else { &[] })?;
-                println!("Local fog {local_fog}");
-            }
-            if input.is_key_pressed(Key::U) {
-                gi = !gi;
-                renderer.set_global_illumination(6., 0.25, if gi { 1. } else { 0. }, 4)?;
-                println!("Diffuse GI {gi}");
-            }
-            if input.is_key_pressed(Key::I) {
-                volume = !volume;
-                renderer.set_volumetric_lighting(if volume { 0.025 } else { 0. }, 0.35, 80.)?;
-                println!("Volumetric lighting {volume}");
-            }
-            if input.is_key_pressed(Key::D)
-                || input.is_key_pressed(Key::N)
-                || input.is_key_pressed(Key::L)
-            {
-                if input.is_key_pressed(Key::D) {
-                    dof = !dof;
+            if high {
+                if input.is_key_pressed(Key::B) {
+                    local_fog = !local_fog;
+                    renderer.set_fog_volumes(if local_fog { &fog } else { &[] })?;
+                    println!("Local fog {local_fog}");
                 }
-                if input.is_key_pressed(Key::N) {
-                    focus = (focus / 1.5).max(0.5);
+                if input.is_key_pressed(Key::U) {
+                    gi = !gi;
+                    renderer.set_global_illumination(6., 0.25, if gi { 1. } else { 0. }, 4)?;
+                    println!("Diffuse GI {gi}");
                 }
-                if input.is_key_pressed(Key::L) {
-                    focus = (focus * 1.5).min(250.);
+                if input.is_key_pressed(Key::I) {
+                    volume = !volume;
+                    renderer.set_volumetric_lighting(if volume { 0.025 } else { 0. }, 0.35, 80.)?;
+                    println!("Volumetric lighting {volume}");
                 }
-                renderer.set_depth_of_field(focus, if dof { 0.35 } else { 0. })?;
-                println!("Depth of field {dof}, focus {focus:.2}");
+                if input.is_key_pressed(Key::D)
+                    || input.is_key_pressed(Key::N)
+                    || input.is_key_pressed(Key::L)
+                {
+                    if input.is_key_pressed(Key::D) {
+                        dof = !dof;
+                    }
+                    if input.is_key_pressed(Key::N) {
+                        focus = (focus / 1.5).max(0.5);
+                    }
+                    if input.is_key_pressed(Key::L) {
+                        focus = (focus * 1.5).min(250.);
+                    }
+                    renderer.set_depth_of_field(focus, if dof { 0.35 } else { 0. })?;
+                    println!("Depth of field {dof}, focus {focus:.2}");
+                }
+                if input.is_key_pressed(Key::M) {
+                    blur = !blur;
+                    renderer.set_motion_blur(if blur { 0.5 } else { 0. })?;
+                    println!("Motion blur {blur}");
+                }
+                if input.is_key_pressed(Key::K) {
+                    taa = !taa;
+                    renderer.set_taa(taa)?;
+                    println!("TAA {taa}");
+                }
+                if input.is_key_pressed(Key::J) {
+                    ssr = !ssr;
+                    renderer.set_ssr(30., 0.25, if ssr { 1. } else { 0. })?;
+                    println!("SSR {ssr}");
+                }
             }
-            if input.is_key_pressed(Key::M) {
-                blur = !blur;
-                renderer.set_motion_blur(if blur { 0.5 } else { 0. })?;
-                println!("Motion blur {blur}");
-            }
-            if input.is_key_pressed(Key::K) {
-                taa = !taa;
-                renderer.set_taa(taa)?;
-                println!("TAA {taa}");
-            }
-            if input.is_key_pressed(Key::J) {
-                ssr = !ssr;
-                renderer.set_ssr(30., 0.25, if ssr { 1. } else { 0. })?;
-                println!("SSR {ssr}");
-            }
-            if input.is_key_pressed(Key::G) {
+            if deferred && input.is_key_pressed(Key::G) {
                 ssao = !ssao;
                 renderer.set_ssao(2., 0.04, if ssao { 2. } else { 0. })?;
                 println!("SSAO {ssao}");
@@ -1510,7 +1524,7 @@ mod shadows {
                 config.transition = if config.transition > 0. { 0. } else { 0.15 };
             }
             if input.is_key_pressed(Key::H) {
-                println!("{MENU}\n{HELP}");
+                println!("{MENU}\n{help}");
             }
             camera.update(input, dt);
             if input.is_key_pressed(Key::R) {
@@ -1530,6 +1544,17 @@ mod shadows {
             }
             frames += 1;
             if verify {
+                if !high {
+                    let plan = gpu.frame_plan().unwrap();
+                    let has_pass = |name| {
+                        (0..plan.compiled().pass_count()).any(|i| plan.pass_name(i) == Some(name))
+                    };
+                    assert_eq!(has_pass("SSAO"), deferred);
+                    assert!(!has_pass("TAA"));
+                    gpu.wait_for_submission()?;
+                    assert!(!gpu.diagnostics(None).has_errors());
+                    return gpu.release();
+                }
                 check(gpu, &mut renderer, &mut scene, config)?;
                 return compare_paths(gpu, &meshes.each_ref());
             }
@@ -2030,7 +2055,15 @@ mod shadows {
         let mut camera = view();
         camera.radius = 6.;
         camera.camera(&mut scene);
-        let mut renderer = SceneRenderer::deferred_ssao(gpu, meshes, 2, DrawMode::Direct, None)?;
+        let (mut renderer, choice) = SceneRenderer::with_quality(
+            gpu,
+            meshes,
+            2,
+            DrawMode::Direct,
+            None,
+            engine::GraphicsQuality::Medium,
+        )?;
+        assert_eq!(choice.selected, engine::GraphicsQuality::Medium);
         assert!(renderer.set_ssao(0., 0., 1.).is_err());
         renderer.set_ssao(2., 0.04, 0.)?;
         let baseline = sample(gpu, &mut renderer, &scene)?;
@@ -2079,7 +2112,15 @@ mod shadows {
             point(0.),
             point(10000.),
         ];
-        let mut classic = SceneRenderer::from_meshes(gpu, meshes, 2, DrawMode::Direct, None)?;
+        let (mut classic, choice) = SceneRenderer::with_quality(
+            gpu,
+            meshes,
+            2,
+            DrawMode::Direct,
+            None,
+            engine::GraphicsQuality::Low,
+        )?;
+        assert_eq!(choice.selected, engine::GraphicsQuality::Low);
         classic.update_lit(gpu, &scene, &lights)?;
         let expected = gpu.submit_sample()?.unwrap();
         gpu.release()?;

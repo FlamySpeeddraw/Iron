@@ -2,6 +2,8 @@ mod diagnostics;
 pub use diagnostics::{Diagnostic, DiagnosticArea, DiagnosticLevel, RuntimeDiagnostics};
 mod platform;
 pub use platform::{PlatformSupport, WindowSystem};
+mod capabilities;
+pub use capabilities::{GraphicsCapabilities, SceneTargetSupport};
 mod capture;
 pub use capture::GpuCaptureStatus;
 mod markers;

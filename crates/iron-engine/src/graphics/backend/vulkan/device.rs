@@ -9,6 +9,7 @@ pub(super) struct Surface {
     _entry: ash::Entry,
     pub validation_enabled: bool,
     debug_utils: bool,
+    pub enabled_extensions: Vec<CString>,
 }
 impl Surface {
     pub fn new(glfw: &glfw::Glfw, window: &glfw::PWindow, debug: bool) -> BackendResult<Self> {
@@ -25,11 +26,10 @@ impl Surface {
         let names = glfw
             .get_required_instance_extensions()
             .ok_or_else(|| BackendError("Missing Vulkan surface extensions".into()))?;
-        let names: Vec<_> = names
+        let mut names: Vec<_> = names
             .iter()
             .map(|s| CString::new(s.as_str()).unwrap())
             .collect();
-        let mut extensions: Vec<_> = names.iter().map(|s| s.as_ptr()).collect();
         let debug_name = ash::ext::debug_utils::NAME;
         let available = unsafe { entry.enumerate_instance_extension_properties(None) }?;
         let supports = |name: &std::ffi::CStr| {
@@ -50,13 +50,14 @@ impl Surface {
         if supports(portability) {
             flags |= vk::InstanceCreateFlags::ENUMERATE_PORTABILITY_KHR;
             if !names.iter().any(|s| s.as_c_str() == portability) {
-                extensions.push(portability.as_ptr());
+                names.push(portability.to_owned());
             }
         }
         let debug_utils = supports(debug_name);
         if debug_utils && !names.iter().any(|s| s.as_c_str() == debug_name) {
-            extensions.push(debug_name.as_ptr());
+            names.push(debug_name.to_owned());
         }
+        let extensions: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
         let app = vk::ApplicationInfo::default()
             .application_name(c"Iron")
             .api_version(vk::API_VERSION_1_3);
@@ -83,6 +84,7 @@ impl Surface {
             handle: vk::SurfaceKHR::null(),
             instance,
             _entry: entry,
+            enabled_extensions: names,
             validation_enabled,
             debug_utils,
         };
@@ -123,6 +125,7 @@ pub(super) struct Device {
     pub name: String,
     pub timestamp_bits: u32,
     pub portability_subset: bool,
+    pub enabled_extensions: Vec<&'static std::ffi::CStr>,
 }
 impl Device {
     pub fn new(surface: Surface) -> BackendResult<Self> {
@@ -191,10 +194,12 @@ impl Device {
                     let queues = [vk::DeviceQueueCreateInfo::default()
                         .queue_family_index(family)
                         .queue_priorities(&[1.0])];
-                    let mut extensions = vec![ash::khr::swapchain::NAME.as_ptr()];
+                    let mut enabled_extensions = vec![ash::khr::swapchain::NAME];
                     if portability_subset {
-                        extensions.push(ash::khr::portability_subset::NAME.as_ptr());
+                        enabled_extensions.push(ash::khr::portability_subset::NAME);
                     }
+                    let extensions: Vec<_> =
+                        enabled_extensions.iter().map(|n| n.as_ptr()).collect();
                     let mut enabled =
                         vk::PhysicalDeviceVulkan13Features::default().dynamic_rendering(true);
                     let supported = instance.get_physical_device_features(physical);
@@ -245,6 +250,7 @@ impl Device {
                         name,
                         timestamp_bits: f.timestamp_valid_bits,
                         portability_subset,
+                        enabled_extensions,
                     });
                 }
             }

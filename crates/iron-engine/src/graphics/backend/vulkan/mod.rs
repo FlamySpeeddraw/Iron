@@ -752,6 +752,27 @@ impl GraphicsResourceBackend for VulkanBackend {
     }
 }
 impl RendererBackend for VulkanBackend {
+    fn capabilities(&self) -> BackendResult<crate::GraphicsCapabilities> {
+        if self.failure.is_some() {
+            return Err(BackendError("Backend requires recreation".into()));
+        }
+        let screen = self.chain.size;
+        let limits = &self.device.limits;
+        Ok(crate::GraphicsCapabilities {
+            extent: [screen.width, screen.height],
+            targets: graph_targets::target_support(&self.device, screen)?,
+            max_storage_bytes: limits.max_storage_buffer_range.into(),
+            max_texture_size: limits.max_image_dimension2_d,
+            max_compute_groups: limits.max_compute_work_group_count,
+            max_tessellation_level: self.max_tessellation_level(),
+            indexed_indirect: self.supports_indexed_indirect(),
+            bc_compression: self.device.bc,
+            gpu_timestamps: self.device.timestamp_bits > 0,
+            pixel_readback: self.chain.capture,
+            debug_markers: self.supports_debug_markers(),
+            gpu_capture: self.gpu_capture_status().is_some(),
+        })
+    }
     fn supports_indexed_indirect(&self) -> bool {
         true
     }

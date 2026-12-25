@@ -22,6 +22,16 @@ fn present_and_read_back() -> BackendResult<()> {
         assert_eq!(format!("{system:?}"), expected);
     }
     println!("{system:?} / {}", gpu.device_name());
+    let caps = gpu.capabilities()?;
+    assert_eq!(caps.extent, gpu.extent());
+    assert_eq!(caps.max_tessellation_level, gpu.max_tessellation_level());
+    assert_eq!(caps.debug_markers, gpu.supports_debug_markers());
+    assert!(caps.pixel_readback);
+    assert!(
+        gpu.diagnostics(None)
+            .to_string()
+            .contains("VK_KHR_swapchain")
+    );
     gpu.prepare(&FrameProgram {
         compute: "@compute @workgroup_size(1) fn main() {}",
         vertex: include_str!("../src/graphics/backend/vulkan/fullscreen.wgsl"),

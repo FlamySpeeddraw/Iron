@@ -780,6 +780,9 @@ pub struct OcclusionResult {
 }
 
 pub trait RendererBackend: GraphicsResourceBackend {
+    fn capabilities(&self) -> BackendResult<super::GraphicsCapabilities> {
+        Err(BackendError("Graphics capability query unavailable".into()))
+    }
     fn set_debug_draw(
         &mut self,
         _draw: &crate::DebugDraw,

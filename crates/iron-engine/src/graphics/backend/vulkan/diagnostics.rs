@@ -1,9 +1,36 @@
-use super::VulkanBackend;
+use super::{RendererBackend, VulkanBackend};
 use crate::backend::{DiagnosticArea::*, DiagnosticLevel::*, RuntimeDiagnostics};
 
 impl VulkanBackend {
     pub(super) fn add_diagnostics(&self, report: &mut RuntimeDiagnostics) {
         let device = &self.device;
+        report.record(
+            Configuration,
+            Info,
+            format!(
+                "Vulkan instance extensions={:?} device extensions={:?}",
+                device.surface.enabled_extensions, device.enabled_extensions
+            ),
+        );
+        if self.failure.is_none() {
+            match self.capabilities() {
+                Ok(caps) => {
+                    report.record(
+                        Configuration,
+                        Info,
+                        format!(
+                            "Scene targets at {:?}: HDR={} geometry={} history={}",
+                            caps.extent,
+                            caps.targets.hdr,
+                            caps.targets.geometry,
+                            caps.targets.history
+                        ),
+                    );
+                    report.record(Configuration,Info,format!("Storage limit={} B texture limit={} compute groups={:?} tessellation limit={:?}",caps.max_storage_bytes,caps.max_texture_size,caps.max_compute_groups,caps.max_tessellation_level));
+                }
+                Err(error) => report.record(Backend, Error, error.to_string()),
+            }
+        }
         report.record(
             Configuration,
             Info,

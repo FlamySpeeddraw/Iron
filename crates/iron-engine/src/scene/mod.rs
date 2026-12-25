@@ -38,6 +38,8 @@ mod morph;
 pub use morph::{MorphDelta, MorphTarget};
 mod renderer;
 pub use mesh::{Mesh, Vertex, VertexWeights};
+mod quality;
+pub use quality::{GraphicsQuality, QualityFallback, QualitySelection};
 pub use renderer::{AnimatedInstances, SceneRenderer};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
