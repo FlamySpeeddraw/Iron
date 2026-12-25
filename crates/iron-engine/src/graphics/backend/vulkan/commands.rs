@@ -244,7 +244,7 @@ impl Commands {
         program: &Program,
         chain: &Swapchain,
         index: usize,
-        capture: bool,
+        capture: super::Readback,
         clear_color: [f32; 4],
     ) -> BackendResult<()> {
         use vk::{
@@ -623,66 +623,59 @@ impl Commands {
                     );
                 }
             }
-            let (stage, layout, access) = if capture {
-                self.device.command_marker(cmd, c"Read frame pixel");
-                d.cmd_pipeline_barrier(
-                    cmd,
-                    S::COLOR_ATTACHMENT_OUTPUT,
-                    S::TRANSFER,
-                    vk::DependencyFlags::empty(),
-                    &[],
-                    &[],
-                    &[transition(
+            let (stage, layout, access) =
+                if let Some(copy) = capture.copy(chain.size, &resources.storage) {
+                    self.device.command_marker(cmd, copy.label);
+                    d.cmd_pipeline_barrier(
+                        cmd,
+                        S::COLOR_ATTACHMENT_OUTPUT,
+                        S::TRANSFER,
+                        vk::DependencyFlags::empty(),
+                        &[],
+                        &[],
+                        &[transition(
+                            image,
+                            L::COLOR_ATTACHMENT_OPTIMAL,
+                            L::TRANSFER_SRC_OPTIMAL,
+                            A::COLOR_ATTACHMENT_WRITE,
+                            A::TRANSFER_READ,
+                        )],
+                    );
+                    let layers = vk::ImageSubresourceLayers::default()
+                        .aspect_mask(vk::ImageAspectFlags::COLOR)
+                        .layer_count(1);
+                    let region = vk::BufferImageCopy::default()
+                        .buffer_offset(copy.offset)
+                        .image_subresource(layers)
+                        .image_offset(copy.origin)
+                        .image_extent(copy.extent);
+                    d.cmd_copy_image_to_buffer(
+                        cmd,
                         image,
-                        L::COLOR_ATTACHMENT_OPTIMAL,
                         L::TRANSFER_SRC_OPTIMAL,
+                        copy.buffer,
+                        &[region],
+                    );
+                    let read = vk::MemoryBarrier::default()
+                        .src_access_mask(A::TRANSFER_WRITE)
+                        .dst_access_mask(A::HOST_READ);
+                    d.cmd_pipeline_barrier(
+                        cmd,
+                        S::TRANSFER,
+                        S::HOST,
+                        vk::DependencyFlags::empty(),
+                        &[read],
+                        &[],
+                        &[],
+                    );
+                    (S::TRANSFER, L::TRANSFER_SRC_OPTIMAL, A::TRANSFER_READ)
+                } else {
+                    (
+                        S::COLOR_ATTACHMENT_OUTPUT,
+                        L::COLOR_ATTACHMENT_OPTIMAL,
                         A::COLOR_ATTACHMENT_WRITE,
-                        A::TRANSFER_READ,
-                    )],
-                );
-                let layers = vk::ImageSubresourceLayers::default()
-                    .aspect_mask(vk::ImageAspectFlags::COLOR)
-                    .layer_count(1);
-                let region = vk::BufferImageCopy::default()
-                    .buffer_offset(resources.storage.size as u64)
-                    .image_subresource(layers)
-                    .image_offset(vk::Offset3D {
-                        x: (chain.size.width / 2) as i32,
-                        y: (chain.size.height / 2) as i32,
-                        z: 0,
-                    })
-                    .image_extent(vk::Extent3D {
-                        width: 1,
-                        height: 1,
-                        depth: 1,
-                    });
-                d.cmd_copy_image_to_buffer(
-                    cmd,
-                    image,
-                    L::TRANSFER_SRC_OPTIMAL,
-                    resources.storage.buffer,
-                    &[region],
-                );
-                let read = vk::MemoryBarrier::default()
-                    .src_access_mask(A::TRANSFER_WRITE)
-                    .dst_access_mask(A::HOST_READ);
-                d.cmd_pipeline_barrier(
-                    cmd,
-                    S::TRANSFER,
-                    S::HOST,
-                    vk::DependencyFlags::empty(),
-                    &[read],
-                    &[],
-                    &[],
-                );
-                (S::TRANSFER, L::TRANSFER_SRC_OPTIMAL, A::TRANSFER_READ)
-            } else {
-                (
-                    S::COLOR_ATTACHMENT_OUTPUT,
-                    L::COLOR_ATTACHMENT_OPTIMAL,
-                    A::COLOR_ATTACHMENT_WRITE,
-                )
-            };
+                    )
+                };
             d.cmd_pipeline_barrier(
                 cmd,
                 stage,

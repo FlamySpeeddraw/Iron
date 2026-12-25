@@ -860,6 +860,9 @@ pub trait RendererBackend: GraphicsResourceBackend {
     fn extent(&self) -> [u32; 2];
     fn submit(&mut self) -> BackendResult<bool>;
     fn submit_sample(&mut self) -> BackendResult<Option<[u8; 4]>>;
+    fn submit_image(&mut self) -> BackendResult<Option<super::SampledTexture>> {
+        Err(BackendError("Full frame readback unavailable".into()))
+    }
 }
 #[cfg(test)]
 mod tests {

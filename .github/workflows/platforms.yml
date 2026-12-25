@@ -24,7 +24,7 @@ jobs:
         env:
           IRON_TEST_WINDOW_SYSTEM: X11
           XDG_SESSION_TYPE: x11
-        run: xvfb-run -a cargo test --locked -p iron-engine --test platform -- --ignored --nocapture
+        run: xvfb-run -a cargo test --locked -p iron-engine --test platform --test rendering -- --ignored --nocapture
       - name: Present through Wayland
         if: runner.os == 'Linux'
         env:
@@ -41,4 +41,4 @@ jobs:
             sleep 0.1
           done
           test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
-          cargo test --locked -p iron-engine --test platform -- --ignored --nocapture
+          cargo test --locked -p iron-engine --test platform --test rendering -- --ignored --nocapture

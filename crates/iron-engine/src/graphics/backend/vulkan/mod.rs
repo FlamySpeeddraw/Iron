@@ -17,6 +17,8 @@ mod metrics;
 mod occlusion;
 mod pipeline;
 mod program;
+mod readback;
+use readback::Readback;
 mod recovery;
 mod reload;
 #[cfg(windows)]
@@ -317,10 +319,10 @@ impl VulkanBackend {
             .as_ref()
             .ok_or_else(|| BackendError("No frame program".into()))
     }
-    fn frame(&mut self, capture: bool) -> BackendResult<bool> {
+    fn begin_frame(&mut self, capture: bool) -> BackendResult<Option<std::time::Instant>> {
         let (width, height) = self.window.get_framebuffer_size();
         if width <= 0 || height <= 0 {
-            return Ok(false);
+            return Ok(None);
         }
         let requested = vk::Extent2D {
             width: width as u32,
@@ -329,20 +331,31 @@ impl VulkanBackend {
         let started = std::time::Instant::now();
         self.wait_for_submission()?;
         if !self.ensure_presentation(requested)? {
-            return Ok(false);
+            return Ok(None);
         }
         if capture && !self.chain.capture {
             return Err(BackendError(
                 "Swapchain does not support UNORM pixel readback".into(),
             ));
         }
+        Ok(Some(started))
+    }
+    fn finish_frame(
+        &mut self,
+        capture: Readback,
+        started: std::time::Instant,
+    ) -> BackendResult<bool> {
         let result = self.present_frame(capture, started);
         if let Err(error) = &result {
             self.failure = Some(error.to_string());
         }
         result
     }
-    fn present_frame(&mut self, capture: bool, started: std::time::Instant) -> BackendResult<bool> {
+    fn present_frame(
+        &mut self,
+        capture: Readback,
+        started: std::time::Instant,
+    ) -> BackendResult<bool> {
         let device = &self.device;
         unsafe {
             let (index, suboptimal) = match device.swap.acquire_next_image(
@@ -955,6 +968,9 @@ impl RendererBackend for VulkanBackend {
     ) -> BackendResult<()> {
         self.prepare_debug(draw, view_projection)
     }
+    fn submit_image(&mut self) -> BackendResult<Option<crate::SampledTexture>> {
+        self.read_frame_image()
+    }
     fn submit_sample(&mut self) -> BackendResult<Option<[u8; 4]>> {
         self.active()?;
         let [w, h] = self.extent();
@@ -966,7 +982,10 @@ impl RendererBackend for VulkanBackend {
             ));
         }
         self.prepare_performance_overlay()?;
-        if !self.frame(true)? {
+        let Some(started) = self.begin_frame(true)? else {
+            return Ok(None);
+        };
+        if !self.finish_frame(Readback::Pixel, started)? {
             return Ok(None);
         }
         self.wait_for_submission()?;
@@ -987,7 +1006,10 @@ impl RendererBackend for VulkanBackend {
         self.check_target_extent(w, h)?;
         let _scope = self.profiler.scope("backend.submit");
         self.prepare_performance_overlay()?;
-        self.frame(false)
+        let Some(started) = self.begin_frame(false)? else {
+            return Ok(false);
+        };
+        self.finish_frame(Readback::None, started)
     }
 }
 impl Drop for VulkanBackend {
