@@ -17,8 +17,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake pkg-config libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev wayland-protocols libvulkan1 mesa-vulkan-drivers xvfb xauth weston
       - run: cargo check --locked --workspace --all-targets
-      - run: cargo test --locked -p iron-engine --lib --no-default-features
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked -p iron-engine --lib --test public_api --no-default-features
+      - run: cargo test --locked -p iron-engine --example performance
       - run: cargo test --locked --workspace
+      - run: cargo package --locked --workspace
       - name: Present through X11
         if: runner.os == 'Linux'
         env:

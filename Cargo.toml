@@ -6,8 +6,10 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
+license = "MIT"
+repository = "https://github.com/FlamySpeeddraw/Iron"
 
 [workspace.dependencies]
-iron-math = { path = "crates/iron-math", version = "^0.1.0" }
+iron-math = { path = "crates/iron-math", version = "^1.0.0" }

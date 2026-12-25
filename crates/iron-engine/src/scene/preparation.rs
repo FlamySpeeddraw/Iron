@@ -16,11 +16,32 @@ pub(super) enum Input {
     Instance(Instance),
     Model(ModelComponent, Matrix4),
 }
+#[derive(Clone, Copy)]
 pub(super) struct Packed {
     mesh: usize,
     data: [[f32; 4]; 6],
     visible: bool,
 }
+fn same_template(a: &Instance, b: &Instance) -> bool {
+    let key = |instance: &Instance| {
+        let m = instance.material;
+        let [r, g, b] = m.albedo;
+        [
+            instance.scale,
+            instance.yaw,
+            r,
+            g,
+            b,
+            m.metallic,
+            m.roughness,
+            m.emission,
+        ]
+        .map(f32::to_bits)
+    };
+    a.mesh == b.mesh && key(a) == key(b)
+}
+
+#[inline]
 fn pack(input: Input, meshes: &[[f32; 4]], culler: Option<&FrustumCuller>) -> EngineResult<Packed> {
     let (model, position, scale, axes) = match input {
         Input::Instance(instance) => {
@@ -113,11 +134,6 @@ pub(super) fn prepare(
         models: n,
         ..Default::default()
     };
-    let inputs = instances
-        .iter()
-        .copied()
-        .map(Input::Instance)
-        .chain(models.iter().map(|&(m, w)| Input::Model(m, w)));
     let start = words.len();
     if culler.is_some() {
         words.resize(start + n * 24, [0; 4]);
@@ -141,6 +157,11 @@ pub(super) fn prepare(
         }
     };
     if let Some(jobs) = jobs {
+        let inputs = instances
+            .iter()
+            .copied()
+            .map(Input::Instance)
+            .chain(models.iter().map(|&(m, w)| Input::Model(m, w)));
         let ranges = Arc::clone(meshes);
         jobs.packing.run(
             &jobs.jobs,
@@ -151,8 +172,29 @@ pub(super) fn prepare(
         )?;
         stats.parallel_models = n;
     } else {
-        for (i, input) in inputs.enumerate() {
-            append(i, pack(input, meshes, culler.as_ref())?);
+        if culler.is_none() {
+            let mut index = 0;
+            for group in instances.chunk_by(same_template) {
+                let mut packed = pack(Input::Instance(group[0]), meshes, None)?;
+                for instance in group {
+                    if !instance.position.iter().all(|v| v.is_finite()) {
+                        return Err(EngineError("Non-finite model parameters".into()));
+                    }
+                    packed.data[0][..3].copy_from_slice(&instance.position);
+                    append(index, packed);
+                    index += 1;
+                }
+            }
+        } else {
+            for (i, &instance) in instances.iter().enumerate() {
+                append(i, pack(Input::Instance(instance), meshes, culler.as_ref())?);
+            }
+        }
+        for (i, &(model, world)) in models.iter().enumerate() {
+            append(
+                instances.len() + i,
+                pack(Input::Model(model, world), meshes, culler.as_ref())?,
+            );
         }
     }
     Ok(stats)

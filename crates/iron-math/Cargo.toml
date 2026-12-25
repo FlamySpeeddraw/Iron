@@ -2,5 +2,6 @@
 name = "iron-math"
 version.workspace = true
 edition.workspace = true
-
-[dependencies]
+license.workspace = true
+repository.workspace = true
+description = "Linear algebra and spatial geometry for Iron Engine"

@@ -209,3 +209,60 @@ fn measure_scene_preparation() {
         println!("4096 models, {name}, median {:?}", samples[6]);
     }
 }
+
+#[test]
+fn shared_instance_data_matches_independent_packing() {
+    let meshes: Arc<[[f32; 4]]> = Arc::from([[0., 3., 1., 0.], [3., 6., 2., 0.]]);
+    let base = Instance {
+        mesh: 0,
+        material: material(),
+        position: [0.; 3],
+        scale: 1.,
+        yaw: 0.,
+    };
+    let mut instances = [base; 16];
+    for (i, item) in instances.iter_mut().enumerate() {
+        item.position = [i as f32, 0., -1.];
+    }
+    instances[3].yaw = -0.;
+    instances[4].yaw = 0.3;
+    instances[5].scale = 2.;
+    instances[6].mesh = 1;
+    instances[7].material.albedo[1] = 0.1;
+    instances[8].material.metallic = 0.7;
+    instances[9].material.roughness = 0.7;
+    instances[10].material.emission = 0.5;
+    let models = [(ModelComponent::new(1, material()), Matrix4::IDENTITY)];
+    let threading = pool();
+    let mut serial = Vec::new();
+    let mut parallel = Vec::new();
+    preparation::prepare(&mut serial, &meshes, &instances, &models, None, None, None).unwrap();
+    let jobs = threading.render_jobs(instances.len()).unwrap();
+    preparation::prepare(
+        &mut parallel,
+        &meshes,
+        &instances,
+        &models,
+        Some(jobs),
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(serial, parallel);
+}
+
+#[test]
+fn shared_instance_data_rejects_non_finite_translations() {
+    let meshes: Arc<[[f32; 4]]> = Arc::from([[0., 3., 1., 0.]]);
+    let mut instances = [Instance {
+        mesh: 0,
+        material: material(),
+        position: [0.; 3],
+        scale: 1.,
+        yaw: 0.,
+    }; 2];
+    instances[1].position[2] = f32::NAN;
+    assert!(
+        preparation::prepare(&mut Vec::new(), &meshes, &instances, &[], None, None, None).is_err()
+    );
+}
