@@ -1,9 +1,6 @@
 use super::{WindowConfig, WindowId};
 use crate::platform::EventLoop;
-use crate::{
-    EngineResult,
-    backend::{BackendResult, GraphicsApi, RendererBackend},
-};
+use crate::{EngineError, EngineResult, GraphicsApi, RendererBackend};
 
 use super::{Window, WindowHandler};
 struct ManagedWindow {
@@ -16,7 +13,7 @@ impl Drop for ManagedWindow {
     }
 }
 struct Callback<F>(F);
-impl<F: FnMut(&mut dyn RendererBackend, f32) -> BackendResult<bool>> WindowHandler for Callback<F> {
+impl<F: FnMut(&mut dyn RendererBackend, f32) -> EngineResult<bool>> WindowHandler for Callback<F> {
     fn on_render(&mut self, window: &mut Window, dt: f32) -> EngineResult<()> {
         if !(self.0)(window.surface.as_mut(), dt)? {
             window.close();
@@ -40,19 +37,21 @@ impl Engine {
             delta_time: 0.0,
         })
     }
-    fn next_id(&mut self) -> WindowId {
+    fn next_id(&mut self) -> EngineResult<WindowId> {
         let id = self.next_window_id;
-        self.next_window_id = id.checked_add(1).expect("Window ID overflow");
-        id
+        self.next_window_id = id
+            .checked_add(1)
+            .ok_or_else(|| EngineError::new("Window ID overflow"))?;
+        Ok(id)
     }
     pub fn create_backend_window<F>(
         &mut self,
         api: GraphicsApi,
         config: WindowConfig,
         handler: F,
-    ) -> BackendResult<WindowId>
+    ) -> EngineResult<WindowId>
     where
-        F: FnMut(&mut dyn RendererBackend, f32) -> BackendResult<bool> + 'static,
+        F: FnMut(&mut dyn RendererBackend, f32) -> EngineResult<bool> + 'static,
     {
         self.open_window(api, config, Callback(handler))
     }
@@ -70,7 +69,7 @@ impl Engine {
         handler: H,
     ) -> EngineResult<WindowId> {
         let surface = api.create_surface(&self.events, config)?;
-        let id = self.next_id();
+        let id = self.next_id()?;
         let mut managed = ManagedWindow {
             window: Window { id, surface },
             handler: Box::new(handler),

@@ -1,4 +1,9 @@
-#![deny(unsafe_op_in_unsafe_fn)]
+#![deny(
+    unsafe_op_in_unsafe_fn,
+    unnameable_types,
+    private_interfaces,
+    private_bounds
+)]
 
 pub mod animation;
 pub use animation::{
@@ -8,9 +13,10 @@ pub use animation::{
 
 #[cfg(feature = "vulkan")]
 pub mod core;
-pub use backend::BackendResult as EngineResult;
+mod error;
 #[cfg(feature = "vulkan")]
 pub use core::{Engine, VSync, Window, WindowConfig, WindowHandler, WindowId};
+pub use error::{EngineError, EngineResult};
 #[cfg(feature = "vulkan")]
 pub use graphics::RenderContext;
 pub mod graphics;
@@ -44,9 +50,9 @@ pub use scene::{
     TransformComponent, Vertex, VertexWeights, shadow_cascades,
 };
 
-pub use backend::BackendError as EngineError;
 pub use backend::{
-    DebugLabel, GraphicsCapabilities, SampledFormat, SampledTexture, SceneTargetSupport,
+    CommandBuffer, CommandReport, DebugLabel, GraphicsApi, GraphicsBackend, GraphicsCapabilities,
+    GraphicsResourceBackend, RendererBackend, SampledFormat, SampledTexture, SceneTargetSupport,
 };
 pub use graphics::backend;
 pub use graphics::geometry::{
@@ -64,4 +70,6 @@ pub use iron_math::{Aabb, BoundingSphere, Frustum, Intersection, Plane};
 pub use iron_math::{Matrix3, Matrix4, Quaternion, Transform, Vector2, Vector3, Vector4};
 pub use profiling::*;
 
-pub use graphics::{ResourceId, ShaderStorageBufferId, TextureId};
+pub use graphics::{
+    ResourceId, ShaderStorageBufferId, ShaderStorageBufferResource, TextureId, TextureResource,
+};

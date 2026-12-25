@@ -1,4 +1,9 @@
-#![deny(unsafe_op_in_unsafe_fn)]
+#![deny(
+    unsafe_op_in_unsafe_fn,
+    unnameable_types,
+    private_interfaces,
+    private_bounds
+)]
 
 mod aabb;
 mod bounding_sphere;

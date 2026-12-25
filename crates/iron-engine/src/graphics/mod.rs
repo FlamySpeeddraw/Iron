@@ -50,7 +50,7 @@ pub(crate) use resource_id::RendererId;
 pub use resource_id::ResourceId;
 #[path = "buffers/storage_id.rs"]
 mod storage_id;
-pub use storage_id::ShaderStorageBufferId;
+pub use storage_id::{ShaderStorageBufferId, ShaderStorageBufferResource};
 #[path = "textures/texture.rs"]
 mod texture;
-pub use texture::TextureId;
+pub use texture::{TextureId, TextureResource};
