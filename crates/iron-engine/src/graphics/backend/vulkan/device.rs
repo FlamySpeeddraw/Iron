@@ -13,6 +13,15 @@ pub(super) struct Surface {
 impl Surface {
     pub fn new(glfw: &glfw::Glfw, window: &glfw::PWindow, debug: bool) -> BackendResult<Self> {
         let entry = unsafe { ash::Entry::load() }.map_err(|e| BackendError(e.to_string()))?;
+        let version =
+            unsafe { entry.try_enumerate_instance_version() }?.unwrap_or(vk::API_VERSION_1_0);
+        if version < vk::API_VERSION_1_3 {
+            return Err(BackendError(format!(
+                "Vulkan 1.3 loader required, found {}.{}",
+                vk::api_version_major(version),
+                vk::api_version_minor(version)
+            )));
+        }
         let names = glfw
             .get_required_instance_extensions()
             .ok_or_else(|| BackendError("Missing Vulkan surface extensions".into()))?;
@@ -22,9 +31,29 @@ impl Surface {
             .collect();
         let mut extensions: Vec<_> = names.iter().map(|s| s.as_ptr()).collect();
         let debug_name = ash::ext::debug_utils::NAME;
-        let debug_utils = unsafe { entry.enumerate_instance_extension_properties(None) }?
-            .iter()
-            .any(|e| e.extension_name_as_c_str().ok() == Some(debug_name));
+        let available = unsafe { entry.enumerate_instance_extension_properties(None) }?;
+        let supports = |name: &std::ffi::CStr| {
+            available
+                .iter()
+                .any(|e| e.extension_name_as_c_str().ok() == Some(name))
+        };
+        for name in &names {
+            if !supports(name) {
+                return Err(BackendError(format!(
+                    "Required Vulkan surface extension unavailable: {}",
+                    name.to_string_lossy()
+                )));
+            }
+        }
+        let portability = ash::khr::portability_enumeration::NAME;
+        let mut flags = vk::InstanceCreateFlags::empty();
+        if supports(portability) {
+            flags |= vk::InstanceCreateFlags::ENUMERATE_PORTABILITY_KHR;
+            if !names.iter().any(|s| s.as_c_str() == portability) {
+                extensions.push(portability.as_ptr());
+            }
+        }
+        let debug_utils = supports(debug_name);
         if debug_utils && !names.iter().any(|s| s.as_c_str() == debug_name) {
             extensions.push(debug_name.as_ptr());
         }
@@ -43,6 +72,7 @@ impl Surface {
         }
         let layers = [validation.as_ptr()];
         let create = vk::InstanceCreateInfo::default()
+            .flags(flags)
             .enabled_layer_names(if validation_enabled { &layers } else { &[] })
             .application_info(&app)
             .enabled_extension_names(&extensions);
@@ -92,6 +122,7 @@ pub(super) struct Device {
     pub tessellation: bool,
     pub name: String,
     pub timestamp_bits: u32,
+    pub portability_subset: bool,
 }
 impl Device {
     pub fn new(surface: Surface) -> BackendResult<Self> {
@@ -120,11 +151,14 @@ impl Device {
                 {
                     continue;
                 }
-                if !instance
-                    .enumerate_device_extension_properties(physical)?
-                    .iter()
-                    .any(|e| e.extension_name_as_c_str().ok() == Some(ash::khr::swapchain::NAME))
-                {
+                let available = instance.enumerate_device_extension_properties(physical)?;
+                let supports = |name: &std::ffi::CStr| {
+                    available
+                        .iter()
+                        .any(|e| e.extension_name_as_c_str().ok() == Some(name))
+                };
+                let portability_subset = supports(ash::khr::portability_subset::NAME);
+                if !supports(ash::khr::swapchain::NAME) {
                     continue;
                 }
                 let formats = instance
@@ -157,7 +191,10 @@ impl Device {
                     let queues = [vk::DeviceQueueCreateInfo::default()
                         .queue_family_index(family)
                         .queue_priorities(&[1.0])];
-                    let extensions = [ash::khr::swapchain::NAME.as_ptr()];
+                    let mut extensions = vec![ash::khr::swapchain::NAME.as_ptr()];
+                    if portability_subset {
+                        extensions.push(ash::khr::portability_subset::NAME.as_ptr());
+                    }
                     let mut enabled =
                         vk::PhysicalDeviceVulkan13Features::default().dynamic_rendering(true);
                     let supported = instance.get_physical_device_features(physical);
@@ -207,6 +244,7 @@ impl Device {
                         tessellation,
                         name,
                         timestamp_bits: f.timestamp_valid_bits,
+                        portability_subset,
                     });
                 }
             }

@@ -51,10 +51,18 @@ impl Swapchain {
             let caps = surface
                 .loader
                 .get_physical_device_surface_capabilities(device.physical, surface.handle)?;
+            if !caps
+                .supported_usage_flags
+                .contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
+            {
+                return Err(BackendError(
+                    "Surface does not support color attachments".into(),
+                ));
+            }
             let formats = surface
                 .loader
                 .get_physical_device_surface_formats(device.physical, surface.handle)?;
-            let format = formats
+            let mut format = formats
                 .iter()
                 .find(|f| {
                     matches!(
@@ -63,7 +71,11 @@ impl Swapchain {
                     )
                 })
                 .or(formats.first())
+                .copied()
                 .ok_or_else(|| BackendError("No surface format".into()))?;
+            if format.format == vk::Format::UNDEFINED {
+                format.format = vk::Format::B8G8R8A8_UNORM;
+            }
             let modes = surface
                 .loader
                 .get_physical_device_surface_present_modes(device.physical, surface.handle)?;

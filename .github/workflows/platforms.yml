@@ -1,0 +1,44 @@
+name: Desktop platforms
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux window systems and software Vulkan
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake pkg-config libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev wayland-protocols libvulkan1 mesa-vulkan-drivers xvfb xauth weston
+      - run: cargo check --locked --workspace --all-targets
+      - run: cargo test --locked -p iron-engine --lib --no-default-features
+      - run: cargo test --locked --workspace
+      - name: Present through X11
+        if: runner.os == 'Linux'
+        env:
+          IRON_TEST_WINDOW_SYSTEM: X11
+          XDG_SESSION_TYPE: x11
+        run: xvfb-run -a cargo test --locked -p iron-engine --test platform -- --ignored --nocapture
+      - name: Present through Wayland
+        if: runner.os == 'Linux'
+        env:
+          IRON_TEST_WINDOW_SYSTEM: Wayland
+          XDG_SESSION_TYPE: wayland
+          WAYLAND_DISPLAY: iron-test
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 &
+          compositor=$!
+          trap 'kill "$compositor" 2>/dev/null || true' EXIT
+          for attempt in {1..100}; do
+            if test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"; then break; fi
+            sleep 0.1
+          done
+          test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+          cargo test --locked -p iron-engine --test platform -- --ignored --nocapture

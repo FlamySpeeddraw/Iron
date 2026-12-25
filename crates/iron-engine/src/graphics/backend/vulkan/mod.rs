@@ -89,6 +89,7 @@ pub struct VulkanBackend {
     commands: Commands,
     chain: Swapchain,
     device: Rc<Device>,
+    window_system: super::WindowSystem,
     window: glfw::PWindow,
     events: glfw::GlfwReceiver<(f64, glfw::WindowEvent)>,
     glfw: glfw::Glfw,
@@ -119,6 +120,7 @@ impl VulkanBackend {
         vsync: bool,
         debug: bool,
     ) -> BackendResult<Self> {
+        GraphicsApi::Vulkan.require()?;
         let glfw = glfw::init_no_callbacks().map_err(|e| BackendError(e.to_string()))?;
         Self::from_glfw(glfw, width, height, title, vsync, debug)
     }
@@ -139,6 +141,16 @@ impl VulkanBackend {
             return Err(BackendError("Invalid window configuration".into()));
         }
 
+        let window_system = super::WindowSystem::try_from(glfw.get_platform())?;
+        if !GraphicsApi::Vulkan
+            .platform_support()
+            .window_systems
+            .contains(&window_system)
+        {
+            return Err(BackendError(format!(
+                "Vulkan surface unavailable for {window_system:?}"
+            )));
+        }
         if !glfw.vulkan_supported() {
             return Err(BackendError("Vulkan unavailable".into()));
         }
@@ -183,6 +195,7 @@ impl VulkanBackend {
             commands,
             chain,
             device,
+            window_system,
             window,
             events,
             glfw,
@@ -232,6 +245,9 @@ impl VulkanBackend {
     }
     pub fn validation_enabled(&self) -> bool {
         self.device.surface.validation_enabled
+    }
+    pub fn window_system(&self) -> super::WindowSystem {
+        self.window_system
     }
     pub fn device_name(&self) -> &str {
         &self.device.name

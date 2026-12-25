@@ -8,6 +8,16 @@ impl VulkanBackend {
             Configuration,
             Info,
             format!(
+                "Window system={:?} portability subset={} pixel readback={}",
+                self.window_system(),
+                device.portability_subset,
+                self.chain.capture
+            ),
+        );
+        report.record(
+            Configuration,
+            Info,
+            format!(
                 "Device={} queue family={} validation={} timestamp bits={} BC={} tessellation={}",
                 self.device_name(),
                 device.family,

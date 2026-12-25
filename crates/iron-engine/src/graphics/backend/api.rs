@@ -11,13 +11,17 @@ pub enum GraphicsApi {
 }
 impl GraphicsApi {
     pub fn require(self) -> BackendResult<()> {
-        if match self {
-            Self::Vulkan => cfg!(feature = "vulkan"),
-        } {
-            Ok(())
-        } else {
-            Err(BackendError(format!("{self:?} backend disabled")))
+        let support = self.platform_support();
+        if !support.compiled {
+            return Err(BackendError(format!("{self:?} backend disabled")));
         }
+        if support.window_systems.is_empty() {
+            return Err(BackendError(format!(
+                "{self:?} unavailable on {}",
+                std::env::consts::OS
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -927,6 +931,10 @@ mod tests {
         assert_eq!(
             GraphicsApi::Vulkan.require().is_ok(),
             cfg!(feature = "vulkan")
+                && !GraphicsApi::Vulkan
+                    .platform_support()
+                    .window_systems
+                    .is_empty()
         );
     }
     #[test]
