@@ -167,6 +167,14 @@ impl Resources {
         plan: &super::FramePlan,
     ) -> BackendResult<super::graph_targets::GraphTargets> {
         let allocated = super::graph_targets::GraphTargets::new(self.device.clone(), plan, size)?;
+        self.bind_targets(&allocated, plan);
+        Ok(allocated)
+    }
+    pub fn bind_targets(
+        &self,
+        allocated: &super::graph_targets::GraphTargets,
+        plan: &super::FramePlan,
+    ) {
         let targets = &allocated.colors;
         for (i, (&set, &[a, b])) in self
             .composite
@@ -198,7 +206,6 @@ impl Resources {
                 }
             }
         }
-        Ok(allocated)
     }
     fn bind_hdr(
         &self,

@@ -31,6 +31,7 @@ pub fn view_levels(
 pub(super) struct Swapchain {
     device: Rc<Device>,
     pub handle: vk::SwapchainKHR,
+    pub retired: bool,
     pub format: vk::Format,
     pub size: vk::Extent2D,
     pub capture: bool,
@@ -44,8 +45,8 @@ impl Swapchain {
         device: Rc<Device>,
         requested: vk::Extent2D,
         vsync: bool,
-        old: vk::SwapchainKHR,
-    ) -> BackendResult<Self> {
+        old: Option<&mut Self>,
+    ) -> Result<Self, super::recovery::SurfaceError> {
         let surface = &device.surface;
         unsafe {
             let caps = surface
@@ -55,9 +56,9 @@ impl Swapchain {
                 .supported_usage_flags
                 .contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
             {
-                return Err(BackendError(
-                    "Surface does not support color attachments".into(),
-                ));
+                return Err(
+                    BackendError("Surface does not support color attachments".into()).into(),
+                );
             }
             let formats = surface
                 .loader
@@ -103,6 +104,9 @@ impl Swapchain {
                         .clamp(caps.min_image_extent.height, caps.max_image_extent.height),
                 }
             };
+            if size.width == 0 || size.height == 0 {
+                return Err(super::recovery::SurfaceError::Retry);
+            }
             let mut count = caps.min_image_count + 1;
             if caps.max_image_count > 0 {
                 count = count.min(caps.max_image_count)
@@ -127,6 +131,10 @@ impl Swapchain {
             if capture {
                 usage |= vk::ImageUsageFlags::TRANSFER_SRC
             }
+            let previous = old.filter(|chain| !chain.retired);
+            let old_handle = previous
+                .as_ref()
+                .map_or(vk::SwapchainKHR::null(), |chain| chain.handle);
             let info = vk::SwapchainCreateInfoKHR::default()
                 .surface(surface.handle)
                 .min_image_count(count)
@@ -140,7 +148,7 @@ impl Swapchain {
                 .composite_alpha(alpha)
                 .present_mode(mode)
                 .clipped(true)
-                .old_swapchain(old);
+                .old_swapchain(old_handle);
             let depth = super::attachment::Attachment::new(
                 device.clone(),
                 size,
@@ -148,10 +156,14 @@ impl Swapchain {
                 vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT,
                 vk::ImageAspectFlags::DEPTH,
             )?;
+            if let Some(chain) = previous {
+                chain.retired = true;
+            }
             let handle = device.swap.create_swapchain(&info, None)?;
             let mut chain = Self {
                 device,
                 handle,
+                retired: false,
                 format: format.format,
                 size,
                 capture,

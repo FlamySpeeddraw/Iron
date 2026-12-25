@@ -1,9 +1,14 @@
-use super::{RendererBackend, VulkanBackend};
+use super::{GraphicsBackend, RendererBackend, VulkanBackend};
 use crate::backend::{DiagnosticArea::*, DiagnosticLevel::*, RuntimeDiagnostics};
 
 impl VulkanBackend {
     pub(super) fn add_diagnostics(&self, report: &mut RuntimeDiagnostics) {
         let device = &self.device;
+        report.record(
+            Backend,
+            Info,
+            format!("Recovery state={:?}", self.recovery_state()),
+        );
         report.record(
             Configuration,
             Info,

@@ -617,7 +617,19 @@ impl FramePlan {
             .map(|&id| self.graph.pass(id).unwrap().kind())
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RecoveryState {
+    Ready,
+    Suspended,
+    RebuildPending,
+    RecreateRequired,
+}
+
 pub trait GraphicsBackend {
+    fn recovery_state(&self) -> RecoveryState {
+        RecoveryState::Ready
+    }
     fn diagnostics(&self, frame_budget: Option<std::time::Duration>) -> super::RuntimeDiagnostics {
         super::RuntimeDiagnostics::collect(self, frame_budget)
     }

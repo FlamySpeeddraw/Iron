@@ -72,7 +72,9 @@ impl VulkanBackend {
                 "Cannot wait for a failed submission".into(),
             ));
         }
-        self.commands.wait()?;
+        self.commands
+            .wait()
+            .inspect_err(|error| self.failure = Some(error.to_string()))?;
         if let Some(query) = self
             .program
             .as_mut()

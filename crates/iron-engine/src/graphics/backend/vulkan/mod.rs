@@ -17,6 +17,7 @@ mod metrics;
 mod occlusion;
 mod pipeline;
 mod program;
+mod recovery;
 mod reload;
 #[cfg(windows)]
 mod renderdoc;
@@ -90,6 +91,8 @@ pub struct VulkanBackend {
     chain: Swapchain,
     device: Rc<Device>,
     window_system: super::WindowSystem,
+    title: String,
+    validation_requested: bool,
     window: glfw::PWindow,
     events: glfw::GlfwReceiver<(f64, glfw::WindowEvent)>,
     glfw: glfw::Glfw,
@@ -170,12 +173,7 @@ impl VulkanBackend {
             device.name(device.queue, c"Iron graphics queue")?;
         }
         let commands = Commands::new(device.clone())?;
-        let chain = Swapchain::new(
-            device.clone(),
-            vk::Extent2D { width, height },
-            vsync,
-            vk::SwapchainKHR::null(),
-        )?;
+        let chain = Swapchain::new(device.clone(), vk::Extent2D { width, height }, vsync, None)?;
         Ok(Self {
             #[cfg(windows)]
             capture: renderdoc::RenderDoc::attached(),
@@ -196,6 +194,8 @@ impl VulkanBackend {
             chain,
             device,
             window_system,
+            title: title.into(),
+            validation_requested: debug,
             window,
             events,
             glfw,
@@ -328,35 +328,23 @@ impl VulkanBackend {
         };
         let started = std::time::Instant::now();
         self.wait_for_submission()?;
+        if !self.ensure_presentation(requested)? {
+            return Ok(false);
+        }
+        if capture && !self.chain.capture {
+            return Err(BackendError(
+                "Swapchain does not support UNORM pixel readback".into(),
+            ));
+        }
+        let result = self.present_frame(capture, started);
+        if let Err(error) = &result {
+            self.failure = Some(error.to_string());
+        }
+        result
+    }
+    fn present_frame(&mut self, capture: bool, started: std::time::Instant) -> BackendResult<bool> {
         let device = &self.device;
         unsafe {
-            if self.rebuild || requested != self.chain.size {
-                device.raw.device_wait_idle()?;
-                let replacement =
-                    Swapchain::new(device.clone(), requested, self.vsync, self.chain.handle)?;
-                if replacement.format != self.chain.format {
-                    return Err(BackendError(
-                        "Surface format changed, recreate backend".into(),
-                    ));
-                }
-                for program in self
-                    .program
-                    .iter_mut()
-                    .chain(self.saved.values_mut())
-                    .filter(|p| !p.targets.colors.is_empty())
-                {
-                    program.targets = program
-                        .resources
-                        .create_targets(replacement.size, &program.plan)?;
-                }
-                self.chain = replacement;
-                self.rebuild = false;
-            }
-            if capture && !self.chain.capture {
-                return Err(BackendError(
-                    "Swapchain does not support UNORM pixel readback".into(),
-                ));
-            }
             let (index, suboptimal) = match device.swap.acquire_next_image(
                 self.chain.handle,
                 u64::MAX,
@@ -494,6 +482,15 @@ impl VulkanBackend {
     }
 }
 impl GraphicsBackend for VulkanBackend {
+    fn recovery_state(&self) -> super::RecoveryState {
+        let (width, height) = self.window.get_framebuffer_size();
+        recovery::state(
+            self.failure.is_some(),
+            [width, height],
+            self.chain.size,
+            self.rebuild || self.chain.retired,
+        )
+    }
     fn diagnostics(&self, frame_budget: Option<std::time::Duration>) -> super::RuntimeDiagnostics {
         let mut report = super::RuntimeDiagnostics::collect(self, frame_budget);
         self.add_diagnostics(&mut report);
@@ -969,9 +966,7 @@ impl RendererBackend for VulkanBackend {
             ));
         }
         self.prepare_performance_overlay()?;
-        let result = self.frame(true);
-        self.failure = result.as_ref().err().map(ToString::to_string);
-        if !result? {
+        if !self.frame(true)? {
             return Ok(None);
         }
         self.wait_for_submission()?;
@@ -992,9 +987,7 @@ impl RendererBackend for VulkanBackend {
         self.check_target_extent(w, h)?;
         let _scope = self.profiler.scope("backend.submit");
         self.prepare_performance_overlay()?;
-        let result = self.frame(false);
-        self.failure = result.as_ref().err().map(ToString::to_string);
-        result
+        self.frame(false)
     }
 }
 impl Drop for VulkanBackend {
