@@ -7,7 +7,7 @@ fn raster(i:u32,level:u32,a:vec3<f32>,b:vec3<f32>,c:vec3<f32>){
  let area=edge(b.xy-a.xy,c.xy-a.xy);
  if abs(area)<0.00001{return;}
  let lo=vec2<i32>(max(min(a.xy,min(b.xy,c.xy)),vec2<f32>(0)));
- let hi=vec2<i32>(min(max(a.xy,max(b.xy,c.xy)),vec2<f32>(f32(SHADOW_SIZE-1u))));
+ let hi=vec2<i32>(min(max(a.xy,max(b.xy,c.xy)),vec2<f32>(f32(u32(frame.cascade_filter.z)-1u))));
  for(var y=lo.y;y<=hi.y;y++){
   for(var x=lo.x;x<=hi.x;x++){
    let p=vec2<f32>(f32(x),f32(y))+0.5;
@@ -17,7 +17,7 @@ fn raster(i:u32,level:u32,a:vec3<f32>,b:vec3<f32>,c:vec3<f32>){
    let z=u*a.z+v*b.z+w*c.z;
    if min(u,min(v,w))>=0.0 && z>=0.0 && z<=1.0{
     if TILED && fract(52.9829189*fract(dot(p,vec2<f32>(0.06711056,0.00583715))+f32(i%256u)*0.618034))>=frame.data[6u*i+4u].w{continue;}
-    atomicMin(&frame.shadow[(level*SHADOW_SIZE+u32(y))*SHADOW_SIZE+u32(x)],bitcast<u32>(z));
+    atomicMin(&frame.shadow[(level*u32(frame.cascade_filter.z)+u32(y))*u32(frame.cascade_filter.z)+u32(x)],bitcast<u32>(z));
    }
   }
  }

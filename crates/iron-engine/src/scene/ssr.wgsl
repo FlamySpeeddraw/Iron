@@ -32,7 +32,7 @@ fn main(@builtin(position) pos:vec4<f32>)->@location(0) vec4<f32>{
  let v=select(normalize(frame.camera.xyz-p),-frame.light.xyz,frame.reflection.w>0.0);
  if roughness>=0.85 || dot(v,n)<=0.0{return hdr;}
  let ray=reflect(-v,n);
- let hit=trace(p+n*min(0.02,frame.reflection.y*0.1),ray,frame.reflection.x,frame.reflection.y,48u,5u);
+ let hit=trace(p+n*min(0.02,frame.reflection.y*0.1),ray,frame.reflection.x,frame.reflection.y,u32(frame.lens.z),7u);
  if hit.confidence==0.0{return hdr;}
  let fresnel=surface_fresnel(surface,n,v);
  let reflected=filtered_hit(hit.pixel,textureLoad(gbuffer,hit.pixel,0),roughness,hit.travel);

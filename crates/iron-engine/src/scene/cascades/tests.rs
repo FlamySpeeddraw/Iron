@@ -62,6 +62,23 @@ fn all_corners_including_overlap_are_covered() {
 }
 
 #[test]
+fn resolution_controls_texel_size_and_gpu_parameters() {
+    let camera = Camera::default();
+    let mut config = CascadeConfig::default();
+    let fine = shadow_cascades(&camera, Vector3::Z, config).unwrap();
+    config.resolution = 256;
+    let coarse = shadow_cascades(&camera, Vector3::Z, config).unwrap();
+    assert!(coarse[0].texel_size > fine[0].texel_size);
+    let mut words = Vec::new();
+    write(&mut words, &coarse, &camera, config);
+    assert_eq!(f32::from_ne_bytes(words[PARAM_WORDS - 2]), 256.);
+    for resolution in [0, 63, SHADOW_RESOLUTION + 1] {
+        config.resolution = resolution;
+        assert!(!config.is_valid());
+    }
+}
+
+#[test]
 fn lateral_motion_snaps_to_texels() {
     let mut camera = Camera::default();
     let config = CascadeConfig::default();

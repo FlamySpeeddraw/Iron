@@ -1,14 +1,20 @@
 fn cascade_visibility(level:u32,p:vec3<f32>,n:vec3<f32>)->f32{
  let s=light_space(p+n*frame.cascade_texel[level]*frame.cascade_view.w,level);
  let radius=i32(frame.cascade_filter.x);
- if s.z<=0.0 || s.z>=1.0 || any(s.xy<vec2<f32>(f32(radius))) || any(s.xy>=vec2<f32>(f32(SHADOW_SIZE)-f32(radius))){return 1.0;}
+ let size=u32(frame.cascade_filter.z);
+ let base=vec2<i32>(floor(s.xy-0.5));
+ if s.z<=0.0 || s.z>=1.0 || any(base<vec2<i32>(radius)) || any(base+radius+1>=vec2<i32>(i32(size))){return 1.0;}
  let receiver=bitcast<u32>(max(s.z-frame.cascade_bias[level],0.0));
+ // Interpolate adjacent PCF windows by weighting only their outer taps.
+ let fraction=fract(s.xy-0.5);
  var visible=0.0;
- for(var y=-radius;y<=radius;y++){
-  for(var x=-radius;x<=radius;x++){
-   let pixel=vec2<u32>(vec2<i32>(s.xy)+vec2<i32>(x,y));
-   let depth=frame.shadow[(level*SHADOW_SIZE+pixel.y)*SHADOW_SIZE+pixel.x];
-   visible+=select(0.0,1.0,receiver<=depth);
+ for(var y=-radius;y<=radius+1;y++){
+  for(var x=-radius;x<=radius+1;x++){
+   let offset=vec2<i32>(x,y);
+   let pixel=vec2<u32>(base+offset);
+   let depth=frame.shadow[(level*size+pixel.y)*size+pixel.x];
+   let w=clamp(vec2<f32>(f32(radius+1))-abs(vec2<f32>(offset)-fraction),vec2<f32>(0),vec2<f32>(1));
+   visible+=select(0.0,w.x*w.y,receiver<=depth);
   }
  }
  let side=2*radius+1;

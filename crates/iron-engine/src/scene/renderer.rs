@@ -44,6 +44,7 @@ pub struct SceneRenderer {
     volume: Option<[f32; 3]>,
     lens: Option<[f32; 2]>,
     temporal: Option<Box<temporal::Temporal>>,
+    ssr_steps: u32,
     ssr: Option<[f32; 3]>,
     ssao: Option<[f32; 3]>,
     decals: Vec<super::decal::PackedDecal>,
@@ -85,6 +86,14 @@ impl SceneRenderer {
         self.decals.extend_from_slice(&packed[..decals.len()]);
         Ok(())
     }
+    /// Adjusts active shadow resolution without reallocating the GPU buffer.
+    pub fn set_shadow_resolution(&mut self, resolution: usize) -> EngineResult<()> {
+        self.set_cascade_config(CascadeConfig {
+            resolution,
+            ..self.cascade_config
+        })
+    }
+
     pub fn set_cascade_config(&mut self, config: CascadeConfig) -> EngineResult<()> {
         if !config.is_valid() {
             return Err(EngineError("Invalid shadow cascade configuration".into()));
@@ -495,6 +504,18 @@ impl SceneRenderer {
             Path::Ssr,
         )
     }
+    /// Ray-marching steps per screen-space reflection (8..=256, default 80).
+    pub fn set_ssr_steps(&mut self, steps: u32) -> EngineResult<()> {
+        if self.ssr.is_none() {
+            return Err(EngineError("SSR requires the deferred SSR graph".into()));
+        }
+        if !(8..=256).contains(&steps) {
+            return Err(EngineError("Invalid SSR step count".into()));
+        }
+        self.ssr_steps = steps;
+        Ok(())
+    }
+
     pub fn set_ssr(&mut self, distance: f32, thickness: f32, strength: f32) -> EngineResult<()> {
         let settings = self
             .ssr
@@ -1105,6 +1126,7 @@ impl SceneRenderer {
             volume: volume.then_some([0.025, 0.35, 80.]),
             lens: dof.then_some([10., 0.2]),
             temporal: taa.then(|| Box::new(temporal::Temporal::new(blur))),
+            ssr_steps: 80,
             ssr: ssr.then_some([30., 0.25, 1.]),
             ssao: ssao.then_some([2., 0.04, 2.]),
             decals: Vec::new(),
@@ -1317,7 +1339,7 @@ impl SceneRenderer {
             ],
         );
         let [focus, aperture] = self.lens.unwrap_or_default();
-        push(words, [focus, aperture, 0., 0.]);
+        push(words, [focus, aperture, self.ssr_steps as f32, 0.]);
         let [extinction, anisotropy, range] = self.volume.unwrap_or_default();
         let phase = if self.volume.is_some() && self.temporal.as_ref().is_some_and(|t| t.enabled) {
             (backend.statistics().submissions % 8) as f32 / 8.

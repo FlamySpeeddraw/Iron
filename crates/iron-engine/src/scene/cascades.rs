@@ -1,7 +1,7 @@
 use crate::{Camera, EngineError, EngineResult, Matrix4, Projection, Vector3, Vector4};
 
 pub const CASCADE_COUNT: usize = 4;
-pub const SHADOW_RESOLUTION: usize = 256;
+pub const SHADOW_RESOLUTION: usize = 512;
 pub(super) const PARAM_WORDS: usize = CASCADE_COUNT * 16 + 6 * 4;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -12,6 +12,8 @@ pub struct CascadeConfig {
     pub caster_padding: f32,
     pub depth_bias: f32,
     pub normal_bias: f32,
+    /// Active side of each shadow map in texels, from 64 to SHADOW_RESOLUTION.
+    pub resolution: usize,
     pub filter_radius: u32,
     pub visualize: bool,
 }
@@ -25,6 +27,7 @@ impl Default for CascadeConfig {
             caster_padding: 40.,
             depth_bias: 0.35,
             normal_bias: 0.8,
+            resolution: SHADOW_RESOLUTION,
             filter_radius: 1,
             visualize: false,
         }
@@ -40,6 +43,7 @@ impl CascadeConfig {
             && [self.caster_padding, self.depth_bias, self.normal_bias]
                 .into_iter()
                 .all(|v| v.is_finite() && v >= 0.)
+            && (64..=SHADOW_RESOLUTION).contains(&self.resolution)
             && self.filter_radius <= 2
     }
 }
@@ -96,7 +100,7 @@ pub fn shadow_cascades(
         let half_depth = (end - start) * 0.5;
         let center = camera.position() + camera.forward() * (start + half_depth);
         let radius = Vector3::new(half_width, half_height, half_depth).length();
-        let resolution = SHADOW_RESOLUTION as f32;
+        let resolution = config.resolution as f32;
         let extent = (radius * resolution / (resolution - 10.) * 16.).ceil() / 16.;
         let texel = 2. * extent / resolution;
         let depth = 2. * (extent + config.caster_padding);
@@ -155,7 +159,7 @@ pub(super) fn write(
         [
             config.filter_radius as f32,
             f32::from(config.visualize),
-            0.,
+            config.resolution as f32,
             0.,
         ],
     ] {

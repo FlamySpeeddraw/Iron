@@ -75,5 +75,5 @@ fn world(v:u32,i:u32)->vec3<f32>{
 }
 fn light_space(p:vec3<f32>,level:u32)->vec3<f32>{
  let s=frame.cascade_matrix[level]*vec4<f32>(p,1.0);
- return vec3<f32>(s.xy*f32(SHADOW_SIZE),s.z);
+ return vec3<f32>(s.xy*frame.cascade_filter.z,s.z);
 }
